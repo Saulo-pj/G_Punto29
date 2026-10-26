@@ -1,6 +1,7 @@
 import os
 import importlib
 import json
+import csv
 import re
 import secrets
 import uuid
@@ -53,6 +54,8 @@ from database import (
 	CatalogoMerma,
 	AgendaAuditoria,
 	AgendaPersistencia,
+	CuponConsumo,
+	AuditoriaCupon,
 )
 
 # Inicializar LoginManager global para decoradores y uso antes de create_app
@@ -121,6 +124,7 @@ def _allowed_views(user):
 		('arqueo', 'Arqueo Caja'),
 		('mermas', 'Mermas'),
 		('incidencias', 'Incidencias'),
+		('cupones', 'Validador de cupones'),
 		('horarios', 'Gestion de Personal y Horarios'),
 		('ajustes', 'Ajustes'),
 	]
@@ -1550,6 +1554,105 @@ def _rename_usuario_id(usuario, new_id):
 	return db.session.get(Usuario, new_id)
 
 
+COUPON_MODULE = 'cupones'
+COUPON_AMOUNTS = {20, 50, 100}
+LIMA_TZ = ZoneInfo('America/Lima')
+
+
+def _coupon_now():
+	return datetime.now(LIMA_TZ)
+
+
+def _coupon_status(coupon, now=None):
+	now = now or _coupon_now()
+	if coupon.estado == 'usado':
+		return 'utilizado'
+	if coupon.estado == 'anulado':
+		return 'anulado'
+	if coupon.fecha_vencimiento < now.date():
+		return 'vencido'
+	if now.weekday() >= 5:
+		return 'fuera_de_horario'
+	return 'disponible'
+
+
+def _coupon_payload(coupon):
+	status = _coupon_status(coupon)
+	return {
+		'codigo': coupon.codigo,
+		'monto': coupon.monto,
+		'fecha_vencimiento': coupon.fecha_vencimiento.isoformat(),
+		'estado': status,
+		'estado_almacenado': coupon.estado,
+		'utilizado_en': _format_peru_datetime(coupon.utilizado_en) if coupon.utilizado_en else '',
+		'utilizado_por': coupon.utilizado_por or '',
+	}
+
+
+def _decode_coupon_image(file_storage):
+	try:
+		from PIL import Image, ImageEnhance, ImageOps
+		import zxingcpp
+	except ImportError as exc:
+		raise ValueError('El lector de imágenes no está disponible en este servidor.') from exc
+
+	raw = file_storage.read(16 * 1024 * 1024 + 1)
+	if len(raw) > 16 * 1024 * 1024:
+		raise ValueError('La imagen supera el límite de 16 MB.')
+	try:
+		image = Image.open(BytesIO(raw))
+		image = ImageOps.exif_transpose(image)
+		if image.width * image.height > 24_000_000:
+			raise ValueError('La imagen supera el límite de 24 megapíxeles.')
+		if image.mode in ('RGBA', 'LA'):
+			background = Image.new('RGB', image.size, 'white')
+			background.paste(image, mask=image.getchannel('A'))
+			image = background
+		else:
+			image = image.convert('RGB')
+	except ValueError:
+		raise
+	except Exception as exc:
+		raise ValueError('El archivo no es una imagen válida.') from exc
+
+	images = [image, ImageOps.grayscale(image)]
+	if image.width > 2600 or image.height > 2600:
+		scale = min(2600 / image.width, 2600 / image.height)
+		small = image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))))
+	else:
+		small = image
+	gray = ImageOps.grayscale(small)
+	gray = ImageEnhance.Contrast(gray).enhance(1.7)
+	images.append(gray)
+	band_height = max(1, int(small.height * 0.4))
+	for offset in (0, .2, .4, .6):
+		top = min(int(small.height * offset), max(0, small.height - band_height))
+		band = gray.crop((0, top, small.width, min(small.height, top + band_height)))
+		images.append(band.resize((band.width * 2, band.height * 2)))
+
+	results = set()
+	for candidate in images:
+		try:
+			codes = zxingcpp.read_barcodes(
+				candidate,
+				formats=zxingcpp.BarcodeFormat.Code128,
+				try_rotate=True,
+				try_downscale=True,
+				try_invert=True,
+			)
+		except Exception:
+			continue
+		for code in codes:
+			value = (getattr(code, 'text', '') or '').strip()
+			if 1 <= len(value) <= 100:
+				results.add(value)
+	if len(results) > 1:
+		raise ValueError('Se detectaron varios códigos. Carga una imagen con un solo cupón.')
+	if not results:
+		raise ValueError('No se encontró un código CODE128 en la imagen.')
+	return next(iter(results))
+
+
 def create_app():
 	app = Flask(__name__)
 	with open(os.path.join(app.root_path, 'VERSION'), encoding='utf-8') as version_file:
@@ -1590,6 +1693,7 @@ def create_app():
 	app.config['SESSION_COOKIE_HTTPONLY'] = True
 	app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 	app.jinja_env.filters['peru_datetime'] = _format_peru_datetime
+	app.jinja_env.globals['_coupon_status'] = _coupon_status
 
 	def _get_csrf_token():
 		if '_csrf_token' not in session:
@@ -1719,6 +1823,153 @@ def create_app():
 			stats=stats,
 			alerts=alerts,
 		)
+
+	@app.route('/cupones')
+	@login_required
+	def cupones():
+		if not current_user.can_view(COUPON_MODULE):
+			return _forbidden_redirect()
+		coupons = CuponConsumo.query.order_by(CuponConsumo.creado_en.desc()).limit(200).all()
+		counts = {
+			'disponibles': CuponConsumo.query.filter_by(estado='disponible').count(),
+			'utilizados': CuponConsumo.query.filter_by(estado='usado').count(),
+			'anulados': CuponConsumo.query.filter_by(estado='anulado').count(),
+		}
+		return render_template('dashboard/cupones.html', allowed_views=_allowed_views(current_user), coupons=coupons, counts=counts, today=_coupon_now().date().isoformat())
+
+	@app.post('/api/escanear')
+	@login_required
+	def coupon_scan():
+		if not current_user.can_view(COUPON_MODULE):
+			return jsonify(ok=False, message='No tienes permisos para usar el validador.'), 403
+		file_storage = request.files.get('imagen')
+		if not file_storage:
+			return jsonify(ok=False, message='Selecciona una imagen.'), 400
+		try:
+			code = _decode_coupon_image(file_storage)
+		except ValueError as exc:
+			return jsonify(ok=False, message=str(exc)), 422
+		return jsonify(ok=True, codigo=code)
+
+	@app.get('/api/cupon/<path:codigo>')
+	@login_required
+	def coupon_lookup(codigo):
+		if not current_user.can_view(COUPON_MODULE):
+			return jsonify(ok=False, message='No tienes permisos para consultar cupones.'), 403
+		code = codigo.strip()
+		coupon = CuponConsumo.query.filter_by(codigo=code).first()
+		if not coupon:
+			return jsonify(ok=False, message='Cupón no registrado.', estado='no_registrado'), 404
+		return jsonify(ok=True, coupon=_coupon_payload(coupon))
+
+	@app.post('/api/crear')
+	@login_required
+	def coupon_create():
+		if not current_user.can_write(COUPON_MODULE, 'insert'):
+			return jsonify(ok=False, message='No tienes permisos para crear cupones.'), 403
+		payload = request.get_json(silent=True) or {}
+		try:
+			amount = int(payload.get('monto'))
+			quantity = int(payload.get('cantidad'))
+			expiry = datetime.strptime(str(payload.get('fecha_vencimiento')), '%Y-%m-%d').date()
+		except (TypeError, ValueError):
+			return jsonify(ok=False, message='Monto, cantidad y vencimiento son obligatorios.'), 400
+		if amount not in COUPON_AMOUNTS or not 1 <= quantity <= 200:
+			return jsonify(ok=False, message='El monto o la cantidad no son válidos.'), 400
+		if expiry < _coupon_now().date():
+			return jsonify(ok=False, message='La fecha de vencimiento no puede ser anterior a hoy.'), 400
+		created = []
+		try:
+			for _ in range(quantity):
+				for _attempt in range(10):
+					code = f'P29-{amount}-{secrets.token_hex(5).upper()}'
+					if not CuponConsumo.query.filter_by(codigo=code).first():
+						break
+				else:
+					raise ValueError('No se pudo generar un código único.')
+				db.session.add(CuponConsumo(codigo=code, monto=amount, fecha_vencimiento=expiry))
+				db.session.add(AuditoriaCupon(codigo=code, accion='creacion', id_usuario=current_user.id_usuario))
+				created.append({'codigo': code, 'monto': amount, 'fecha_vencimiento': expiry.isoformat()})
+			db.session.commit()
+		except Exception:
+			db.session.rollback()
+			app.logger.exception('No se pudieron crear cupones')
+			return jsonify(ok=False, message='No se pudieron crear los cupones.'), 500
+		return jsonify(ok=True, cupones=created)
+
+	@app.post('/api/registrar')
+	@login_required
+	def coupon_register():
+		if not current_user.can_write(COUPON_MODULE, 'insert'):
+			return jsonify(ok=False, message='No tienes permisos para registrar cupones.'), 403
+		payload = request.get_json(silent=True) or {}
+		code = str(payload.get('codigo') or '').strip()
+		try:
+			amount = int(payload.get('monto'))
+			expiry = datetime.strptime(str(payload.get('fecha_vencimiento')), '%Y-%m-%d').date()
+		except (TypeError, ValueError):
+			return jsonify(ok=False, message='Código, monto y vencimiento son obligatorios.'), 400
+		if not code or len(code) > 100 or amount not in COUPON_AMOUNTS or expiry < _coupon_now().date():
+			return jsonify(ok=False, message='Los datos del cupón impreso no son válidos.'), 400
+		if CuponConsumo.query.filter_by(codigo=code).first():
+			return jsonify(ok=False, message='Ese código ya está registrado.'), 409
+		coupon = CuponConsumo(codigo=code, monto=amount, fecha_vencimiento=expiry)
+		db.session.add(coupon)
+		db.session.add(AuditoriaCupon(codigo=code, accion='registro', id_usuario=current_user.id_usuario))
+		try:
+			db.session.commit()
+		except IntegrityError:
+			db.session.rollback()
+			return jsonify(ok=False, message='Ese código ya está registrado.'), 409
+		return jsonify(ok=True, coupon=_coupon_payload(coupon))
+
+	@app.post('/api/canjear')
+	@login_required
+	def coupon_redeem():
+		if not current_user.can_write(COUPON_MODULE, 'update'):
+			return jsonify(ok=False, message='No tienes permisos para canjear cupones.'), 403
+		payload = request.get_json(silent=True) or {}
+		code = str(payload.get('codigo') or '').strip()
+		if not code:
+			return jsonify(ok=False, message='Indica el código del cupón.'), 400
+		now = _coupon_now()
+		try:
+			if db.engine.dialect.name == 'sqlite':
+				db.session.rollback()
+				db.session.execute(text('BEGIN IMMEDIATE'))
+			coupon = CuponConsumo.query.filter_by(codigo=code).with_for_update().first()
+			if not coupon:
+				return jsonify(ok=False, message='Cupón no registrado.'), 404
+			if _coupon_status(coupon, now) != 'disponible':
+				return jsonify(ok=False, message='El cupón no es canjeable.', coupon=_coupon_payload(coupon)), 409
+			updated = CuponConsumo.query.filter_by(id_cupon=coupon.id_cupon, estado='disponible').update({
+				'estado': 'usado', 'utilizado_en': now.astimezone(timezone.utc).replace(tzinfo=None), 'utilizado_por': current_user.id_usuario,
+			}, synchronize_session=False)
+			if updated != 1:
+				db.session.rollback()
+				return jsonify(ok=False, message='El cupón ya fue utilizado por otra persona.'), 409
+			db.session.add(AuditoriaCupon(codigo=code, accion='canje', id_usuario=current_user.id_usuario))
+			db.session.commit()
+		except Exception:
+			db.session.rollback()
+			app.logger.exception('No se pudo canjear el cupón %s', code)
+			return jsonify(ok=False, message='No se pudo completar el canje. Inténtalo nuevamente.'), 500
+		return jsonify(ok=True, coupon=_coupon_payload(CuponConsumo.query.filter_by(codigo=code).first()))
+
+	@app.get('/exportar.csv')
+	@login_required
+	def coupon_export():
+		if not current_user.can_view(COUPON_MODULE):
+			return _forbidden_redirect()
+		buffer = BytesIO()
+		text_buffer = __import__('io').StringIO()
+		writer = csv.writer(text_buffer)
+		writer.writerow(['Código', 'Monto', 'Vencimiento', 'Estado almacenado', 'Fecha de creación', 'Fecha de utilización', 'Usuario'])
+		for coupon in CuponConsumo.query.order_by(CuponConsumo.creado_en.desc()).all():
+			writer.writerow([coupon.codigo, coupon.monto, coupon.fecha_vencimiento.isoformat(), coupon.estado, coupon.creado_en.isoformat(), coupon.utilizado_en.isoformat() if coupon.utilizado_en else '', coupon.utilizado_por or ''])
+		buffer.write(b'\xef\xbb\xbf' + text_buffer.getvalue().encode('utf-8'))
+		buffer.seek(0)
+		return send_file(buffer, as_attachment=True, download_name='cupones_consumo.csv', mimetype='text/csv; charset=utf-8')
 
 	@app.route('/inventario/dashboard')
 	@login_required

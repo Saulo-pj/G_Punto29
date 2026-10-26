@@ -65,6 +65,8 @@
                         <a href="{{ url_for('mermas') }}">{{ label }}</a>
                     {% elif view == 'incidencias' %}
                         <a href="{{ url_for('incidencias') }}">{{ label }}</a>
+                    {% elif view == 'cupones' %}
+                        <a href="{{ url_for('cupones') }}">🎟️ {{ label }}</a>
                     {% elif view == 'horarios' %}
                         <a href="{{ url_for('horarios') }}">📅 {{ label }}</a>
                     {% elif view == 'ajustes' %}

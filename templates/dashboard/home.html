@@ -10,6 +10,13 @@
     <div class="logo-box">Pedidos: {{ stats.pedidos }}</div>
     <div class="logo-box">Arqueos: {{ stats.arqueos }}</div>
 </div>
+{% if current_user.can_view('cupones') %}
+<section class="card mt-3">
+    <h3>🎟️ Validador de cupones</h3>
+    <p class="muted">Lee un vale de consumo, consulta su estado y confirma el canje.</p>
+    <a class="btn-outline" href="{{ url_for('cupones') }}">Abrir validador</a>
+</section>
+{% endif %}
 
 <section class="card mt-3 attention-card">
     <h3>Atencion requerida</h3>

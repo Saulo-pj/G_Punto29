@@ -5,3 +5,5 @@ python-dotenv
 psycopg[binary]
 openpyxl
 gunicorn
+Pillow
+zxing-cpp

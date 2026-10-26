@@ -31,6 +31,27 @@ class PermisoRol(db.Model):
 	escritura = db.Column(db.Boolean, nullable=False, default=False)
 
 
+class CuponConsumo(db.Model):
+	__tablename__ = 'cupones_consumo'
+	id_cupon = db.Column(db.Integer, primary_key=True)
+	codigo = db.Column(db.String(100), unique=True, nullable=False, index=True)
+	monto = db.Column(db.Integer, nullable=False)
+	fecha_vencimiento = db.Column(db.Date, nullable=False)
+	estado = db.Column(db.String(20), nullable=False, default='disponible')
+	creado_en = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+	utilizado_en = db.Column(db.DateTime)
+	utilizado_por = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'))
+
+
+class AuditoriaCupon(db.Model):
+	__tablename__ = 'auditoria_cupones'
+	id_auditoria = db.Column(db.Integer, primary_key=True)
+	codigo = db.Column(db.String(100), nullable=False, index=True)
+	accion = db.Column(db.String(20), nullable=False)
+	id_usuario = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'), nullable=False)
+	fecha_hora = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
 class AreaSedeRol(db.Model):
 	__tablename__ = 'areas_sede_roles'
 	id_sede = db.Column(db.Integer, db.ForeignKey('sedes.id_sede'), primary_key=True)
@@ -161,10 +182,10 @@ class Usuario(UserMixin, db.Model):
 		if custom is not None:
 			return custom.lectura
 		permissions = {
-			'admin_general': {'inventario', 'movimientos', 'pedidos', 'checklist', 'arqueo', 'ajustes', 'mermas', 'incidencias', 'horarios', 'dashboard'},
+			'admin_general': {'inventario', 'movimientos', 'pedidos', 'checklist', 'arqueo', 'mermas', 'incidencias', 'horarios', 'ajustes', 'cupones', 'dashboard'},
 			'admin_almacen': {'inventario', 'movimientos', 'pedidos', 'horarios', 'dashboard'},
 			'personal_prod': {'inventario', 'movimientos', 'pedidos', 'dashboard'},
-			'admin_sala': {'checklist', 'arqueo', 'mermas', 'incidencias', 'horarios', 'dashboard'},
+			'admin_sala': {'checklist', 'arqueo', 'mermas', 'incidencias', 'horarios', 'cupones', 'dashboard'},
 			'cocinero': {'checklist', 'dashboard'},
 		}
 		return vista in permissions.get(self.rol_nombre, set())
@@ -189,6 +210,7 @@ class Usuario(UserMixin, db.Model):
 				'mermas': full,
 				'incidencias': full,
 				'horarios': full,
+				'cupones': full,
 			},
 			'admin_almacen': {
 				'inventario': full,
@@ -206,6 +228,7 @@ class Usuario(UserMixin, db.Model):
 				'mermas': {'insert'},
 				'incidencias': {'insert'},
 				'horarios': {'insert', 'update'},
+				'cupones': full,
 			},
 			'cocinero': {
 				'checklist': {'insert'},

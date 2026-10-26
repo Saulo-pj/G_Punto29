@@ -16,6 +16,12 @@ Sin configuración explícita, los roles existentes conservan sus permisos origi
 Admin General conserva acceso completo, incluido ver y editar arqueos de Almacén.
 Los demás roles no pueden acceder a arqueo en Almacén, incluso con permisos explícitos.
 
+El módulo **🎟️ Validador de cupones** permite generar cupones de S/ 20, S/ 50 y
+S/ 100, registrar impresos, consultar/canjear códigos CODE128 y exportar el historial
+en CSV. Sus tablas y auditoría se crean junto con el resto del esquema. El acceso se
+controla con el módulo `cupones` de la matriz de permisos; Admin General y `admin_sala`
+lo reciben por defecto, y los roles nuevos pueden habilitarlo desde Roles y permisos.
+
 ## Guardado local y sincronización
 
 Checklist, despacho de pedidos y arqueo guardan sus operaciones en IndexedDB por
