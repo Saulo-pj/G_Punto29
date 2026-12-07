@@ -405,7 +405,7 @@
 <div class="card mt-3">
 	<h3>Resumen operativo</h3>
 	<div class="grid-2 arqueo-summary-grid">
-		<div><strong>Total ingresos:</strong> <span id="sum-total-ingresos">{{ '%.2f'|format(resumen.total_ingresos) }}</span></div>
+		<div><strong>Total efectivo contado:</strong> <span id="sum-total-ingresos">{{ '%.2f'|format(resumen.total_ingresos) }}</span></div>
 		<div><strong>Gastos totales:</strong> <span id="sum-gastos">{{ '%.2f'|format(resumen.gastos_totales) }}</span></div>
 		<div><strong>Subtotal (Total de ingresos + Gastos totales):</strong> <span id="sum-subtotal">{{ '%.2f'|format(resumen.subtotal) }}</span></div>
 		<div><strong>Monto de apertura:</strong> <span id="sum-monto-apertura">{{ '%.2f'|format(cierre.monto_inicial if cierre else 0) }}</span></div>
