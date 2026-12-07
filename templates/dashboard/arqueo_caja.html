@@ -1,27 +1,127 @@
 {% extends 'base.html' %}
 {% block title %}Arqueo Caja{% endblock %}
+{% block body_class %}arqueo-page{% endblock %}
 {% block content %}
 <h1>Cierre de caja</h1>
 <div id="cierre-success-toast" class="cierre-success-toast" role="status" aria-live="polite">¡Se guardó la caja con éxito!</div>
-<button type="button" id="arqueo-save-btn" class="arqueo-save-sticky">Guardar</button>
 <div id="arqueo-save-status" class="muted" role="status" aria-live="polite"></div>
 <div class="inventory-actions-top arqueo-actions">
 	<a class="btn-outline" href="{{ url_for('arqueo_dashboard') }}">Ver dashboard de arqueo</a>
-	<button type="button" id="arqueo-export-btn" class="btn-outline">Descargar Arqueo en Imagen (PNG/JPG)</button>
+	<details class="arqueo-export-menu">
+		<summary class="btn-outline">Descargar reporte Excel</summary>
+		<div class="arqueo-export-options" role="menu" aria-label="Tipo de reporte">
+			<button type="button" role="menuitem" data-report-type="arqueos">Reporte de arqueos</button>
+			<button type="button" role="menuitem" data-report-type="comprobantes">Registro de comprobantes</button>
+		</div>
+	</details>
+	<div class="arqueo-print-control">
+		<button type="button" id="arqueo-print-btn" class="btn-outline">Imprimir Arqueo</button>
+		<button type="button" id="arqueo-print-settings-open" class="btn-outline arqueo-settings-button" aria-label="Configurar impresión del arqueo" title="Configuración de impresión">⚙️</button>
+	</div>
+	<button type="button" id="arqueo-image-btn" class="btn-outline">Descargar PNG</button>
+	<button type="button" id="arqueo-jpg-btn" class="btn-outline">Descargar JPG</button>
+	<button type="button" id="arqueo-copy-image-btn" class="btn-outline">Copiar Imagen</button>
+	{% if can_insert or can_update %}<button type="button" id="arqueo-save-btn" class="btn-outline">Guardar avance</button>{% endif %}
 </div>
 
-<form method="GET" action="{{ url_for('arqueo_export_report') }}" class="inline-form" style="margin-top:8px;">
-	<div><label>Período</label><select name="period"><option value="week">Semana actual</option><option value="month" selected>Mes actual</option><option value="last_month">Último mes</option><option value="custom">Personalizado</option></select></div>
-	<div><label>Desde</label><input type="date" name="date_start"></div>
-	<div><label>Hasta</label><input type="date" name="date_end"></div>
-	{% if is_admin_general %}<div><label>Sede</label><select name="sede"><option value="">Todas</option>{% for s in sedes_disponibles %}<option value="{{ s.id_sede }}">{{ s.nombre_sede }}</option>{% endfor %}</select></div>{% endif %}
-	<div><label>&nbsp;</label><button type="submit" class="btn-outline">Descargar reporte Excel</button></div>
-</form>
+<dialog id="arqueo-print-settings" class="arqueo-modal" aria-labelledby="arqueo-print-settings-title">
+	<div class="arqueo-modal-backdrop" data-close-print-settings></div>
+	<section class="arqueo-modal-panel" role="dialog" aria-modal="true" aria-labelledby="arqueo-print-settings-title">
+		<div class="arqueo-modal-heading">
+			<h2 id="arqueo-print-settings-title">Configuración de impresión</h2>
+			<button type="button" class="btn-outline" data-close-print-settings aria-label="Cerrar">×</button>
+		</div>
+		<div class="arqueo-report-form">
+			<label>Formato predeterminado
+				<select id="arqueo-paper-size">
+					<option value="80mm">Ticketera térmica 80mm</option>
+					<option value="58mm">Ticketera térmica 58mm</option>
+					<option value="A4">Hoja A4</option>
+				</select>
+			</label>
+			<label class="comprobante-channel-sync"><input type="checkbox" id="arqueo-print-show-expenses" checked> Mostrar detalle de gastos</label>
+			<label class="comprobante-channel-sync"><input type="checkbox" id="arqueo-print-quick"> Impresión rápida (usa el destino configurado en el navegador)</label>
+			<p class="muted">El modo silencioso depende de la política del navegador y no se puede activar desde una página web.</p>
+			<div class="arqueo-modal-actions"><button type="button" id="arqueo-print-settings-save">Guardar configuración</button></div>
+		</div>
+	</section>
+</dialog>
+
+<dialog id="cash-label-settings" class="arqueo-modal" aria-labelledby="cash-label-settings-title">
+	<div class="arqueo-modal-backdrop" data-close-label-settings></div>
+	<section class="arqueo-modal-panel" role="dialog" aria-modal="true" aria-labelledby="cash-label-settings-title">
+		<div class="arqueo-modal-heading">
+			<h2 id="cash-label-settings-title">Configuración del rótulo</h2>
+			<button type="button" class="btn-outline" data-close-label-settings aria-label="Cerrar">×</button>
+		</div>
+		<div class="arqueo-report-form">
+			<label>Ancho de papel
+				<select id="cash-label-paper-size">
+					<option value="80mm">Ticketera térmica 80mm</option>
+					<option value="58mm">Ticketera térmica 58mm</option>
+				</select>
+			</label>
+			<p class="muted">Al imprimir podrás seleccionar la ticketera. El navegador controla la impresión silenciosa.</p>
+			<div class="arqueo-modal-actions"><button type="button" id="cash-label-settings-save">Guardar configuración</button></div>
+		</div>
+	</section>
+</dialog>
+
+<dialog id="arqueo-report-modal" class="arqueo-modal" aria-labelledby="arqueo-report-title">
+	<div class="arqueo-modal-backdrop" data-close-arqueo-modal></div>
+	<section class="arqueo-modal-panel" role="dialog" aria-modal="true" aria-labelledby="arqueo-report-title">
+		<div class="arqueo-modal-heading">
+			<h2 id="arqueo-report-title">Descargar reporte Excel</h2>
+			<button type="button" class="btn-outline" data-close-arqueo-modal aria-label="Cerrar">×</button>
+		</div>
+		<form method="GET" action="{{ url_for('arqueo_export_report') }}" class="arqueo-report-form">
+			<label>Tipo de reporte
+				<select name="tipo">
+					<option value="arqueos">Arqueos</option>
+					<option value="comprobantes">Registro de Comprobantes</option>
+				</select>
+			</label>
+			<label>Período
+				<select name="period" id="arqueo-report-period">
+					<option value="day">Día específico</option>
+					<option value="custom">Rango personalizado</option>
+					<option value="month" selected>Mes actual</option>
+					<option value="last_month">Mes anterior</option>
+					<option value="week">Semana actual</option>
+				</select>
+			</label>
+			<label class="report-start-date">Fecha / Desde
+				<input type="date" name="date_start" id="arqueo-report-start">
+			</label>
+			<label class="report-end-date" hidden>Hasta
+				<input type="date" name="date_end" id="arqueo-report-end">
+			</label>
+			{% if is_admin_general %}
+			<label>Sede
+				<select name="sede">
+					<option value="">Todas las sedes</option>
+					{% for s in sedes_disponibles %}<option value="{{ s.id_sede }}">{{ s.nombre_sede }}</option>{% endfor %}
+				</select>
+			</label>
+			<label>Turno
+				<select name="turno">
+					<option value="">Todos los turnos</option>
+					{% for t in turnos_disponibles %}<option value="{{ t.id_turno }}">{{ t.nombre_turno }} ({{ t.id_turno }})</option>{% endfor %}
+				</select>
+			</label>
+			{% endif %}
+			<div class="arqueo-modal-actions">
+				<button type="button" class="btn-outline" data-close-arqueo-modal>Cancelar</button>
+				<button type="submit">Descargar Excel</button>
+			</div>
+		</form>
+	</section>
+</dialog>
 
 <div id="arqueo-capture">
 
 {% if is_admin_general %}
-<form method="GET" class="inline-form" data-native-submit="true">
+<form method="GET" class="inline-form" data-native-submit="true" data-arqueo-scope-form>
 	<div>
 		<label>Sede</label>
 		<select name="sede" required>
@@ -45,25 +145,73 @@
 </form>
 {% endif %}
 
-{% set delivered_locked = cierre and cierre.efectivo_entregado_guardado and not is_admin_general %}
-{% set left_locked = cierre and cierre.efectivo_dejado_guardado and not is_admin_general %}
+<ol class="arqueo-progress" aria-label="Navegación por etapas del arqueo">
+	<li id="arqueo-step-opening" data-stage-step="1" class="{% if stage_confirmed[1] %}is-complete{% elif active_stage == 1 %}is-current{% endif %}">
+		<button type="button" class="arqueo-stage-tab" data-stage-target="1" aria-current="{{ 'step' if selected_stage == 1 else 'false' }}">
+			<strong>1. Apertura</strong><span data-stage-status>{% if stage_confirmed[1] %}Confirmada{% elif active_stage == 1 %}Etapa activa{% else %}Pendiente{% endif %}</span>
+		</button>
+	</li>
+	<li id="arqueo-step-operational" data-stage-step="2" class="{% if stage_confirmed[2] %}is-complete{% elif active_stage == 2 %}is-current{% endif %}">
+		<button type="button" class="arqueo-stage-tab" data-stage-target="2" aria-current="{{ 'step' if selected_stage == 2 else 'false' }}" {% if active_stage < 2 %}disabled{% endif %}>
+			<strong>2. Operación</strong><span data-stage-status>{% if stage_confirmed[2] %}Confirmada{% elif active_stage == 2 %}Etapa activa{% else %}Pendiente{% endif %}</span>
+		</button>
+	</li>
+	<li id="arqueo-step-audit" data-stage-step="3" class="{% if stage_confirmed[3] %}is-complete{% elif active_stage == 3 %}is-current{% endif %}">
+		<button type="button" class="arqueo-stage-tab" data-stage-target="3" aria-current="{{ 'step' if selected_stage == 3 else 'false' }}" {% if active_stage < 3 %}disabled{% endif %}>
+			<strong>3. Auditoría</strong><span data-stage-status>{% if stage_confirmed[3] %}Confirmada{% elif active_stage == 3 %}Etapa activa{% else %}Pendiente{% endif %}</span>
+		</button>
+	</li>
+	<li id="arqueo-step-close" data-stage-step="4" class="{% if stage_confirmed[4] %}is-complete{% elif active_stage == 4 %}is-current{% endif %}">
+		<button type="button" class="arqueo-stage-tab" data-stage-target="4" aria-current="{{ 'step' if selected_stage == 4 else 'false' }}" {% if active_stage < 4 %}disabled{% endif %}>
+			<strong>4. Cierre</strong><span data-stage-status>{% if stage_confirmed[4] %}Completado{% elif active_stage == 4 %}Etapa activa{% else %}Pendiente{% endif %}</span>
+		</button>
+	</li>
+</ol>
+
+<section id="arqueo-stage-opening" class="arqueo-stage-panel" data-stage-panel="1" {% if selected_stage != 1 %}hidden{% endif %}>
+	<h2 class="arqueo-stage-heading" tabindex="-1">Apertura</h2>
+	<p class="stage-readonly-notice" data-readonly-notice hidden>Etapa confirmada · Solo lectura</p>
+	<div class="card opening-stage-card">
+		<p class="muted">Registra el monto real con el que inicia la caja y confirma la apertura para esta fecha, sede y turno.</p>
+		<div class="grid-2">
+			<div class="recommendation-box"><label>Monto inicial base esperado</label><strong>S/ {{ '%.2f'|format(expected_base|default(0)) }}</strong><small>Referencia configurada para la sede.</small></div>
+			<label for="monto_inicial">Monto real de apertura (S/)
+				<input id="monto_inicial" type="number" step="0.01" min="0" name="monto_inicial" value="{% if cierre and ('monto_inicial' in locked_fields or 'monto_inicial' in draft_fields or is_admin_general or is_historical) and cierre.monto_inicial is not none %}{{ '%.2f'|format(cierre.monto_inicial) }}{% endif %}" placeholder="0.00">
+			</label>
+		</div>
+		{% if apertura_confirmada %}
+		<p class="status-pill ok">Apertura confirmada{% if opening_confirmed_at %} · {{ opening_confirmed_at }}{% endif %}</p>
+		{% elif is_historical %}
+		<p class="status-pill muted">Consulta histórica · la apertura no fue confirmada en el flujo actual.</p>
+		{% endif %}
+		{% if not apertura_confirmada and (can_insert or can_update) %}
+		<div id="arqueo-open-required" class="arqueo-open-required">
+			<div>
+				<h3>Confirma la apertura antes de registrar movimientos</h3>
+				<p class="muted">La confirmación se registra con tu usuario y no modifica otros días, sedes ni turnos.</p>
+			</div>
+			<button type="button" id="arqueo-open-confirm">Confirmar apertura</button>
+		</div>
+		{% endif %}
+		{% if can_update %}
+        <button type="button" class="btn-outline" data-finish-stage-edit="1" hidden>Confirmar cambios de etapa</button>
+        <button type="button" class="btn-outline" data-edit-stage="1" hidden>Editar etapa</button>
+        {% endif %}
+	</div>
+</section>
+
+<div id="arqueo-operational-area" class="arqueo-stage-panel" data-stage-panel="2" {% if selected_stage != 2 %}hidden{% endif %} {% if not apertura_confirmada and not is_historical %}inert aria-disabled="true"{% endif %}>
+	<h2 class="arqueo-stage-heading" tabindex="-1">Operación</h2>
+	<p class="stage-readonly-notice" data-readonly-notice hidden>Etapa confirmada · Solo lectura</p>
 {% set locked_fields_json = locked_fields|default([])|tojson %}
 {% set draft_fields = draft_fields|default([]) %}
-{% if can_insert or can_update %}
-<form method="POST" class="card cierre-caja-form" onsubmit="return false;">
+<form method="POST" class="card cierre-caja-form" data-stage-form="2" onsubmit="return false;">
 	<input type="hidden" name="section" value="section1">
 	<h3>Resumen operativo por sede y turno</h3>
 	<p class="muted">Todos los admin sala de la misma sede y turno comparten este mismo cierre.</p>
 	<fieldset>
-	<div>
-		<label>Monto Base Colocado (entrada manual)</label>
-		<input type="number" step="0.01" name="monto_inicial" value="{% if cierre and ('monto_inicial' in locked_fields or 'monto_inicial' in draft_fields or is_admin_general or is_historical) and cierre.monto_inicial is not none %}{{ '%.2f'|format(cierre.monto_inicial) }}{% endif %}" placeholder="0.00">
-		{% if expected_base is defined %}
-			<div class="muted">Monto inicial base esperado (config): {{ '%.2f'|format(expected_base) }}</div>
-		{% endif %}
-	</div>
-
-	<h3>Gastos operativos</h3>
+	<h3>Gastos históricos (formato v1.05)</h3>
+	<p class="muted">Los registros históricos se conservan para consulta y se incluyen en el cálculo del descuadre frente al POS. Los nuevos egresos se registran con proveedor y comprobante en el formulario detallado.</p>
 	<div id="gastos-list" class="gastos-list">
 		{% if gastos_actuales %}
 			{% for g in gastos_actuales %}
@@ -72,94 +220,146 @@
 			{% set propina_increment_allowed = is_propina and not (cierre and cierre.efectivo_dejado_guardado) %}
 			{% set is_locked = (g.bloqueado and not is_admin_general) %}
 			<div class="gasto-item {% if is_locked and not is_propina %}is-locked{% endif %}" data-gasto-id="{{ g_id }}" data-locked="{{ 'true' if is_locked else 'false' }}" data-is-propina="{{ 'true' if is_propina else 'false' }}">
-				<select name="gasto_tipo[]" required {% if is_locked %}disabled{% endif %}>
+				<select name="gasto_tipo[]" required disabled data-legacy-expense>
 					{% for tipo in ['Productos de cocina faltantes', 'Productos de sala faltantes', 'Comida', 'Propina', 'Marketing', 'Almacén', 'Otros'] %}
 					<option value="{{ tipo }}" {% if g.tipo|default('Otros') == tipo %}selected{% endif %}>{{ tipo }}</option>
 					{% endfor %}
 				</select>
-				<input type="text" name="gasto_nombre[]" value="{{ g.nombre }}" placeholder="Nombre del gasto" {% if is_locked %}disabled{% endif %}>
-				<input type="number" step="0.01" name="gasto_monto[]" value="{{ g.monto if g.monto is not none else '' }}" placeholder="Monto" data-prev-monto="{{ g.monto }}" {% if is_locked and (not is_propina or not propina_increment_allowed) %}disabled{% endif %} {% if is_locked and is_propina and propina_increment_allowed %}min="{{ g.monto }}" title="La propina solo puede aumentarse hasta el cierre definitivo (mínimo {{ g.monto }})"{% endif %}>
-				{% if is_admin_general or not is_locked %}
-				<button type="button" class="btn-danger remove-gasto">Eliminar</button>
-				{% elif is_propina and propina_increment_allowed %}
-				<span class="badge-locked" title="Solo aumento permitido"><i class="fa-solid fa-arrow-trend-up"></i> Propina (solo aumento)</span>
-				{% else %}
-				<span class="badge-locked"><i class="fa-solid fa-lock"></i> Bloqueado</span>
-				{% endif %}
+				<input type="text" name="gasto_nombre[]" value="{{ g.nombre }}" placeholder="Nombre del gasto" disabled data-legacy-expense>
+				<input type="number" step="0.01" min="0" name="gasto_monto[]" value="{{ g.monto if g.monto is not none else '' }}" placeholder="Monto" data-prev-monto="{{ g.monto }}" disabled data-legacy-expense>
+				<span class="badge-locked">Histórico · conserva su identificador</span>
 			</div>
 			{% endfor %}
 		{% else %}
-			<div class="gasto-item" data-gasto-id="gasto-1" data-locked="false">
-				<select name="gasto_tipo[]" required>
-					<option value="Otros">Otros</option>
-					<option value="Productos de cocina faltantes">Productos de cocina faltantes</option>
-					<option value="Productos de sala faltantes">Productos de sala faltantes</option>
-					<option value="Comida">Comida</option>
-					<option value="Propina">Propina</option>
-					<option value="Marketing">Marketing</option>
-					<option value="Almacén">Almacén</option>
-				</select>
-				<input type="text" name="gasto_nombre[]" placeholder="Nombre del gasto">
-				<input type="number" step="0.01" name="gasto_monto[]" placeholder="Monto">
-				<button type="button" class="btn-danger remove-gasto">Eliminar</button>
-			</div>
+			<p class="muted">No hay gastos históricos en esta fecha.</p>
 		{% endif %}
 	</div>
-	<button type="button" id="add-gasto-btn" class="btn-outline">Agregar gasto</button>
+	<button type="button" id="add-gasto-btn" class="btn-outline" disabled hidden>Agregar gasto histórico</button>
+	</fieldset>
+
+	<div class="arqueo-detail-selector" role="tablist" aria-label="Comprobantes detallados">
+		<button type="button" id="new-detailed-expense" class="btn-outline is-active" role="tab" aria-selected="true" aria-controls="detailed-expense-panel" data-receipt-view="egreso" data-stage-view-control>Agregar gastos detallados</button>
+		<button type="button" id="new-detailed-income" class="btn-outline" role="tab" aria-selected="false" aria-controls="detailed-income-panel" data-receipt-view="ingreso" data-stage-view-control>Agregar ingreso</button>
+	</div>
+	<section id="detailed-expense-panel" class="card arqueo-detail-panel" role="tabpanel" aria-labelledby="new-detailed-expense" data-receipt-panel="egreso">
+		<div class="arqueo-detail-panel-heading">
+			<div>
+				<h4>Egresos detallados del turno</h4>
+				<p class="muted">Consulta y registra aquí los gastos detallados con su comprobante.</p>
+			</div>
+			{% if can_insert %}<button type="button" id="add-detailed-expense" class="btn-outline" data-stage-edit-control>Nuevo egreso</button>{% endif %}
+		</div>
+		<div class="inventory-table-wrap arqueo-detail-table-wrap" aria-live="polite">
+			<table class="inventory-table arqueo-detail-table">
+				<thead><tr><th>Fecha</th><th>Comprobante</th><th>Concepto, proveedor y destino</th><th>Medio de pago</th><th>Importe</th><th>Estado y acciones</th></tr></thead>
+				<tbody id="arqueo-gastos-detallados-list"><tr><td colspan="6" class="muted">Cargando egresos detallados…</td></tr></tbody>
+			</table>
+		</div>
+	</section>
+	<section id="detailed-income-panel" class="card arqueo-detail-panel" role="tabpanel" aria-labelledby="new-detailed-income" data-receipt-panel="ingreso" hidden>
+		<div class="arqueo-detail-panel-heading">
+			<div>
+				<h4>Comprobante de ingresos del día</h4>
+				<p class="muted">La lista y el total incluyen únicamente comprobantes del turno y fecha seleccionados.</p>
+			</div>
+			{% if can_insert %}<button type="button" id="add-detailed-income" class="btn-outline" data-stage-edit-control>Registrar ingreso</button>{% endif %}
+		</div>
+		<div class="receipt-income-total" aria-live="polite"><strong>Total de ingresos con comprobantes del turno</strong><span id="receipt-total-ingresos">S/ {{ '%.2f'|format(ingresos_comprobantes) }}</span></div>
+		<div class="inventory-table-wrap arqueo-detail-table-wrap" aria-live="polite">
+			<table class="inventory-table arqueo-detail-table">
+				<thead><tr><th>Fecha</th><th>Comprobante</th><th>Concepto / serie</th><th>Medio de pago</th><th>Importe</th><th>Estado y acciones</th></tr></thead>
+				<tbody id="arqueo-comprobantes-list"><tr><td colspan="6" class="muted">Cargando ingresos…</td></tr></tbody>
+			</table>
+		</div>
+	</section>
+
+	<section class="arqueo-detail-confirmations" aria-label="Confirmación de comprobantes detallados">
+		<div class="card" data-detail-confirmation="egreso">
+			<h4>Cierre de egresos detallados</h4>
+			<p id="expense-confirmation-status" class="muted" role="status" aria-live="polite">{% if egresos_detallados_confirmados %}Cierre confirmado{% else %}Pendiente de confirmación{% endif %}</p>
+			<button type="button" data-confirm-detail="egreso" data-stage-edit-control {% if egresos_detallados_confirmados %}hidden{% endif %}>Confirmar cierre de egresos</button>
+		</div>
+		<div class="card" data-detail-confirmation="ingreso">
+			<h4>Cierre de ingresos detallados</h4>
+			<p id="income-confirmation-status" class="muted" role="status" aria-live="polite">{% if ingresos_detallados_confirmados %}Cierre confirmado{% else %}Pendiente de confirmación{% endif %}</p>
+			<button type="button" data-confirm-detail="ingreso" data-stage-edit-control {% if ingresos_detallados_confirmados %}hidden{% endif %}>Confirmar cierre de ingresos</button>
+		</div>
+	</section>
 
 	<h3>Ingresos por canales</h3>
-	<div class="grid-2">
-		<div class="ingreso-canal-item">
-			<label class="canal-label" for="pos_tarjetas">POS (Tarjetas)</label>
-			<div class="canal-control">
-				<img class="canal-icon" src="{{ url_for('static', filename='img/visa.png') }}" alt="Tarjetas">
-				<input id="pos_tarjetas" type="number" step="0.01" name="pos_tarjetas" value="{% if cierre and ('pos_tarjetas' in locked_fields or 'pos_tarjetas' in draft_fields or is_admin_general or is_historical) and cierre.pos_tarjetas is not none %}{{ '%.2f'|format(cierre.pos_tarjetas) }}{% endif %}" placeholder="0.00">
+	<p id="channel-lock-help" class="muted">Confirma primero los cierres de egresos e ingresos detallados para habilitar estos campos.</p>
+	<fieldset class="arqueo-channel-fields" data-channel-fields {% if not (egresos_detallados_confirmados and ingresos_detallados_confirmados) %}disabled{% endif %}>
+		<legend>Declaración por medio de pago</legend>
+		<div class="grid-2">
+			<div class="ingreso-canal-item">
+				<label class="canal-label" for="pos_tarjetas">POS / Tarjetas</label>
+				<div class="canal-control">
+					<img class="canal-icon" src="{{ url_for('static', filename='img/visa.png') }}" alt="">
+					<input id="pos_tarjetas" type="number" step="0.01" name="pos_tarjetas" value="{% if cierre and ('pos_tarjetas' in locked_fields or 'pos_tarjetas' in draft_fields or is_admin_general or is_historical) and cierre.pos_tarjetas is not none %}{{ '%.2f'|format(cierre.pos_tarjetas) }}{% endif %}" placeholder="0.00">
+				</div>
+			</div>
+			<div class="ingreso-canal-item">
+				<label class="canal-label" for="yape">Yape</label>
+				<div class="canal-control">
+					<img class="canal-icon" src="{{ url_for('static', filename='img/logo-yape.png') }}" alt="">
+					<input id="yape" type="number" step="0.01" name="yape" value="{% if cierre and ('yape' in locked_fields or 'yape' in draft_fields or is_admin_general or is_historical) and cierre.yape is not none %}{{ '%.2f'|format(cierre.yape) }}{% endif %}" placeholder="0.00">
+				</div>
+			</div>
+			<div class="ingreso-canal-item">
+				<label class="canal-label" for="plin">Plin</label>
+				<div class="canal-control">
+					<img class="canal-icon" src="{{ url_for('static', filename='img/logo-plin.png') }}" alt="">
+					<input id="plin" type="number" step="0.01" name="plin" value="{% if cierre and ('plin' in locked_fields or 'plin' in draft_fields or is_admin_general or is_historical) and cierre.plin is not none %}{{ '%.2f'|format(cierre.plin) }}{% endif %}" placeholder="0.00">
+				</div>
+			</div>
+			<div class="ingreso-canal-item">
+				<label class="canal-label" for="efectivo">Efectivo</label>
+				<div class="canal-control">
+					<img class="canal-icon" src="{{ url_for('static', filename='img/dinero-en-efectivo.png') }}" alt="">
+					<input id="efectivo" type="number" step="0.01" name="efectivo" value="{% if cierre and ('efectivo' in locked_fields or 'efectivo' in draft_fields or is_admin_general or is_historical) and cierre.efectivo is not none %}{{ '%.2f'|format(cierre.efectivo) }}{% endif %}" placeholder="0.00">
+				</div>
 			</div>
 		</div>
-		<div class="ingreso-canal-item">
-			<label class="canal-label" for="yape">Yape</label>
-			<div class="canal-control">
-				<img class="canal-icon" src="{{ url_for('static', filename='img/logo-yape.png') }}" alt="Yape">
-				<input id="yape" type="number" step="0.01" name="yape" value="{% if cierre and ('yape' in locked_fields or 'yape' in draft_fields or is_admin_general or is_historical) and cierre.yape is not none %}{{ '%.2f'|format(cierre.yape) }}{% endif %}" placeholder="0.00">
-			</div>
-		</div>
-		<div class="ingreso-canal-item">
-			<label class="canal-label" for="plin">Plin</label>
-			<div class="canal-control">
-				<img class="canal-icon" src="{{ url_for('static', filename='img/logo-plin.png') }}" alt="Plin">
-				<input id="plin" type="number" step="0.01" name="plin" value="{% if cierre and ('plin' in locked_fields or 'plin' in draft_fields or is_admin_general or is_historical) and cierre.plin is not none %}{{ '%.2f'|format(cierre.plin) }}{% endif %}" placeholder="0.00">
-			</div>
-		</div>
-		<div class="ingreso-canal-item">
-			<label class="canal-label" for="efectivo">Efectivo</label>
-			<div class="canal-control">
-				<img class="canal-icon" src="{{ url_for('static', filename='img/dinero-en-efectivo.png') }}" alt="Efectivo">
-				<input id="efectivo" type="number" step="0.01" name="efectivo" value="{% if cierre and ('efectivo' in locked_fields or 'efectivo' in draft_fields or is_admin_general or is_historical) and cierre.efectivo is not none %}{{ '%.2f'|format(cierre.efectivo) }}{% endif %}" placeholder="0.00">
-			</div>
-		</div>
-	</div>
-	<label>Venta del sistema (POS)</label>
-	<input id="venta_sistema" type="number" step="0.01" name="venta_sistema" value="{% if cierre and ('venta_sistema' in locked_fields or 'venta_sistema' in draft_fields or cierre.venta_sistema_guardada or is_admin_general or is_historical) and cierre.venta_sistema is not none %}{{ '%.2f'|format(cierre.venta_sistema) }}{% endif %}" placeholder="0.00">
+	</fieldset>
+	<fieldset class="arqueo-pos-section" data-channel-fields {% if not (egresos_detallados_confirmados and ingresos_detallados_confirmados) %}disabled{% endif %}>
+		<legend>Venta de sistema POS</legend>
+		<p class="muted">Referencia independiente de los ingresos declarados por canal.</p>
+		<label for="venta_sistema">Venta del sistema POS (Wally y Trinosoft)</label>
+		<input id="venta_sistema" type="number" step="0.01" name="venta_sistema" value="{% if cierre and ('venta_sistema' in locked_fields or 'venta_sistema' in draft_fields or cierre.venta_sistema_guardada or is_admin_general or is_historical) and cierre.venta_sistema is not none %}{{ '%.2f'|format(cierre.venta_sistema) }}{% endif %}" placeholder="0.00">
 	</fieldset>
 
 	<button type="button" class="section-save-hint" disabled>Se guarda con el botón Guardar</button>
 </form>
-{% endif %}
 
 <section class="card">
 	<h3>Observaciones</h3>
-	<form method="POST" class="inline-form" onsubmit="return false;">
+	<form method="POST" class="inline-form" data-stage-form="2" onsubmit="return false;">
 		<input type="hidden" name="section" value="observaciones">
-		<textarea name="observaciones" rows="3">{{ cierre.observaciones if cierre else '' }}</textarea>
+		<textarea name="observaciones" rows="3">{{ (cierre.observaciones or '') if cierre else '' }}</textarea>
 		<button type="button" class="section-save-hint" disabled>Se guarda con el botón Guardar</button>
 	</form>
 </section>
 
-<section class="card cierre-section {% if not (cierre and cierre.venta_sistema_guardada) %}is-locked{% endif %}">
+	<div class="arqueo-stage-actions">
+		{% if can_update %}
+        <button type="button" class="btn-outline" data-finish-stage-edit="2" hidden>Confirmar cambios de etapa</button>
+        <button type="button" class="btn-outline" data-edit-stage="2" hidden>Editar etapa</button>
+        {% endif %}
+        {% if can_insert or can_update %}
+		<button type="button" id="arqueo-confirm-operation" hidden>Continuar</button>
+		<p id="operation-continue-help" class="muted" hidden></p>
+		{% endif %}
+	</div>
+</div>
+
+<section class="arqueo-stage-panel" data-stage-panel="3" {% if selected_stage != 3 %}hidden{% endif %}>
+	<h2 class="arqueo-stage-heading" tabindex="-1">Auditoría</h2>
+	<p class="stage-readonly-notice" data-readonly-notice hidden>Etapa confirmada · Solo lectura</p>
+<section class="card cierre-section">
 	<h3>2. Auditoría de efectivo</h3>
-	<form method="POST" class="cierre-caja-form" onsubmit="return false;">
+	<form method="POST" class="cierre-caja-form" data-stage-form="3" onsubmit="return false;">
 		<input type="hidden" name="section" value="efectivo_entregado">
-		<fieldset {% if not is_admin_general and (not audit_enabled or delivered_locked) %}disabled{% endif %}>
+		<fieldset>
 			<div class="grid-2 audit-fields">
 				<div class="recommendation-box"><label>Recomendación - Efectivo a entregar</label><strong id="recomendado-efectivo">{{ '%.2f'|format((efectivo|default(0)) - (expected_base|default(0))) }}</strong><small>Efectivo - Monto Inicial Base Esperado</small></div>
 				<div class="field-with-icon"><label for="efectivo_entregado">Efectivo entregado</label><div class="canal-control"><img class="canal-icon" src="{{ url_for('static', filename='img/efectivo_entregado.png') }}" alt="Efectivo entregado"><input id="efectivo_entregado" type="number" step="0.01" name="efectivo_entregado" value="{% if cierre and ('efectivo_entregado' in locked_fields or 'efectivo_entregado' in draft_fields or cierre.efectivo_entregado_guardado or is_admin_general or is_historical) and cierre.efectivo_entregado is not none %}{{ '%.2f'|format(cierre.efectivo_entregado) }}{% endif %}" placeholder="0.00"></div></div>
@@ -169,11 +369,11 @@
 	</form>
 </section>
 
-<section class="card cierre-section {% if not (cierre and cierre.efectivo_entregado_guardado) %}is-locked{% endif %}">
+<section class="card cierre-section">
 	<h3>3. Efectivo dejado en caja</h3>
-	<form method="POST" class="cierre-caja-form" onsubmit="return false;">
+	<form method="POST" class="cierre-caja-form" data-stage-form="3" onsubmit="return false;">
 		<input type="hidden" name="section" value="efectivo_dejado">
-		<fieldset {% if not is_admin_general and (not (cierre and cierre.efectivo_entregado_guardado) or left_locked) %}disabled{% endif %}>
+		<fieldset>
 			<div class="grid-2 left-cash-fields">
 				<div class="recommendation-box"><label>Efectivo dejado en caja (Recomendado)</label><strong id="efectivo-dejado-recomendado">{{ '%.2f'|format(cierre.efectivo_dejado_caja_recomendado if cierre else ((efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0))) }}</strong></div>
 				<div class="field-with-icon"><label for="efectivo_dejado_caja_real">Efectivo dejado en caja (Real)</label><div class="canal-control"><img class="canal-icon" src="{{ url_for('static', filename='img/efectivo_dejado_caja.png') }}" alt="Efectivo dejado en caja"><input id="efectivo_dejado_caja_real" type="number" step="0.01" name="efectivo_dejado_caja_real" value="{% if cierre and ('efectivo_dejado_caja_real' in locked_fields or 'efectivo_dejado_caja_real' in draft_fields or cierre.efectivo_dejado_guardado or is_admin_general or is_historical) and cierre.efectivo_dejado_caja_real is not none %}{{ '%.2f'|format(cierre.efectivo_dejado_caja_real) }}{% endif %}" placeholder="0.00"></div></div>
@@ -181,29 +381,60 @@
 			<div id="diferencia-efectivo-dejado" class="status-pill">Diferencia: {{ '%.2f'|format(cierre.diferencia_efectivo_dejado if cierre else 0) }}</div>
 		</fieldset>
 		<button type="button" class="section-save-hint" disabled>Se guarda con el botón Guardar</button>
+		<div class="arqueo-actions cash-label-actions">
+			<button type="button" id="cash-label-print-btn" class="btn-outline" data-stage-view-control>Imprimir Rótulo de Efectivo a Entregar</button>
+			<button type="button" id="cash-label-settings-open" class="btn-outline arqueo-settings-button" data-stage-view-control aria-label="Configurar impresión del rótulo" title="Configuración del rótulo">⚙️</button>
+		</div>
 	</form>
 </section>
+	<div class="arqueo-stage-actions">
+		{% if can_update %}
+        <button type="button" class="btn-outline" data-finish-stage-edit="3" hidden>Confirmar cambios de etapa</button>
+        <button type="button" class="btn-outline" data-edit-stage="3" hidden>Editar etapa</button>
+        {% endif %}
+        {% if can_insert or can_update %}<button type="button" id="arqueo-confirm-audit" hidden>Confirmar Auditoría y continuar</button>{% endif %}
+	</div>
+</section>
 
+<section class="arqueo-stage-panel" data-stage-panel="4" {% if selected_stage != 4 %}hidden{% endif %}>
+	<h2 class="arqueo-stage-heading" tabindex="-1">Cierre</h2>
+	<p class="stage-readonly-notice" data-readonly-notice hidden>Arqueo cerrado · Consulta en solo lectura</p>
 <div class="card mt-3">
 	<h3>Resumen operativo</h3>
 	<div class="grid-2 arqueo-summary-grid">
 		<div><strong>Total ingresos:</strong> <span id="sum-total-ingresos">{{ '%.2f'|format(resumen.total_ingresos) }}</span></div>
 		<div><strong>Gastos totales:</strong> <span id="sum-gastos">{{ '%.2f'|format(resumen.gastos_totales) }}</span></div>
 		<div><strong>Subtotal (Total de ingresos + Gastos totales):</strong> <span id="sum-subtotal">{{ '%.2f'|format(resumen.subtotal) }}</span></div>
-		<div><strong>Total (subtotal - inicial):</strong> <span id="sum-total-operativo">{{ '%.2f'|format(resumen.subtotal - (cierre.monto_inicial if cierre else 0)) }}</span></div>
-		<div><strong>Diferencia vs sistema:</strong>
-			<span id="sum-diferencia-pill" class="status-pill {% if resumen.diferencia > 0 %}ok{% elif resumen.diferencia < 0 %}error{% endif %}">
-				{% if resumen.diferencia > 0 %}
-					Sobrante {{ '%.2f'|format(resumen.diferencia) }}
-				{% elif resumen.diferencia < 0 %}
-					Faltante {{ '%.2f'|format(resumen.diferencia) }}
-				{% else %}
-					Cuadre exacto 0.00
-				{% endif %}
-			</span>
-		</div>
+		<div><strong>Monto de apertura:</strong> <span id="sum-monto-apertura">{{ '%.2f'|format(cierre.monto_inicial if cierre else 0) }}</span></div>
+		<div><strong>Total del arqueo con gastos:</strong> <span id="sum-total-operativo">{{ '%.2f'|format(resumen.subtotal - (cierre.monto_inicial if cierre else 0)) }}</span></div>
 	</div>
 </div>
+
+<div class="arqueo-comparison-grid">
+	<section class="card arqueo-comparison-card arqueo-comparison-operational" aria-live="polite">
+		<h3>Diferencia con gastos vs. POS</h3>
+		<dl>
+			<div><dt>Total del arqueo con gastos</dt><dd id="comparison-operational-total">S/ {{ '%.2f'|format(resumen.subtotal - (cierre.monto_inicial if cierre else 0)) }}</dd></div>
+			<div><dt>Venta del sistema POS (Wally y Trinosoft)</dt><dd id="comparison-operational-pos" class="pos-reference">S/ {{ '%.2f'|format(cierre.venta_sistema if cierre else 0) }}</dd></div>
+			<div><dt>Diferencia</dt><dd id="comparison-operational-difference" class="comparison-result">S/ {{ '+' if resumen.diferencia > 0 else '' }}{{ '%.2f'|format(resumen.diferencia) }}</dd></div>
+		</dl>
+		<p id="comparison-operational-status" class="comparison-status">{% if resumen.diferencia > 0 %}Sobrante{% elif resumen.diferencia < 0 %}Faltante{% else %}Cuadrado{% endif %}</p>
+	</section>
+	<section class="card arqueo-comparison-card arqueo-comparison-receipts" aria-live="polite">
+		<h3>Diferencia con ingresos por comprobantes vs. POS</h3>
+		<dl>
+			<div><dt>Total de ingresos con comprobantes del turno</dt><dd id="comparison-receipts-total">S/ {{ '%.2f'|format(ingresos_comprobantes) }}</dd></div>
+			<div><dt>Venta del sistema POS (Wally y Trinosoft)</dt><dd id="comparison-receipts-pos" class="pos-reference">S/ {{ '%.2f'|format(cierre.venta_sistema if cierre else 0) }}</dd></div>
+			<div><dt>Diferencia</dt><dd id="comparison-receipts-difference" class="comparison-result">S/ {{ '+' if diferencia_comprobantes_pos > 0 else '' }}{{ '%.2f'|format(diferencia_comprobantes_pos) }}</dd></div>
+		</dl>
+		<p id="comparison-receipts-status" class="comparison-status">{% if not (cierre and cierre.venta_sistema_guardada) %}Pendiente · falta registrar la venta POS{% elif ingresos_comprobantes <= 0 %}No hay comprobantes de ingreso registrados para este turno{% elif diferencia_comprobantes_pos > 0 %}Sobrante{% elif diferencia_comprobantes_pos < 0 %}Faltante{% else %}Cuadrado{% endif %}</p>
+	</section>
+</div>
+{% if can_insert or can_update %}
+<div class="arqueo-stage-actions cierre-final-actions">
+	<button type="button" id="arqueo-confirm-close" hidden>Guardar y cerrar arqueo</button>
+</div>
+{% endif %}
 
 <div class="inventory-table-wrap mt-3">
 	<table class="inventory-table arqueo-history-table">
@@ -242,10 +473,10 @@
 	<h3>Historial de auditoría</h3>
 	<div class="inventory-table-wrap">
 		<table id="historial-auditoria-table" class="inventory-table">
-			<thead><tr><th>Fecha</th><th>Usuario</th><th>Tipo</th><th>Campo</th><th>Valor anterior</th><th>Valor nuevo</th></tr></thead>
+			<thead><tr><th>Fecha y hora</th><th>Usuario y rol</th><th>Acción</th><th>Campo</th><th>Valor anterior</th><th>Valor nuevo</th></tr></thead>
 			<tbody id="historial-auditoria-body">
 			{% for item in historial_auditoria %}
-			<tr data-log-id="{{ item.id_historial }}"><td>{{ item.fecha_hora }}</td><td>{{ item.usuario_id }}</td><td>{{ item.tipo_evento }}</td><td>{{ item.campo_o_seccion_afectada or item.accion }}</td><td>{{ item.valor_anterior }}</td><td>{{ item.valor_nuevo }}</td></tr>
+			<tr data-log-id="{{ item.id }}"><td>{{ item.fecha_hora }}</td><td>{{ item.usuario_id }}</td><td><span class="audit-event-badge">{{ item.tipo_evento }}</span></td><td>{{ item.campo }}</td><td>{{ item.valor_anterior }}</td><td class="{% if item.valor_anterior != item.valor_nuevo %}audit-value-changed{% endif %}">{{ item.valor_nuevo }}</td></tr>
 			{% else %}
 			<tr class="empty-log-row"><td colspan="6">Sin movimientos auditados.</td></tr>
 			{% endfor %}
@@ -254,7 +485,133 @@
 	</div>
 </section>
 
+</section>
 </div>
+
+<dialog id="arqueo-opening-modal" class="arqueo-modal" aria-labelledby="arqueo-opening-title">
+	<div class="arqueo-modal-backdrop" data-close-opening></div>
+	<section class="arqueo-modal-panel" role="dialog" aria-modal="true" aria-labelledby="arqueo-opening-title">
+		<div class="arqueo-modal-heading">
+			<h2 id="arqueo-opening-title">Confirmar apertura de caja</h2>
+			<button type="button" class="btn-outline" data-close-opening aria-label="Cerrar">×</button>
+		</div>
+		<p>Vas a iniciar el arqueo de <strong>{{ target_sede_nombre }}</strong>, turno <strong>{{ target_turno_nombre }}</strong>, fecha <strong>{{ selected_date.strftime('%d/%m/%Y') }}</strong>.</p>
+		<p class="muted">La confirmación se registra con tu usuario y no modifica otros días, sedes ni turnos.</p>
+		<p>Monto real de apertura: <strong id="opening-confirm-amount"></strong></p>
+		<p id="arqueo-opening-status" role="status" aria-live="polite"></p>
+		<div class="arqueo-modal-actions">
+			<button type="button" class="btn-outline" data-close-opening>Cancelar</button>
+			<button type="button" id="arqueo-opening-submit">Iniciar arqueo</button>
+		</div>
+	</section>
+</dialog>
+
+
+
+<dialog id="arqueo-comprobante-modal" class="arqueo-modal" aria-labelledby="arqueo-comprobante-title">
+	<div class="arqueo-modal-backdrop" data-close-comprobante-modal></div>
+	<section class="arqueo-modal-panel" role="dialog" aria-modal="true" aria-labelledby="arqueo-comprobante-title">
+		<div class="arqueo-modal-heading">
+			<h2 id="arqueo-comprobante-title">Nuevo movimiento</h2>
+			<button type="button" class="btn-outline" data-close-comprobante-modal aria-label="Cerrar">×</button>
+		</div>
+		<form id="arqueo-comprobante-form" class="arqueo-report-form" enctype="multipart/form-data">
+			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+			<input type="hidden" name="id_comprobante" value="">
+			<input type="hidden" name="accion" value="guardar">
+			<input type="hidden" name="tipo_movimiento" id="comprobante-movement-type">
+			<label>Concepto
+				<input name="concepto" id="comprobante-concept" list="comprobante-concept-options" maxlength="160" required autocomplete="off">
+				<datalist id="comprobante-concept-options"></datalist>
+			</label>
+			<div class="comprobante-expense-fields">
+				<label>Proveedor / persona
+					<input name="proveedor_nombre" id="comprobante-provider" list="comprobante-provider-options" maxlength="160" autocomplete="off">
+					<datalist id="comprobante-provider-options"></datalist>
+				</label>
+				<label>RUC / DNI
+					<input name="proveedor_doc" id="comprobante-provider-doc" list="comprobante-provider-doc-options" inputmode="numeric" pattern="([0-9]{8}|[0-9]{11})" maxlength="11">
+					<datalist id="comprobante-provider-doc-options"></datalist>
+				</label>
+				<button type="button" id="show-new-provider" class="btn-outline">+ Nuevo proveedor</button>
+				<label>Destino del egreso / área
+					<input name="destino_nombre" id="comprobante-destination" list="comprobante-destination-options" maxlength="100" autocomplete="off">
+					<datalist id="comprobante-destination-options"></datalist>
+				</label>
+			</div>
+			<div class="comprobante-income-fields" hidden>
+				<label>Tipo de comprobante
+					<select name="tipo_comprobante" id="comprobante-kind">
+						<option value="Nota de Venta">Nota de Venta</option>
+						<option value="Boleta">Boleta</option>
+						<option value="Factura">Factura</option>
+					</select>
+				</label>
+				<label>Serie - Correlativo
+					<input name="serie_correlativo" maxlength="80" placeholder="NW01-00004041">
+				</label>
+				<label>DNI / RUC del cliente (opcional)
+					<input name="cliente_doc" inputmode="numeric" pattern="([0-9]{8}|[0-9]{11})" maxlength="11">
+				</label>
+				<p class="muted">El comprobante se compara con el POS; no vuelve a sumarse a los canales declarados.</p>
+			</div>
+			<fieldset class="comprobante-payment-methods">
+				<legend>Medio de pago</legend>
+				<label><input type="radio" name="medio_pago" value="efectivo" required><img src="{{ url_for('static', filename='img/dinero-en-efectivo.png') }}" alt=""><span>Efectivo</span></label>
+				<label class="comprobante-pos-method"><input type="radio" name="medio_pago" value="pos" required><img src="{{ url_for('static', filename='img/visa.png') }}" alt=""><span>Tarjeta / POS</span></label>
+				<label><input type="radio" name="medio_pago" value="yape" required><img src="{{ url_for('static', filename='img/logo-yape.png') }}" alt=""><span>Yape</span></label>
+				<label><input type="radio" name="medio_pago" value="plin" required><img src="{{ url_for('static', filename='img/logo-plin.png') }}" alt=""><span>Plin</span></label>
+				<label><input type="radio" name="medio_pago" value="transferencia" required><img src="{{ url_for('static', filename='img/icono.png') }}" alt=""><span>Transferencia</span></label>
+			</fieldset>
+			<label>N° de operación / comprobante (opcional)
+				<input name="numero_operacion" maxlength="80">
+			</label>
+			<label>Importe (S/)
+				<input name="importe" type="number" step="0.01" min="0.01" required>
+			</label>
+			<div class="comprobante-upload-actions">
+				<span>Adjunto (máx. 8 MB)</span>
+				<button type="button" id="receipt-camera-select" class="btn-outline">Tomar foto</button>
+				<button type="button" id="receipt-file-select" class="btn-outline">Seleccionar archivo</button>
+				<input id="receipt-camera-input" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" capture="environment" hidden>
+				<input id="receipt-file-input" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" hidden>
+				<span id="receipt-file-name" class="muted"></span>
+			</div>
+			<p id="comprobante-form-status" class="muted" role="status" aria-live="polite"></p>
+			<div class="arqueo-modal-actions">
+				<button type="button" class="btn-outline" data-close-comprobante-modal>Cancelar</button>
+				<button type="submit">Guardar movimiento</button>
+			</div>
+		</form>
+	</section>
+</div>
+
+<dialog id="new-provider-dialog" class="arqueo-modal" aria-labelledby="new-provider-title">
+	<div class="arqueo-modal-backdrop" data-close-provider></div>
+	<section class="arqueo-modal-panel" role="dialog" aria-modal="true" aria-labelledby="new-provider-title">
+		<div class="arqueo-modal-heading"><h2 id="new-provider-title">Nuevo proveedor</h2><button type="button" class="btn-outline" data-close-provider aria-label="Cerrar">×</button></div>
+		<div class="arqueo-report-form">
+			<label>Nombre / Razón Social<input id="new-provider-name" maxlength="160" required></label>
+			<label>RUC / DNI<input id="new-provider-doc" inputmode="numeric" pattern="([0-9]{8}|[0-9]{11})" maxlength="11" required></label>
+			<p id="new-provider-status" role="status" aria-live="polite"></p>
+			<div class="arqueo-modal-actions"><button type="button" class="btn-outline" data-close-provider>Cancelar</button><button type="button" id="save-new-provider">Guardar proveedor</button></div>
+		</div>
+	</section>
+</dialog>
+
+<article id="cash-delivery-label" aria-hidden="true">
+	<h1>PUNTO 29</h1>
+	<h2>RÓTULO DE ENTREGA DE EFECTIVO</h2>
+	<div class="cash-label-meta"><strong>Sede:</strong> {{ target_sede_nombre }}</div>
+	<div class="cash-label-meta"><strong>Turno:</strong> {{ target_turno_nombre }}</div>
+	<div class="cash-label-meta"><strong>Fecha:</strong> {{ selected_date.strftime('%d/%m/%Y') if selected_date else '' }}</div>
+	<div class="cash-label-meta"><strong>Hora exacta de cierre:</strong> {{ cash_close_timestamp }}</div>
+	<div class="cash-label-meta"><strong>Entregado por:</strong> {{ cash_closer_name }} ({{ cierre.cerrado_por if cierre and cierre.cerrado_por else current_user.username }})</div>
+	<div class="cash-label-amount cash-label-left">Efectivo dejado en caja<strong id="cash-label-left-amount">S/ {{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</strong></div>
+	<div class="cash-label-amount cash-label-delivered">MONTO DE EFECTIVO ENTREGADO<strong id="cash-label-delivered-amount">S/ {{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</strong></div>
+	<div class="cash-label-signature"><span>Firma de conformidad de quien entrega</span><strong>{{ cash_closer_name }}</strong></div>
+	<div class="cash-label-signature cash-label-receiver"><span>Firma y V°B° de Gerencia / Quien recoge</span></div>
+</article>
 
 <div id="arqueo-ticket-preview" aria-hidden="true" style="position:absolute;left:-9999px;top:0;width:460px;padding:20px;background:#fff;border-radius:18px;box-shadow:0 18px 40px rgba(0,0,0,.15);font-family:Arial,sans-serif;color:#1f2937;overflow:visible;">
 	<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #e5e7eb;padding-bottom:10px;margin-bottom:12px;">
@@ -272,7 +629,6 @@
 		<div style="display:flex;align-items:center;gap:8px;"><img src="{{ url_for('static', filename='img/dinero-en-efectivo.png') }}" style="width:18px;height:18px;">Efectivo: <strong id="ticket-efectivo">{{ '%.2f'|format(cierre.efectivo if cierre else 0) }}</strong></div>
 	</div>
 	<div style="margin-top:14px;border-top:1px solid #e5e7eb;padding-top:10px;font-size:12px;">
-		<div style="display:flex;justify-content:space-between;"><span>Monto Base Colocado</span><strong id="ticket-monto-inicial">{{ '%.2f'|format(cierre.monto_inicial if cierre else 0) }}</strong></div>
 		<div style="margin-top:8px;"><strong>Gastos Operativos</strong></div>
 		<div id="ticket-gastos-list" style="margin-top:4px;">
 			{% for gasto in gastos_actuales %}
@@ -284,11 +640,22 @@
 		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Total Ingresos</span><strong id="ticket-total-ingresos">{{ '%.2f'|format(resumen.total_ingresos if resumen else 0) }}</strong></div>
 		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Gastos Totales</span><strong id="ticket-gastos">{{ '%.2f'|format(resumen.gastos_totales if resumen else 0) }}</strong></div>
 		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Subtotal (Total de ingresos + Gastos totales)</span><strong id="ticket-subtotal">{{ '%.2f'|format(resumen.subtotal if resumen else 0) }}</strong></div>
-		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Total Real</span><strong id="ticket-total-real">{{ '%.2f'|format((resumen.subtotal if resumen else 0) - (expected_base|default(0))) }}</strong></div>
-		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Venta POS</span><strong id="ticket-venta-sistema">{{ '%.2f'|format(cierre.venta_sistema if cierre else 0) }}</strong></div>
+		<div class="ticket-comparison ticket-comparison-operational" style="margin-top:10px;padding-top:8px;border-top:1px solid #111;">
+			<strong>Diferencia con gastos vs. POS</strong>
+			<div><span>Total del arqueo con gastos</span><strong id="ticket-comparison-operational-total">S/ {{ '%.2f'|format((resumen.subtotal if resumen else 0) - (cierre.monto_inicial if cierre else 0)) }}</strong></div>
+			<div><span>Venta del sistema POS (Wally y Trinosoft)</span><strong id="ticket-comparison-operational-pos" class="pos-reference">S/ {{ '%.2f'|format(cierre.venta_sistema if cierre else 0) }}</strong></div>
+			<div><span>Diferencia</span><strong id="ticket-comparison-operational-difference">S/ {{ '+' if resumen.diferencia > 0 else '' }}{{ '%.2f'|format(resumen.diferencia if resumen else 0) }}</strong></div>
+			<div id="ticket-comparison-operational-status">{% if resumen.diferencia > 0 %}Sobrante{% elif resumen.diferencia < 0 %}Faltante{% else %}Cuadrado{% endif %}</div>
+		</div>
+		<div class="ticket-comparison ticket-comparison-receipts" style="margin-top:10px;padding-top:8px;border-top:1px solid #111;">
+			<strong>Diferencia con ingresos por comprobantes vs. POS</strong>
+			<div><span>Total de ingresos con comprobantes del turno</span><strong id="ticket-comparison-receipts-total">S/ {{ '%.2f'|format(ingresos_comprobantes) }}</strong></div>
+			<div><span>Venta del sistema POS (Wally y Trinosoft)</span><strong id="ticket-comparison-receipts-pos" class="pos-reference">S/ {{ '%.2f'|format(cierre.venta_sistema if cierre else 0) }}</strong></div>
+			<div><span>Diferencia</span><strong id="ticket-comparison-receipts-difference">S/ {{ '+' if diferencia_comprobantes_pos > 0 else '' }}{{ '%.2f'|format(diferencia_comprobantes_pos) }}</strong></div>
+			<div id="ticket-comparison-receipts-status">{% if not (cierre and cierre.venta_sistema_guardada) %}Pendiente · falta registrar la venta POS{% elif ingresos_comprobantes <= 0 %}No hay comprobantes de ingreso registrados para este turno{% elif diferencia_comprobantes_pos > 0 %}Sobrante{% elif diferencia_comprobantes_pos < 0 %}Faltante{% else %}Cuadrado{% endif %}</div>
+		</div>
 		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Efectivo entregado</span><strong id="ticket-efectivo-entregado">{{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</strong></div>
 		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Efectivo dejado</span><strong id="ticket-efectivo-dejado">{{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</strong></div>
-		<div id="ticket-diferencia" style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed #d1d5db;font-weight:700;"><span>Diferencia vs Sistema</span><strong id="ticket-diferencia-valor">{{ '%.2f'|format(resumen.diferencia if resumen else 0) }}</strong></div>
 	</div>
 	<div style="margin-top:12px;padding-top:10px;border-top:1px solid #e5e7eb;font-size:12px;">
 		<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;"><img src="{{ url_for('static', filename='img/efectivo_entregado.png') }}" style="width:18px;height:18px;">Entregado real: <strong>{{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</strong></div>
@@ -298,6 +665,7 @@
 	<div style="margin-top:14px;text-align:center;font-size:11px;color:#6b7280;">Usuario responsable: {{ current_user.username }}</div>
 </div>
 
+<script src="{{ url_for('static', filename='js/image-compression.js') }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script>
 	(function () {
@@ -308,14 +676,48 @@
 		var gastosEl = document.getElementById('sum-gastos');
 		var subtotalEl = document.getElementById('sum-subtotal');
 		var totalOperativoEl = document.getElementById('sum-total-operativo');
-		var diferenciaPill = document.getElementById('sum-diferencia-pill');
 		var efectivoDejadoReal = document.getElementById('efectivo_dejado_caja_real');
 		var diferenciaEfectivoDejado = document.getElementById('diferencia-efectivo-dejado');
-		var exportBtn = document.getElementById('arqueo-export-btn');
+		var exportBtn = document.getElementById('arqueo-image-btn');
+		var copyImageBtn = document.getElementById('arqueo-copy-image-btn');
+		var printBtn = document.getElementById('arqueo-print-btn');
+		var printSettings = document.getElementById('arqueo-print-settings');
+		var labelPrintBtn = document.getElementById('cash-label-print-btn');
+		var labelSettings = document.getElementById('cash-label-settings');
+		var reportModal = document.getElementById('arqueo-report-modal');
+		var exportMenu = document.querySelector('.arqueo-export-menu');
+		var reportTypeSelect = document.querySelector('#arqueo-report-modal select[name="tipo"]');
+		var reportPeriod = document.getElementById('arqueo-report-period');
+		var reportStart = document.getElementById('arqueo-report-start');
+		var reportEnd = document.getElementById('arqueo-report-end');
+		var reportStartLabel = document.querySelector('.report-start-date');
+		var reportEndLabel = document.querySelector('.report-end-date');
 		var captureTarget = document.getElementById('arqueo-capture');
 		var saveBtn = document.getElementById('arqueo-save-btn');
 		var saveStatus = document.getElementById('arqueo-save-status');
+		var detailedReceipts = {{ initial_receipts|tojson }};
+		var detailedExpensesTotal = detailedReceipts.reduce(function (sum, item) {
+			return sum + (item.tipo_movimiento === 'egreso' && item.estado === 'activo' ? Number(item.importe) : 0);
+		}, 0);
+		var detailedExpensesClosed = {{ 'true' if egresos_detallados_confirmados else 'false' }};
+		var detailedIncomeClosed = {{ 'true' if ingresos_detallados_confirmados else 'false' }};
+		var arqueoUrl = {{ url_for("arqueo", sede=target_sede_id, turno=target_turno_id)|tojson }};
+		var receiptApiUrl = {{ url_for('arqueo_comprobantes_api', sede=target_sede_id, turno=target_turno_id)|tojson }};
+		var catalogsApiUrl = {{ url_for('arqueo_catalogos_api')|tojson }};
 		var dirtyFields = new Set({{ draft_fields|tojson }});
+		window.P29ArqueoHasUnsavedChanges = function () { return dirtyFields.size > 0 || saveInProgress; };
+		var scopeForm = document.querySelector('[data-arqueo-scope-form]');
+		if (scopeForm) {
+			var originalScope = Array.from(scopeForm.querySelectorAll('select')).map(function (select) { return select.value; });
+			scopeForm.addEventListener('submit', function (event) {
+				if (!window.P29ArqueoHasUnsavedChanges()) return;
+				if (window.confirm('Hay cambios de arqueo sin guardar. ¿Deseas descartarlos y cambiar de sede o turno?')) return;
+				event.preventDefault();
+				scopeForm.querySelectorAll('select').forEach(function (select, index) {
+					select.value = originalScope[index];
+				});
+			});
+		}
 		var dirtyRevision = 0;
 		var saveInProgress = false;
 		var lockedFields = new Set({{ locked_fields_json|safe }});
@@ -324,23 +726,922 @@
 		var efectivoEntregadoGuardado = {{ 'true' if cierre and cierre.efectivo_entregado_guardado else 'false' }};
 		var efectivoDejadoGuardado = {{ 'true' if cierre and cierre.efectivo_dejado_guardado else 'false' }};
 		var isAdminGeneral = {{ 'true' if is_admin_general else 'false' }};
+		var canEditReceipts = {{ 'true' if can_update else 'false' }};
+		var canInsert = {{ 'true' if can_insert else 'false' }};
+		var canUpdate = {{ 'true' if can_update else 'false' }};
+		var aperturaConfirmada = {{ 'true' if apertura_confirmada else 'false' }};
+		var seccionOperativaGuardada = {{ 'true' if cierre and cierre.seccion_1_guardada else 'false' }};
+		var activeStage = {{ active_stage }};
+		var selectedStage = {{ selected_stage }};
+		var editingStage = {{ etapa_edicion|tojson }};
+		var stageConfirmed = {{ stage_confirmed|tojson }};
+		var closureClosed = {{ 'true' if cierre and cierre.cerrado_en else 'false' }};
 		var autosaveTimer;
-		if (saveBtn && saveBtn.parentElement !== document.body) {
-			document.body.appendChild(saveBtn);
+		var printPreferences = { paper: '80mm', showExpenses: true, quickPrint: false };
+		var labelPreferences = { paper: '80mm' };
+		try {
+			var storedPrintPreferences = JSON.parse(localStorage.getItem('punto29.arqueo.print.v1') || '{}');
+			if (['80mm', '58mm', 'A4'].indexOf(storedPrintPreferences.paper) !== -1) printPreferences.paper = storedPrintPreferences.paper;
+			if (typeof storedPrintPreferences.showExpenses === 'boolean') printPreferences.showExpenses = storedPrintPreferences.showExpenses;
+			if (typeof storedPrintPreferences.quickPrint === 'boolean') printPreferences.quickPrint = storedPrintPreferences.quickPrint;
+			var storedLabelPreferences = JSON.parse(localStorage.getItem('punto29.arqueo.cash-label.v1') || '{}');
+			if (['80mm', '58mm'].indexOf(storedLabelPreferences.paper) !== -1) labelPreferences.paper = storedLabelPreferences.paper;
+		} catch (error) {
+			console.warn('No se pudieron leer las preferencias de impresión.', error);
 		}
-		if (!list || !addBtn) {
-			return;
+		var paperSelect = document.getElementById('arqueo-paper-size');
+		var showExpensesCheckbox = document.getElementById('arqueo-print-show-expenses');
+		var quickPrintCheckbox = document.getElementById('arqueo-print-quick');
+		var labelPaperSelect = document.getElementById('cash-label-paper-size');
+		var openingDialog = document.getElementById('arqueo-opening-modal');
+		var openingButton = document.getElementById('arqueo-open-confirm');
+		var openingSubmit = document.getElementById('arqueo-opening-submit');
+		var openingStatus = document.getElementById('arqueo-opening-status');
+		var openingRequired = document.getElementById('arqueo-open-required');
+		var operationalArea = document.getElementById('arqueo-operational-area');
+		if (openingButton && openingDialog) openingButton.addEventListener('click', function () {
+            var amount = document.getElementById('monto_inicial');
+            if (!amount || amount.value.trim() === '' || !amount.checkValidity()) {
+                showErrorToast('Ingresa el monto real de apertura, mayor o igual a cero.');
+                if (amount) { amount.focus(); amount.reportValidity(); }
+                return;
+            }
+            document.getElementById('opening-confirm-amount').textContent = 'S/ ' + toNum(amount.value).toFixed(2);
+            openingDialog.showModal();
+        });
+		document.querySelectorAll('[data-stage-target]').forEach(function (button) {
+			button.addEventListener('click', function () { selectStage(button.dataset.stageTarget, true); });
+		});
+		document.querySelectorAll('[data-edit-stage]').forEach(function (button) {
+			button.addEventListener('click', function () { beginStageEdit(Number(button.dataset.editStage)); });
+		});
+		document.querySelectorAll('[data-finish-stage-edit]').forEach(function (button) {
+			button.addEventListener('click', function () { finishStageEdit(Number(button.dataset.finishStageEdit)); });
+		});
+		[['arqueo-confirm-operation', 2], ['arqueo-confirm-audit', 3], ['arqueo-confirm-close', 4]].forEach(function (item) {
+			var button = document.getElementById(item[0]);
+			if (button) button.addEventListener('click', function () { confirmArqueoStage(item[1]); });
+		});
+		if (openingDialog) openingDialog.querySelectorAll('[data-close-opening]').forEach(function (button) {
+			button.addEventListener('click', function () { openingDialog.close(); });
+		});
+		if (openingSubmit) openingSubmit.addEventListener('click', function () {
+			var amount = document.getElementById('monto_inicial');
+			if (!amount || amount.value.trim() === '') {
+				openingStatus.textContent = 'Ingresa el monto real de apertura.';
+				if (amount) amount.focus();
+				return;
+			}
+			openingSubmit.disabled = true;
+			openingStatus.textContent = 'Guardando confirmación…';
+			postArqueoAction('apertura', 1, {monto_inicial: amount.value}).then(function (result) {
+				aperturaConfirmada = true;
+				stageConfirmed[1] = true;
+				activeStage = Number(result.active_stage || 2);
+				if (operationalArea) {
+					operationalArea.removeAttribute('inert');
+					operationalArea.removeAttribute('aria-disabled');
+				}
+				if (openingRequired) openingRequired.hidden = true;
+				selectedStage = activeStage;
+				updateStageUrl(selectedStage);
+				openingDialog.close();
+				updateStagePanels(true);
+				setStatus('Apertura confirmada para esta fecha, sede y turno.');
+			}).catch(function (error) {
+				openingStatus.textContent = error.message || 'No se pudo confirmar la apertura.';
+				showErrorToast(openingStatus.textContent);
+			}).finally(function () { openingSubmit.disabled = false; });
+		});
+		var openingAmountInput = document.getElementById('monto_inicial');
+		if (openingAmountInput) {
+			openingAmountInput.addEventListener('input', updateSummary);
+			openingAmountInput.addEventListener('change', updateSummary);
 		}
+		updateStagePanels(false);
+		renderProgress();
+		if (paperSelect) paperSelect.value = printPreferences.paper;
+		if (showExpensesCheckbox) showExpensesCheckbox.checked = printPreferences.showExpenses;
+		if (quickPrintCheckbox) quickPrintCheckbox.checked = printPreferences.quickPrint;
+		if (labelPaperSelect) labelPaperSelect.value = labelPreferences.paper;
+		if (reportStart) reportStart.value = {{ selected_date.strftime('%Y-%m-%d')|tojson }};
+		function updateReportDateFields() {
+			if (!reportPeriod || !reportStart || !reportEnd || !reportStartLabel || !reportEndLabel) return;
+			var isDay = reportPeriod.value === 'day';
+			var isCustom = reportPeriod.value === 'custom';
+			reportStartLabel.hidden = !isDay && !isCustom;
+			reportEndLabel.hidden = !isCustom;
+			reportStart.required = isDay || isCustom;
+			reportEnd.required = isCustom;
+			if (isDay) reportEnd.value = reportStart.value;
+		}
+		if (exportMenu && reportModal) {
+			exportMenu.querySelectorAll('[data-report-type]').forEach(function (button) {
+				button.addEventListener('click', function () {
+					if (reportTypeSelect) reportTypeSelect.value = button.dataset.reportType;
+					exportMenu.open = false;
+					reportModal.showModal();
+					reportModal.querySelector('select[name="tipo"]').focus();
+				});
+			});
+			reportModal.querySelectorAll('[data-close-arqueo-modal]').forEach(function (button) {
+				button.addEventListener('click', function () { reportModal.close(); });
+			});
+		}
+		if (reportPeriod) reportPeriod.addEventListener('change', updateReportDateFields);
+		if (reportStart) reportStart.addEventListener('change', updateReportDateFields);
+		updateReportDateFields();
+		(function setupDetailedReceipts() {
+			var receiptList = document.getElementById('arqueo-comprobantes-list');
+			var expenseList = document.getElementById('arqueo-gastos-detallados-list');
+			var modal = document.getElementById('arqueo-comprobante-modal');
+			var form = document.getElementById('arqueo-comprobante-form');
+			var movementType = document.getElementById('comprobante-movement-type');
+			var expenseFields = document.querySelector('.comprobante-expense-fields');
+			var incomeFields = document.querySelector('.comprobante-income-fields');
+			var conceptInput = document.getElementById('comprobante-concept');
+			var providerInput = document.getElementById('comprobante-provider');
+			var providerDocInput = document.getElementById('comprobante-provider-doc');
+			var destinationInput = document.getElementById('comprobante-destination');
+			var paymentMethods = document.querySelector('.comprobante-payment-methods');
+			var status = document.getElementById('comprobante-form-status');
+			var cameraInput = document.getElementById('receipt-camera-input');
+			var fileInput = document.getElementById('receipt-file-input');
+			var fileName = document.getElementById('receipt-file-name');
+			var expenseTab = document.getElementById('new-detailed-expense');
+			var incomeTab = document.getElementById('new-detailed-income');
+			var addExpenseButton = document.getElementById('add-detailed-expense');
+			var addIncomeButton = document.getElementById('add-detailed-income');
+			var newProviderDialog = document.getElementById('new-provider-dialog');
+			var newProviderStatus = document.getElementById('new-provider-status');
+			var editingReceiptId = form ? form.elements.namedItem('id_comprobante') : null;
+			var actionInput = form ? form.elements.namedItem('accion') : null;
+			if (!receiptList) return;
+
+			function setReceiptStatus(message, isError) {
+				if (!status) return;
+				status.textContent = message || '';
+				status.classList.toggle('form-error', Boolean(isError));
+			}
+
+			function selectReceiptView(kind) {
+				document.querySelectorAll('[data-receipt-view]').forEach(function (button) {
+					var selected = button.dataset.receiptView === kind;
+					button.classList.toggle('is-active', selected);
+					button.setAttribute('aria-selected', selected ? 'true' : 'false');
+				});
+				document.querySelectorAll('[data-receipt-panel]').forEach(function (panel) {
+					panel.hidden = panel.dataset.receiptPanel !== kind;
+				});
+			}
+
+			function createCell(row, value, className) {
+				var cell = document.createElement('td');
+				if (className) cell.className = className;
+				cell.textContent = value || '—';
+				row.appendChild(cell);
+				return cell;
+			}
+
+			function renderReceipts(items) {
+				receiptList.replaceChildren();
+				if (expenseList) expenseList.replaceChildren();
+				detailedReceipts = items;
+				detailedExpensesTotal = 0;
+				var incomeItems = items.filter(function (item) { return item.tipo_movimiento === 'ingreso'; });
+				var expenseItems = items.filter(function (item) { return item.tipo_movimiento === 'egreso'; });
+				if (!incomeItems.length) {
+					var empty = document.createElement('tr');
+					empty.innerHTML = '<td colspan="6" class="muted">No hay comprobantes de ingreso para este turno.</td>';
+					receiptList.appendChild(empty);
+				}
+				if (expenseList && !expenseItems.length) {
+					var emptyExpenses = document.createElement('tr');
+					emptyExpenses.innerHTML = '<td colspan="6" class="muted">No hay egresos detallados para este turno.</td>';
+					expenseList.appendChild(emptyExpenses);
+				}
+				items.forEach(function (item) {
+					if (item.tipo_movimiento === 'egreso' && item.estado === 'activo') detailedExpensesTotal += Number(item.importe) || 0;
+					var row = document.createElement('tr');
+					row.classList.toggle('is-cancelled', item.estado !== 'activo');
+					createCell(row, item.fecha);
+					createCell(row, [item.tipo_comprobante, item.serie_correlativo].filter(Boolean).join(' · '));
+					var details = [item.concepto || 'Sin concepto'];
+					if (item.tipo_movimiento === 'egreso') {
+						if (item.proveedor) details.push('Proveedor: ' + item.proveedor);
+						if (item.destino) details.push('Destino: ' + item.destino);
+					} else if (item.numero_operacion) {
+						details.push('Operación: ' + item.numero_operacion);
+					}
+					createCell(row, details.join(' · '));
+					createCell(row, item.medio_pago);
+					createCell(row, 'S/ ' + (Number(item.importe) || 0).toFixed(2), 'arqueo-numeric-cell');
+					var actions = document.createElement('td');
+					actions.className = 'arqueo-detail-actions';
+					if (item.estado !== 'activo') {
+						var voidBadge = document.createElement('span');
+						voidBadge.className = 'status-pill muted';
+						voidBadge.textContent = 'Anulado';
+						actions.appendChild(voidBadge);
+					} else if (typeof item.id === 'number' && canEditReceipts && !(
+						item.tipo_movimiento === 'egreso' ? detailedExpensesClosed : detailedIncomeClosed
+					)) {
+						var editButton = document.createElement('button');
+						editButton.type = 'button';
+						editButton.className = 'btn-outline';
+						editButton.setAttribute('data-stage-edit-control', '');
+						editButton.textContent = 'Editar';
+						editButton.addEventListener('click', function () { openMovement(item.tipo_movimiento, item); });
+						var cancelButton = document.createElement('button');
+						cancelButton.type = 'button';
+						cancelButton.className = 'btn-outline';
+						cancelButton.setAttribute('data-stage-edit-control', '');
+						cancelButton.textContent = 'Anular';
+						cancelButton.setAttribute('aria-label', 'Anular comprobante ' + item.concepto);
+						cancelButton.addEventListener('click', function () { cancelReceipt(item); });
+						actions.append(editButton, cancelButton);
+					}
+					if (item.comprobante_url) {
+						var link = document.createElement('a');
+						link.href = item.comprobante_url;
+						link.target = '_blank';
+						link.rel = 'noopener noreferrer';
+						link.textContent = 'Ver adjunto';
+						link.className = 'btn-outline';
+						actions.appendChild(link);
+					}
+					row.appendChild(actions);
+					(item.tipo_movimiento === 'egreso' ? expenseList : receiptList).appendChild(row);
+				});
+				var ticketExpenses = document.getElementById('ticket-gastos-list');
+				if (ticketExpenses) {
+					ticketExpenses.replaceChildren();
+					items.filter(function (item) { return item.tipo_movimiento === 'egreso' && item.estado === 'activo'; }).forEach(function (item) {
+						var line = document.createElement('div');
+						line.style.display = 'flex';
+						line.style.justifyContent = 'space-between';
+						var concept = document.createElement('span');
+						concept.textContent = item.concepto || 'Gasto';
+						var amount = document.createElement('strong');
+						amount.textContent = (Number(item.importe) || 0).toFixed(2);
+						line.appendChild(concept);
+						line.appendChild(amount);
+						ticketExpenses.appendChild(line);
+					});
+				}
+				if (list) updateSummary();
+				updateStagePanels(false);
+			}
+
+			function loadReceipts() {
+				return fetch(receiptApiUrl, {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+					.then(function (response) {
+						if (!response.ok) throw new Error('No se pudieron cargar los comprobantes (' + response.status + ').');
+						return response.json();
+					})
+					.then(function (data) {
+						if (!data.ok) throw new Error(data.message || 'No se pudieron cargar los comprobantes.');
+						detailedExpensesClosed = Boolean(data.egresos_detallados_confirmados);
+						detailedIncomeClosed = Boolean(data.ingresos_detallados_confirmados);
+						renderReceipts(data.items || []);
+					})
+					.catch(function (error) {
+						var messageText = error.message || 'Error al cargar los comprobantes.';
+						[receiptList, expenseList].forEach(function (target) {
+							if (!target) return;
+							target.replaceChildren();
+							var row = document.createElement('tr');
+							var message = document.createElement('td');
+							message.colSpan = 6;
+							message.className = 'form-error';
+							message.textContent = messageText;
+							row.appendChild(message);
+							target.appendChild(row);
+						});
+					});
+			}
+
+			function openMovement(kind, existingItem) {
+				if (!canEditStage(2) || (kind === 'egreso' ? detailedExpensesClosed : detailedIncomeClosed)) return;
+				if (!modal || !form) return;
+				form.reset();
+				movementType.value = kind;
+				var isExpense = kind === 'egreso';
+				var title = document.getElementById('arqueo-comprobante-title');
+				if (title) title.textContent = existingItem ? 'Editar comprobante' : 'Nuevo movimiento';
+				if (editingReceiptId) editingReceiptId.value = existingItem ? String(existingItem.id) : '';
+				if (actionInput) actionInput.value = 'guardar';
+				expenseFields.hidden = !isExpense;
+				incomeFields.hidden = isExpense;
+				providerInput.required = isExpense && !existingItem;
+				providerDocInput.required = isExpense && !existingItem;
+				destinationInput.required = isExpense && !existingItem;
+				document.getElementById('comprobante-kind').required = !isExpense;
+				form.querySelectorAll('[name="medio_pago"]').forEach(function (radio) {
+					radio.checked = radio.value === 'efectivo';
+					radio.required = radio.value !== 'pos' || !isExpense;
+				});
+				var posMethod = paymentMethods.querySelector('.comprobante-pos-method');
+				if (posMethod) posMethod.hidden = isExpense;
+				if (fileInput) fileInput.value = '';
+				if (cameraInput) cameraInput.value = '';
+				if (fileName) fileName.textContent = '';
+				if (existingItem) {
+					form.elements.namedItem('concepto').value = existingItem.concepto || '';
+					form.elements.namedItem('proveedor_nombre').value = existingItem.proveedor || '';
+					form.elements.namedItem('proveedor_doc').value = existingItem.proveedor_doc || '';
+					form.elements.namedItem('destino_nombre').value = existingItem.destino || '';
+					form.elements.namedItem('tipo_comprobante').value = existingItem.tipo_comprobante || 'Nota de Venta';
+					form.elements.namedItem('serie_correlativo').value = existingItem.serie_correlativo || '';
+					form.elements.namedItem('cliente_doc').value = existingItem.cliente_doc || '';
+					form.elements.namedItem('medio_pago').forEach(function (radio) {
+						radio.checked = radio.value === existingItem.medio_pago;
+					});
+					form.elements.namedItem('numero_operacion').value = existingItem.numero_operacion || '';
+					form.elements.namedItem('importe').value = Number(existingItem.importe || 0).toFixed(2);
+					if (fileName && existingItem.comprobante_url) fileName.textContent = 'Adjunto actual conservado; puedes reemplazarlo.';
+				}
+				setReceiptStatus('', false);
+				if (!modal.open) modal.showModal();
+				conceptInput.focus();
+			}
+
+			function cancelReceipt(item) {
+				if (!canEditStage(2) || (item.tipo_movimiento === 'egreso' ? detailedExpensesClosed : detailedIncomeClosed)) return;
+				if (!window.confirm('Se anulará el comprobante, pero se conservará en el historial. ¿Continuar?')) return;
+				var data = new FormData();
+				data.set('accion', 'anular');
+				data.set('id_comprobante', String(item.id));
+				data.set('csrf_token', window.CSRF_TOKEN || '');
+				fetch(receiptApiUrl, {
+					method: 'POST',
+					headers: {'X-CSRFToken': window.CSRF_TOKEN || '', 'X-Requested-With': 'XMLHttpRequest'},
+					body: data
+				}).then(function (response) {
+					return response.json().then(function (result) {
+						if (!response.ok || !result.ok) throw new Error(result.message || 'No se pudo anular el comprobante.');
+						return result;
+					});
+				}).then(function () { return loadReceipts(); })
+					.catch(function (error) { showErrorToast(error.message || 'No se pudo anular el comprobante.'); });
+			}
+
+			function bindCatalogInput(input, type, listId, onMatch, optionValue) {
+				if (!input) return;
+				var requestNumber = 0;
+				var requestController = null;
+				function getType() { return typeof type === 'function' ? type() : type; }
+				function cachePrefix() {
+					return [
+						'punto29.catalog.v1',
+						encodeURIComponent(String(window.CURRENT_USER || '')),
+						encodeURIComponent(String(window.CURRENT_SITE || '')),
+						encodeURIComponent(getType())
+					].join(':') + ':';
+				}
+				function renderOptions(items) {
+					var options = document.getElementById(listId);
+					if (!options) return;
+					options.replaceChildren();
+					(items || []).forEach(function (item) {
+						var option = document.createElement('option');
+						option.value = optionValue ? optionValue(item) : item.label;
+						options.appendChild(option);
+						if (onMatch) onMatch(item);
+					});
+				}
+				input.addEventListener('input', function () {
+					var query = input.value.trim();
+					var normalizedQuery = query.toLocaleLowerCase().replace(/\s+/g, ' ');
+					var catalogType = getType();
+					var cacheKey = cachePrefix() + encodeURIComponent(normalizedQuery);
+					var cachedItems = null;
+					var currentRequest = ++requestNumber;
+					try {
+						cachedItems = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+					} catch (error) {
+						console.warn('No se pudo leer la sugerencia local del catálogo.', error);
+					}
+					if (Array.isArray(cachedItems)) renderOptions(cachedItems);
+					if (requestController) requestController.abort();
+					requestController = new AbortController();
+					var url = new URL(catalogsApiUrl, window.location.href);
+					url.searchParams.set('tipo', catalogType);
+					url.searchParams.set('q', query);
+					fetch(url.toString(), {
+						headers: {'X-Requested-With': 'XMLHttpRequest'},
+						signal: requestController.signal
+					}).then(function (response) {
+						if (!response.ok) throw new Error('Error al consultar el catálogo.');
+						return response.json();
+					}).then(function (data) {
+						if (currentRequest !== requestNumber || !data.ok) return;
+						var items = data.items || [];
+						renderOptions(items);
+						try {
+							localStorage.setItem(cacheKey, JSON.stringify(items));
+						} catch (error) {
+							console.warn('No se pudo guardar la sugerencia local del catálogo.', error);
+						}
+					}).catch(function (error) {
+						if (error.name !== 'AbortError') console.error(error);
+					});
+				});
+			}
+
+			bindCatalogInput(
+				conceptInput,
+				function () { return movementType.value === 'ingreso' ? 'concepto_ingreso' : 'concepto'; },
+				'comprobante-concept-options'
+			);
+			bindCatalogInput(destinationInput, 'destino', 'comprobante-destination-options');
+			bindCatalogInput(providerInput, 'proveedor', 'comprobante-provider-options', function (item) {
+				if (item.label.toLocaleLowerCase() === providerInput.value.trim().toLocaleLowerCase()) {
+					providerDocInput.value = item.doc_numero || '';
+				}
+			});
+			bindCatalogInput(providerDocInput, 'proveedor', 'comprobante-provider-doc-options', function (item) {
+				if (item.doc_numero && item.doc_numero === providerDocInput.value.trim()) {
+					providerInput.value = item.label;
+				}
+			}, function (item) { return item.doc_numero; });
+
+			if (expenseTab) expenseTab.addEventListener('click', function () { selectReceiptView('egreso'); });
+			if (incomeTab) incomeTab.addEventListener('click', function () { selectReceiptView('ingreso'); });
+			if (addExpenseButton) addExpenseButton.addEventListener('click', function () {
+				selectReceiptView('egreso');
+				openMovement('egreso');
+			});
+			if (addIncomeButton) addIncomeButton.addEventListener('click', function () {
+				selectReceiptView('ingreso');
+				openMovement('ingreso');
+			});
+			document.querySelectorAll('[data-confirm-detail]').forEach(function (button) {
+				button.addEventListener('click', function () {
+					var kind = button.dataset.confirmDetail;
+					button.disabled = true;
+					postArqueoAction('confirmar_detallado', 2, {tipo_movimiento: kind}).then(function (result) {
+						detailedExpensesClosed = Boolean(result.egresos_detallados_confirmados);
+						detailedIncomeClosed = Boolean(result.ingresos_detallados_confirmados);
+						updateStagePanels(false);
+						return loadReceipts();
+					}).catch(function (error) {
+						showErrorToast(error.message || 'No se pudo confirmar el cierre detallado.');
+					}).finally(function () {
+						updateStagePanels(false);
+					});
+				});
+			});
+			selectReceiptView('egreso');
+			modal.querySelectorAll('[data-close-comprobante-modal]').forEach(function (button) {
+				button.addEventListener('click', function () { modal.close(); });
+			});
+			document.getElementById('receipt-camera-select').addEventListener('click', function () { cameraInput.click(); });
+			document.getElementById('receipt-file-select').addEventListener('click', function () { fileInput.click(); });
+			[cameraInput, fileInput].forEach(function (input) {
+				input.addEventListener('change', function () {
+					if (input.files && input.files[0]) {
+						fileName.textContent = input.files[0].name;
+						(input === cameraInput ? fileInput : cameraInput).value = '';
+					}
+				});
+			});
+
+			document.getElementById('show-new-provider').addEventListener('click', function () {
+				document.getElementById('new-provider-name').value = providerInput.value;
+				document.getElementById('new-provider-doc').value = providerDocInput.value;
+				if (newProviderDialog) newProviderDialog.showModal();
+				document.getElementById('new-provider-name').focus();
+			});
+			if (newProviderDialog) newProviderDialog.querySelectorAll('[data-close-provider]').forEach(function (button) {
+				button.addEventListener('click', function () { newProviderDialog.close(); });
+			});
+			document.getElementById('save-new-provider').addEventListener('click', function (event) {
+				var name = document.getElementById('new-provider-name').value.trim();
+				var documentNumber = document.getElementById('new-provider-doc').value.trim();
+				var button = event.currentTarget;
+				button.disabled = true;
+				if (newProviderStatus) newProviderStatus.textContent = 'Guardando proveedor…';
+				fetch(catalogsApiUrl, {
+					method: 'POST',
+					headers: {'Content-Type': 'application/json', 'X-CSRFToken': window.CSRF_TOKEN || ''},
+					body: JSON.stringify({tipo: 'proveedor', nombre: name, doc_numero: documentNumber})
+				}).then(function (response) {
+					return response.json().then(function (data) {
+						if (!response.ok || !data.ok) throw new Error(data.message || 'No se pudo guardar el proveedor.');
+						return data.item;
+					});
+				}).then(function (item) {
+					providerInput.value = item.label;
+					providerDocInput.value = item.doc_numero;
+					if (newProviderDialog) newProviderDialog.close();
+					setReceiptStatus('Proveedor guardado.', false);
+				}).catch(function (error) {
+					if (newProviderStatus) newProviderStatus.textContent = error.message || 'No se pudo guardar el proveedor.';
+					setReceiptStatus(error.message, true);
+				}).finally(function () { button.disabled = false; });
+			});
+
+			if (form) form.addEventListener('submit', function (event) {
+				event.preventDefault();
+				var data = new FormData(form);
+				var upload = (cameraInput.files && cameraInput.files[0]) || (fileInput.files && fileInput.files[0]);
+				var saveButton = form.querySelector('[type="submit"]');
+				saveButton.disabled = true;
+				var isImage = upload && ['image/jpeg', 'image/png', 'image/webp'].indexOf(upload.type) !== -1;
+				if (isImage) setReceiptStatus('Optimizando imagen...', false);
+				else setReceiptStatus('Guardando...', false);
+				var previousReceipts = detailedReceipts.slice();
+				var movementKind = String(data.get('tipo_movimiento') || '');
+				var payment = String(data.get('medio_pago') || '');
+				var amount = Number(data.get('importe')) || 0;
+				var optimisticReceipt = {
+					id: 'pending-' + Date.now(),
+					tipo_movimiento: movementKind,
+					fecha: window.OPERATION_DATE || '',
+					tipo_comprobante: String(data.get('tipo_comprobante') || ''),
+					serie_correlativo: String(data.get('serie_correlativo') || ''),
+					concepto: String(data.get('concepto') || ''),
+					proveedor: String(data.get('proveedor_nombre') || ''),
+					destino: String(data.get('destino_nombre') || ''),
+					medio_pago: payment,
+					numero_operacion: String(data.get('numero_operacion') || ''),
+					importe: amount,
+					estado: 'activo',
+					comprobante_url: ''
+				};
+				renderReceipts(previousReceipts.concat([optimisticReceipt]));
+				var preparedUpload = upload
+					? window.comprimirImagen(upload, {maxSide: 1600, quality: 0.8})
+					: Promise.resolve(null);
+				preparedUpload.then(function (optimizedUpload) {
+					if (optimizedUpload) {
+						data.append('adjunto', optimizedUpload);
+						if (isImage) {
+							fileName.textContent = optimizedUpload.name + ' · ' + Math.max(1, Math.round(optimizedUpload.size / 1024)) + ' KB';
+							setReceiptStatus('Imagen optimizada. Subiendo...', false);
+						} else {
+							setReceiptStatus('Subiendo archivo...', false);
+						}
+					}
+					return fetch(receiptApiUrl, {
+						method: 'POST',
+						headers: {'X-CSRFToken': window.CSRF_TOKEN || '', 'X-Requested-With': 'XMLHttpRequest'},
+						body: data
+					});
+				}).then(function (response) {
+					return response.json().then(function (result) {
+						if (!response.ok || !result.ok) throw new Error(result.message || 'No se pudo guardar el movimiento.');
+						return result;
+					});
+				}).then(function (result) {
+					modal.close();
+					if (result.channels) {
+						Object.keys(result.channels).forEach(function (name) {
+							var channel = document.querySelector('[name="' + name + '"]');
+							if (channel) channel.value = Number(result.channels[name] || 0).toFixed(2);
+						});
+					}
+					return loadReceipts().then(function () {
+						if (result.warning) setStatus(result.warning);
+					});
+				}).catch(function (error) {
+					renderReceipts(previousReceipts);
+					setReceiptStatus(error.message, true);
+					showErrorToast(error.message || 'No se pudo guardar el movimiento.');
+				}).finally(function () { saveButton.disabled = false; });
+			});
+			loadReceipts();
+		})();
+		function bindSettingsModal(modal, openButtonId, closeSelector) {
+			var openButton = document.getElementById(openButtonId);
+			if (openButton && modal) openButton.addEventListener('click', function () { modal.showModal(); });
+			if (modal) modal.querySelectorAll(closeSelector).forEach(function (button) {
+				button.addEventListener('click', function () { modal.close(); });
+			});
+		}
+		bindSettingsModal(printSettings, 'arqueo-print-settings-open', '[data-close-print-settings]');
+		bindSettingsModal(labelSettings, 'cash-label-settings-open', '[data-close-label-settings]');
+		var printSettingsSave = document.getElementById('arqueo-print-settings-save');
+		if (printSettingsSave) printSettingsSave.addEventListener('click', function () {
+			printPreferences = {
+				paper: paperSelect.value,
+				showExpenses: showExpensesCheckbox.checked,
+				quickPrint: quickPrintCheckbox.checked
+			};
+			try {
+				localStorage.setItem('punto29.arqueo.print.v1', JSON.stringify(printPreferences));
+				setStatus('Configuración de impresión guardada en este dispositivo.');
+				printSettings.close();
+			} catch (error) {
+				setStatus('No se pudo guardar la configuración en este navegador.');
+				console.error(error);
+			}
+		});
+		var labelSettingsSave = document.getElementById('cash-label-settings-save');
+		if (labelSettingsSave) labelSettingsSave.addEventListener('click', function () {
+			labelPreferences = {paper: labelPaperSelect.value};
+			try {
+				localStorage.setItem('punto29.arqueo.cash-label.v1', JSON.stringify(labelPreferences));
+				setStatus('Configuración del rótulo guardada en este dispositivo.');
+				labelSettings.close();
+			} catch (error) {
+				setStatus('No se pudo guardar la configuración en este navegador.');
+				console.error(error);
+			}
+		});
+		function updateCashLabelAmounts() {
+			var delivered = document.querySelector('[name="efectivo_entregado"]');
+			var left = document.querySelector('[name="efectivo_dejado_caja_real"]');
+			document.getElementById('cash-label-delivered-amount').textContent = 'S/ ' + toNum(delivered && delivered.value).toFixed(2);
+			document.getElementById('cash-label-left-amount').textContent = 'S/ ' + toNum(left && left.value).toFixed(2);
+		}
+		function setPrintPage(paper) {
+			var style = document.getElementById('arqueo-print-page-style');
+			if (!style) {
+				style = document.createElement('style');
+				style.id = 'arqueo-print-page-style';
+				document.head.appendChild(style);
+			}
+			style.textContent = paper === 'A4'
+				? '@page { size: A4 portrait; margin: 10mm; }'
+				: '@page { size: ' + paper + ' auto; margin: 2mm; }';
+		}
+		function startPrint(mode, paper) {
+			document.body.classList.remove('print-arqueo', 'print-cash-label', 'paper-80mm', 'paper-58mm', 'paper-A4');
+			document.body.classList.add(mode, 'paper-' + paper);
+			document.body.classList.toggle(
+				'hide-print-expenses',
+				mode === 'print-arqueo' && !printPreferences.showExpenses
+			);
+			setPrintPage(paper);
+			window.print();
+		}
+		window.addEventListener('afterprint', function () {
+			document.body.classList.remove('print-arqueo', 'print-cash-label', 'paper-80mm', 'paper-58mm', 'paper-A4', 'hide-print-expenses');
+			var pageStyle = document.getElementById('arqueo-print-page-style');
+			if (pageStyle) pageStyle.remove();
+		});
+		if (printBtn) printBtn.addEventListener('click', function () {
+			updateSummary();
+			startPrint('print-arqueo', printPreferences.paper);
+		});
+		if (labelPrintBtn) labelPrintBtn.addEventListener('click', function () {
+			updateCashLabelAmounts();
+			startPrint('print-cash-label', labelPreferences.paper);
+		});
+		if (exportBtn) exportBtn.addEventListener('click', function () { exportArqueoImage(false); });
+		var jpgButton = document.getElementById('arqueo-jpg-btn');
+		if (jpgButton) jpgButton.addEventListener('click', function () { exportArqueoImage(false, 'jpg'); });
+		if (copyImageBtn) copyImageBtn.addEventListener('click', function () { exportArqueoImage(true); });
 
 		function setStatus(message) {
 			if (saveStatus) saveStatus.textContent = message;
 		}
 
-		function showSuccessToast() {
+		function showSuccessToast(message) {
 			var toast = document.getElementById('cierre-success-toast');
 			if (!toast) return;
+			var defaultMessage = '¡Se guardó la caja con éxito!';
+			toast.textContent = message || defaultMessage;
 			toast.classList.add('is-visible');
-			window.setTimeout(function () { toast.classList.remove('is-visible'); }, 5000);
+			window.setTimeout(function () {
+				toast.classList.remove('is-visible');
+				toast.textContent = defaultMessage;
+			}, 5000);
+		}
+
+		function showErrorToast(message) {
+			if (window.LocalFirst) {
+				window.LocalFirst.toast(message);
+				return;
+			}
+			var region = document.getElementById('toast-region');
+			if (!region) return;
+			var toast = document.createElement('div');
+			toast.className = 'app-toast';
+			toast.setAttribute('role', 'alert');
+			toast.textContent = message;
+			region.appendChild(toast);
+			window.setTimeout(function () { toast.remove(); }, 5000);
+		}
+
+		function renderProgress() {
+			document.querySelectorAll('[data-stage-step]').forEach(function (step) {
+				var stage = Number(step.dataset.stageStep);
+				var button = step.querySelector('[data-stage-target]');
+				var status = step.querySelector('[data-stage-status]');
+				var confirmed = Boolean(stageConfirmed[stage]);
+				step.classList.toggle('is-complete', confirmed);
+				step.classList.toggle('is-current', stage === activeStage);
+				step.classList.toggle('is-viewing', stage === selectedStage);
+				if (button) {
+					button.disabled = stage > activeStage && stage !== editingStage;
+					button.setAttribute('aria-current', stage === selectedStage ? 'step' : 'false');
+				}
+				if (status) {
+					var label = confirmed ? (stage === 4 ? 'Completado' : 'Confirmada') :
+						(stage === activeStage ? 'Etapa activa' : 'Pendiente');
+					if (stage === editingStage) label = 'Confirmada · Edición administrativa';
+					else if (stage === selectedStage && stage !== activeStage) label += ' · Consultando';
+					status.textContent = label;
+				}
+			});
+		}
+
+		function canEditStage(stage) {
+			if (!(canInsert || canUpdate)) return false;
+			if (editingStage === stage) return canUpdate;
+			return editingStage === null && stage === activeStage && activeStage < 4 && !closureClosed;
+		}
+
+		function updateStagePanels(focusHeading) {
+			document.querySelectorAll('[data-stage-panel]').forEach(function (panel) {
+				var stage = Number(panel.dataset.stagePanel);
+				var visible = stage === selectedStage;
+				panel.hidden = !visible;
+				var editable = canEditStage(stage);
+				var notice = panel.querySelector('[data-readonly-notice]');
+				if (notice) notice.hidden = !visible || editable || !(stageConfirmed[stage] || closureClosed);
+				panel.querySelectorAll('[data-stage-form]').forEach(function (form) {
+					form.querySelectorAll('input, select, textarea, button').forEach(function (control) {
+						if (control.type === 'hidden' || control.classList.contains('section-save-hint')) return;
+						if (control.hasAttribute('data-stage-view-control')) {
+							control.disabled = false;
+							return;
+						}
+						if (control.hasAttribute('data-permanent-readonly')) { control.disabled = true; return; }
+						if (control.hasAttribute('data-legacy-expense')) {
+							control.disabled = !(editable && canUpdate && editingStage === 2);
+							return;
+						}
+						control.disabled = !editable;
+					});
+				});
+				panel.querySelectorAll('[data-stage-edit-control]').forEach(function (control) {
+					control.disabled = !editable;
+				});
+				if (stage === 1) {
+					var openingAmount = panel.querySelector('[name="monto_inicial"]');
+					if (openingAmount) openingAmount.disabled = !editable;
+				}
+				if (visible && focusHeading) {
+					var heading = panel.querySelector('.arqueo-stage-heading');
+					if (heading) heading.focus();
+				}
+			});
+			var canEditCurrent = canEditStage(selectedStage);
+			var detailClosuresComplete = detailedExpensesClosed && detailedIncomeClosed;
+			document.querySelectorAll('[data-channel-fields]').forEach(function (fieldset) {
+				var fieldsLocked = !canEditStage(2) || !detailClosuresComplete;
+				fieldset.disabled = fieldsLocked;
+				fieldset.querySelectorAll('input, select, textarea, button').forEach(function (control) {
+					control.disabled = fieldsLocked;
+				});
+			});
+			var channelLockHelp = document.getElementById('channel-lock-help');
+			if (channelLockHelp) channelLockHelp.hidden = detailClosuresComplete;
+			document.querySelectorAll('[data-confirm-detail]').forEach(function (button) {
+				var confirmed = button.dataset.confirmDetail === 'egreso'
+					? detailedExpensesClosed : detailedIncomeClosed;
+				button.hidden = confirmed || !canEditStage(2);
+				button.disabled = confirmed || !canEditStage(2);
+			});
+			var expenseConfirmationStatus = document.getElementById('expense-confirmation-status');
+			if (expenseConfirmationStatus) {
+				expenseConfirmationStatus.textContent = detailedExpensesClosed
+					? 'Cierre confirmado' : 'Pendiente de confirmación';
+			}
+			var incomeConfirmationStatus = document.getElementById('income-confirmation-status');
+			if (incomeConfirmationStatus) {
+				incomeConfirmationStatus.textContent = detailedIncomeClosed
+					? 'Cierre confirmado' : 'Pendiente de confirmación';
+			}
+			if (saveBtn) saveBtn.disabled = !canEditCurrent || saveInProgress;
+			if (openingButton) openingButton.disabled = selectedStage !== 1 || !canEditCurrent;
+			['arqueo-confirm-operation', 'arqueo-confirm-audit'].forEach(function (id) {
+				var button = document.getElementById(id);
+				if (button) { button.disabled = !canEditCurrent; button.hidden = editingStage !== null || !canEditCurrent; }
+			});
+			var operationButton = document.getElementById('arqueo-confirm-operation');
+			var hasSavedChannel = ['pos_tarjetas', 'yape', 'plin', 'efectivo'].some(function (field) {
+				return lockedFields.has(field);
+			});
+			var operationReady = detailClosuresComplete && ventaSistemaGuardada && hasSavedChannel;
+			if (operationButton) operationButton.disabled = !canEditCurrent || !operationReady;
+			var operationHelp = document.getElementById('operation-continue-help');
+			if (operationHelp) {
+				operationHelp.hidden = !canEditCurrent || operationReady;
+				operationHelp.textContent = !detailClosuresComplete
+					? 'Confirma ambos cierres detallados para continuar.'
+					: 'Guarda la venta del sistema POS y al menos un canal de ingreso para continuar.';
+			}
+			document.querySelectorAll('[data-edit-stage]').forEach(function (button) {
+                button.hidden = !canUpdate || !stageConfirmed[Number(button.dataset.editStage)] || editingStage !== null;
+            });
+            document.querySelectorAll('[data-finish-stage-edit]').forEach(function (button) {
+                button.hidden = !canUpdate || editingStage !== Number(button.dataset.finishStageEdit);
+            });
+            var closeButton = document.getElementById('arqueo-confirm-close');
+			if (closeButton) closeButton.disabled = !(
+				(canInsert || canUpdate) && selectedStage === 4 && activeStage === 4
+				&& !closureClosed && editingStage === null
+			);
+			if (closeButton) closeButton.hidden = closeButton.disabled;
+			var openingRequiredPanel = document.getElementById('arqueo-open-required');
+			if (openingRequiredPanel && aperturaConfirmada) openingRequiredPanel.hidden = true;
+			canEditReceipts = canEditStage(2);
+			renderProgress();
+		}
+
+		function flushStageChanges() {
+			if (!dirtyFields.size && !saveInProgress) return Promise.resolve();
+			return saveChanged('GUARDADO_MANUAL').then(function () {
+				if (dirtyFields.size || saveInProgress) {
+					throw new Error('No se pudieron guardar los cambios pendientes. Revisa la conexión antes de cambiar de etapa.');
+				}
+			});
+		}
+
+		function updateStageUrl(stage) {
+			var url = new URL(window.location.href);
+			url.searchParams.set('etapa', String(stage));
+			window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+		}
+
+		function selectStage(stage, focusHeading) {
+			stage = Number(stage);
+			if (stage < 1 || stage > 4 || (stage > activeStage && stage !== editingStage)) return Promise.resolve();
+			if (stage === selectedStage) return Promise.resolve();
+			return flushStageChanges().then(function () {
+				selectedStage = stage;
+				updateStageUrl(stage);
+				updateStagePanels(Boolean(focusHeading));
+			}).catch(function (error) {
+				showErrorToast(error.message || 'No se pudo cambiar de etapa.');
+			});
+		}
+
+		function postArqueoAction(section, stage, fields) {
+			return fetch(arqueoUrl, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-CSRFToken': window.CSRF_TOKEN || '',
+					'X-Requested-With': 'XMLHttpRequest'
+				},
+				body: JSON.stringify({section: section, stage: stage, fields: fields || {}})
+			}).then(function (response) {
+				return response.json().then(function (result) {
+					if (!response.ok || !result.ok) throw new Error(result.message || 'No se pudo completar la acción.');
+					return result;
+				});
+			});
+		}
+
+		function finishStageEdit(stage) {
+			flushStageChanges().then(function () {
+				return postArqueoAction('confirmar_edicion_etapa', stage);
+			}).then(function () {
+				var url = new URL(window.location.href);
+				url.searchParams.set('etapa', String(stage));
+				window.location.assign(url.pathname + url.search + url.hash);
+			}).catch(function (error) {
+				showErrorToast(error.message || 'No se pudo finalizar la edición de la etapa.');
+			});
+		}
+
+		function beginStageEdit(stage) {
+			if (!canUpdate) return;
+			postArqueoAction('editar_etapa', stage).then(function () {
+				var url = new URL(window.location.href);
+				url.searchParams.set('etapa', String(stage));
+				window.location.assign(url.pathname + url.search + url.hash);
+			}).catch(function (error) {
+				showErrorToast(error.message || 'No se pudo habilitar la edición.');
+			});
+		}
+
+		function confirmArqueoStage(stage) {
+			var action = {2: 'confirmar_operacion', 3: 'confirmar_auditoria', 4: 'confirmar_cierre'}[stage];
+			if (!action) return;
+			flushStageChanges().then(function () {
+				return postArqueoAction(action, stage);
+			}).then(function (result) {
+				activeStage = Number(result.active_stage);
+				if (stageConfirmed[stage] !== undefined) stageConfirmed[stage] = true;
+				seccionOperativaGuardada = Boolean(result.seccion_1_guardada);
+				efectivoEntregadoGuardado = Boolean(result.efectivo_entregado_guardado);
+				efectivoDejadoGuardado = Boolean(result.efectivo_dejado_guardado);
+				closureClosed = Boolean(result.closure_complete);
+				selectedStage = activeStage;
+				updateStageUrl(selectedStage);
+				updateStagePanels(true);
+				setStatus(stage === 4 ? 'Arqueo cerrado y guardado.' : 'Etapa confirmada correctamente.');
+				if (stage === 4) showSuccessToast('¡Se cerró el arqueo con éxito!');
+			}).catch(function (error) {
+				showErrorToast(error.message || 'No se pudo confirmar la etapa.');
+			});
 		}
 
 		function renderHistorial(logs) {
@@ -354,54 +1655,29 @@
 			logs.forEach(function (log) {
 				var row = document.createElement('tr');
 				row.dataset.logId = log.id || '';
-				[log.fecha_hora, log.usuario_id, log.tipo_evento, log.campo, log.valor_anterior, log.valor_nuevo].forEach(function (value) {
+				[log.fecha_hora, log.usuario_id, log.tipo_evento, log.campo, log.valor_anterior, log.valor_nuevo].forEach(function (value, index) {
 					var cell = document.createElement('td');
-					cell.textContent = value == null ? '' : String(value);
+					if (index === 2) {
+						var badge = document.createElement('span');
+						badge.className = 'audit-event-badge';
+						badge.textContent = value == null ? '' : String(value);
+						cell.appendChild(badge);
+					} else {
+						cell.textContent = value == null ? '' : String(value);
+					}
+					if (index === 5 && log.valor_anterior !== log.valor_nuevo) {
+						cell.className = 'audit-value-changed';
+					}
 					row.appendChild(cell);
 				});
 				body.appendChild(row);
 			});
 		}
 
-		function setFieldLocked(name) {
-			if (isAdminGeneral) return;
-			lockedFields.add(name);
-			document.querySelectorAll('[name="' + name + '"]').forEach(function (element) {
-				element.disabled = true;
-				element.classList.add('field-locked');
-			});
-		}
-
 		function lockSavedFields(fields) {
-			if (isAdminGeneral) {
-				lockedFields.clear();
-				document.querySelectorAll('input, select, textarea, button').forEach(function (element) {
-					if (!element.classList.contains('arqueo-save-sticky') && !element.classList.contains('section-save-hint')) element.disabled = false;
-				});
-			} else {
-				(fields || []).forEach(setFieldLocked);
-				if (ventaSistemaGuardada) {
-					list.querySelectorAll('input, select, button.remove-gasto').forEach(function (element) {
-						element.disabled = true;
-						element.classList.add('field-locked');
-					});
-					addBtn.disabled = true;
-				}
-			}
-			var auditSection = document.querySelector('[name="section"][value="efectivo_entregado"]');
-			if (auditSection) {
-				var auditForm = auditSection.closest('form');
-				var auditCard = auditForm ? auditForm.closest('.cierre-section') : null;
-				if (auditForm) auditForm.querySelectorAll('fieldset, button').forEach(function (element) { element.disabled = !isAdminGeneral && (!auditEnabled || lockedFields.has('efectivo_entregado')); });
-				if (auditCard) auditCard.classList.toggle('is-locked', !auditEnabled && !isAdminGeneral);
-			}
-			var leftSection = document.querySelector('[name="section"][value="efectivo_dejado"]');
-			if (leftSection) {
-				var leftForm = leftSection.closest('form');
-				var leftCard = leftForm ? leftForm.closest('.cierre-section') : null;
-				if (leftForm) leftForm.querySelectorAll('fieldset, button').forEach(function (element) { element.disabled = !isAdminGeneral && (!efectivoEntregadoGuardado || efectivoDejadoGuardado); });
-				if (leftCard) leftCard.classList.toggle('is-locked', !efectivoEntregadoGuardado && !isAdminGeneral);
-			}
+			lockedFields.clear();
+			(fields || []).forEach(function (field) { lockedFields.add(field); });
+			updateStagePanels(false);
 		}
 
 		function updateGastosState(gastosList) {
@@ -498,7 +1774,7 @@
 				var element = document.querySelector('[name="' + name + '"]');
 				if (element && !element.disabled) {
 					var val = element.value.trim();
-					if (val !== '' || (isAdminGeneral && name === 'observaciones')) {
+					if (val !== '' || name === 'observaciones') {
 						fields[name] = val;
 					}
 				}
@@ -537,20 +1813,23 @@
 			saveInProgress = true;
 			if (saveBtn) saveBtn.disabled = true;
 			setStatus(eventName === 'AUTOGUARDADO_5MIN' ? 'Autoguardando...' : 'Guardando...');
-			return fetch({{ url_for("arqueo", sede=target_sede_id, turno=target_turno_id)|tojson }}, {
+			return fetch(arqueoUrl, {
 				method: 'POST',
-				headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-				body: JSON.stringify({ section: 'partial', event: eventName, fields: fields })
+				headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': window.CSRF_TOKEN || '' },
+				body: JSON.stringify({ section: 'partial', stage: selectedStage, event: eventName, fields: fields })
 			}).then(function (response) {
 				if (response.queued) return { queued: true };
-				if (!response.ok) throw new Error('HTTP ' + response.status);
-				return response.json();
+				return response.json().then(function (data) {
+					if (!response.ok) throw new Error(data.message || 'HTTP ' + response.status);
+					return data;
+				});
 			}).then(function (data) {
 				if (data && data.queued) { setStatus('Guardado en este dispositivo · pendiente de sincronización'); return; }
 				if (!data || data.ok === false) {
 					throw new Error((data && data.message) || 'No se pudo confirmar el guardado.');
 				}
 				ventaSistemaGuardada = Boolean(data.venta_sistema_guardada);
+				seccionOperativaGuardada = Boolean(data.seccion_1_guardada);
 				auditEnabled = Boolean(data.audit_enabled);
 				efectivoEntregadoGuardado = Boolean(data.efectivo_entregado_guardado);
 				efectivoDejadoGuardado = Boolean(data.efectivo_dejado_guardado);
@@ -558,27 +1837,37 @@
 				updateGastosState(data.gastos);
 				renderHistorial(data.logs);
 				updateSummary();
-				if (!isAutosave && dirtyRevision === sentRevision) dirtyFields.clear();
-				setStatus(isAutosave ? 'Borrador guardado. Puedes seguir editando; pulsa Guardar para confirmar.' : (data.message || 'Guardado correctamente.'));
+				renderProgress();
+				if (dirtyRevision === sentRevision) dirtyFields.clear();
+				setStatus(isAutosave ? 'Autoguardado completado. La etapa sigue editable hasta confirmarla.' : (data.message || 'Guardado correctamente.'));
 				if (Object.prototype.hasOwnProperty.call(fields, 'efectivo_dejado_caja_real') || data.closure_complete) showSuccessToast();
 			}).catch(function (error) {
 				setStatus((error && error.message) || 'No se pudo guardar. Revisa la conexión e inténtalo nuevamente.');
+				throw error;
 			}).finally(function () {
 				saveInProgress = false;
-				if (saveBtn) saveBtn.disabled = false;
+				updateStagePanels(false);
 			});
 		}
 
 		function markDirty(name) {
-			if (!lockedFields.has(name) || isAdminGeneral) dirtyFields.add(name);
+			if (!canEditStage(selectedStage) || (name === 'monto_inicial' && editingStage !== 1)) return;
+			dirtyFields.add(name);
 			dirtyRevision += 1;
 			clearTimeout(autosaveTimer);
-			autosaveTimer = setTimeout(function () { saveChanged('AUTOGUARDADO_5MIN'); }, 5 * 60 * 1000);
+			autosaveTimer = setTimeout(function () { saveChanged('AUTOGUARDADO_5MIN').catch(function () {}); }, 5 * 60 * 1000);
 		}
 
 		document.querySelectorAll('input, select, textarea').forEach(function (element) {
-			if (element.name && element.name !== 'section' && element.name !== 'gasto_tipo[]' && element.name !== 'gasto_nombre[]' && element.name !== 'gasto_monto[]') {
-				element.addEventListener('input', function () { markDirty(element.name); });
+			if (['monto_inicial', 'pos_tarjetas', 'yape', 'plin', 'efectivo', 'venta_sistema', 'efectivo_entregado', 'efectivo_dejado_caja_real', 'observaciones'].indexOf(element.name) !== -1) {
+				element.addEventListener('input', function () {
+					if (element.name !== 'monto_inicial' || editingStage === 1) markDirty(element.name);
+					updateSummary();
+				});
+				element.addEventListener('change', function () {
+					if (element.name !== 'monto_inicial' || editingStage === 1) markDirty(element.name);
+					updateSummary();
+				});
 			}
 			if (element.name && element.closest('#gastos-list')) {
 				element.addEventListener('input', function () { markDirty('gastos'); });
@@ -587,79 +1876,36 @@
 		});
 
 		// Evitar envíos POST tradicionales en formularios de arqueo y capturar Enter
-		document.querySelectorAll('form').forEach(function (form) {
-			if (form.getAttribute('action') && form.getAttribute('action').includes('export')) return;
-			if (form.dataset.nativeSubmit === 'true') return;
-			if (form.classList.contains('date-box-form')) return;
+		document.querySelectorAll('form[data-stage-form]').forEach(function (form) {
 			form.addEventListener('submit', function (e) {
 				e.preventDefault();
-				saveChanged('GUARDADO_MANUAL');
+				saveChanged('GUARDADO_MANUAL').catch(function () {});
 			});
 			form.addEventListener('keydown', function (e) {
 				if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
 					e.preventDefault();
-					saveChanged('GUARDADO_MANUAL');
+					saveChanged('GUARDADO_MANUAL').catch(function () {});
 				}
 			});
 		});
 
-		if (saveBtn) saveBtn.addEventListener('click', function () { saveChanged('GUARDADO_MANUAL'); });
+		if (saveBtn) saveBtn.addEventListener('click', function () { saveChanged('GUARDADO_MANUAL').catch(function () {}); });
 		lockSavedFields(Array.from(lockedFields));
 
-		function buildExportName() {
-			var now = new Date();
-			var yyyy = String(now.getFullYear());
-			var mm = String(now.getMonth() + 1).padStart(2, '0');
-			var dd = String(now.getDate()).padStart(2, '0');
-				return 'reporte_arqueo_' + yyyy + mm + dd + '.png';
+		function buildExportName(format) {
+			return 'arqueo_diario_' + '{{ selected_date.strftime("%Y%m%d") if selected_date else "hoy" }}' + (format === 'jpg' ? '.jpg' : '.png');
 		}
 
-		function exportArqueoImage() {
-			if (!exportBtn || typeof html2canvas !== 'function') {
-				return;
-			}
-			exportBtn.disabled = true;
-			exportBtn.textContent = 'Generando...';
+		function renderArqueoCanvas() {
 			var ticket = document.getElementById('arqueo-ticket-preview');
-			if (!ticket) { exportBtn.disabled = false; exportBtn.textContent = 'Descargar Arqueo en Imagen (PNG/JPG)'; return; }
-			var todayDate = '{{ selected_date.strftime("%d/%m/%Y") if selected_date else "" }}';
-			var pos = Number(document.querySelector('input[name="pos_tarjetas"]')?.value || 0);
-			var yape = Number(document.querySelector('input[name="yape"]')?.value || 0);
-			var plin = Number(document.querySelector('input[name="plin"]')?.value || 0);
-			var efectivo = Number(document.querySelector('input[name="efectivo"]')?.value || 0);
-			var ventaSistema = Number(document.querySelector('input[name="venta_sistema"]')?.value || 0);
-			var entregado = Number(document.querySelector('input[name="efectivo_entregado"]')?.value || 0);
-			var dejado = Number(document.querySelector('input[name="efectivo_dejado_caja_real"]')?.value || 0);
-			var montoInicial = Number(document.querySelector('input[name="monto_inicial"]')?.value || 0);
-			var gastos = Number(document.querySelector('#sum-gastos')?.textContent || 0);
-			var totalIngresos = Number(document.querySelector('#sum-total-ingresos')?.textContent || 0);
-			var total = Number(document.querySelector('#sum-subtotal')?.textContent || 0);
-			var totalReal = total - Number(expected_base || 0);
-			var diferencia = totalReal - ventaSistema;
+			if (!ticket || typeof html2canvas !== 'function') return Promise.reject(new Error('No está disponible el generador de imagen.'));
 			updateSummary();
-			totalIngresos = Number(document.querySelector('#sum-total-ingresos')?.textContent || totalIngresos);
-			total = Number(document.querySelector('#sum-subtotal')?.textContent || total);
-			totalReal = total - Number(expected_base || 0);
-			diferencia = totalReal - ventaSistema;
-			ticket.querySelector('#ticket-pos').textContent = pos.toFixed(2);
-			ticket.querySelector('#ticket-yape').textContent = yape.toFixed(2);
-			ticket.querySelector('#ticket-plin').textContent = plin.toFixed(2);
-			ticket.querySelector('#ticket-efectivo').textContent = efectivo.toFixed(2);
-			ticket.querySelector('#ticket-monto-inicial').textContent = montoInicial.toFixed(2);
-			ticket.querySelector('#ticket-total-ingresos').textContent = totalIngresos.toFixed(2);
-			ticket.querySelector('#ticket-venta-sistema').textContent = ventaSistema.toFixed(2);
-			ticket.querySelector('#ticket-efectivo-entregado').textContent = entregado.toFixed(2);
-			ticket.querySelector('#ticket-efectivo-dejado').textContent = dejado.toFixed(2);
-			ticket.querySelector('#ticket-gastos').textContent = gastos.toFixed(2);
-			ticket.querySelector('#ticket-subtotal').textContent = total.toFixed(2);
-			ticket.querySelector('#ticket-total-real').textContent = totalReal.toFixed(2);
-			ticket.querySelector('#ticket-diferencia-valor').textContent = diferencia.toFixed(2);
-			ticket.querySelector('#ticket-diferencia').style.color = diferencia < 0 ? '#b91c1c' : '#166534';
 			var ticketExpenses = ticket.querySelector('#ticket-gastos-list');
 			if (ticketExpenses) {
 				ticketExpenses.replaceChildren();
-				var expenseRows = list.querySelectorAll('.gasto-item');
-				if (!expenseRows.length) {
+				ticketExpenses.hidden = !printPreferences.showExpenses;
+				var expenseRows = list ? list.querySelectorAll('.gasto-item') : [];
+				if (!expenseRows.length && !detailedReceipts.some(function (item) { return item.tipo_movimiento === 'egreso' && item.estado === 'activo'; })) {
 					ticketExpenses.textContent = 'Sin gastos operativos.';
 				} else {
 					expenseRows.forEach(function (row) {
@@ -675,31 +1921,114 @@
 						line.append(label, value);
 						ticketExpenses.appendChild(line);
 					});
+					detailedReceipts.filter(function (item) { return item.tipo_movimiento === 'egreso' && item.estado === 'activo'; }).forEach(function (item) {
+						var line = document.createElement('div');
+						line.style.cssText = 'display:flex;justify-content:space-between;gap:12px;';
+						var label = document.createElement('span');
+						label.textContent = 'Gasto detallado: ' + item.concepto;
+						var value = document.createElement('strong');
+						value.textContent = Number(item.importe || 0).toFixed(2);
+						line.append(label, value);
+						ticketExpenses.appendChild(line);
+					});
 				}
 			}
 			var observations = document.querySelector('textarea[name="observaciones"]');
 			var ticketObservations = ticket.querySelector('#ticket-observaciones');
 			if (ticketObservations) ticketObservations.textContent = observations && observations.value.trim() ? observations.value.trim() : 'Sin observaciones.';
-			html2canvas(ticket, { backgroundColor: '#ffffff', scale: 2, useCORS: true }).then(function (canvas) {
-				var link = document.createElement('a');
-				link.download = 'arqueo_diario_' + '{{ selected_date.strftime("%Y%m%d") if selected_date else "hoy" }}' + '.png';
-				link.href = canvas.toDataURL('image/png');
-				link.click();
-			}).catch(function () {
-				alert('No se pudo generar la imagen del arqueo.');
+			var staging = ticket.cloneNode(true);
+			staging.removeAttribute('aria-hidden');
+			staging.style.cssText = 'position:fixed;left:0;top:0;width:760px;padding:32px;background:#fff;border-radius:0;box-shadow:none;font-family:Arial,sans-serif;color:#111827;overflow:visible;z-index:-1;';
+			document.body.appendChild(staging);
+			return html2canvas(staging, {
+				backgroundColor: '#ffffff',
+				scale: 3,
+				width: 760,
+				windowWidth: Math.max(document.documentElement.clientWidth, 760),
+				scrollX: 0,
+				scrollY: 0,
+				useCORS: true,
+				logging: false
 			}).finally(function () {
-				exportBtn.disabled = false;
-				exportBtn.textContent = 'Descargar Arqueo en Imagen (PNG/JPG)';
+				staging.remove();
 			});
 		}
 
-		if (exportBtn) {
-			exportBtn.addEventListener('click', exportArqueoImage);
+		function downloadArqueoCanvas(canvas, format) {
+				var link = document.createElement('a');
+				link.download = buildExportName(format);
+				link.href = canvas.toDataURL(format === 'jpg' ? 'image/jpeg' : 'image/png', 0.95);
+				link.click();
+		}
+
+		function exportArqueoImage(copyOnly, format) {
+			var actionButton = copyOnly ? copyImageBtn : (format === 'jpg' ? document.getElementById('arqueo-jpg-btn') : exportBtn);
+			var originalLabel = actionButton && actionButton.textContent;
+			if (!actionButton) return;
+			actionButton.disabled = true;
+			actionButton.textContent = copyOnly ? 'Preparando imagen…' : 'Generando…';
+			renderArqueoCanvas().then(function (canvas) {
+				if (!copyOnly) {
+					downloadArqueoCanvas(canvas, format);
+					showSuccessToast('Imagen descargada.');
+					return;
+				}
+				if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem) {
+					downloadArqueoCanvas(canvas);
+					showSuccessToast('El navegador no permite copiar imágenes; descargamos el PNG para compartirlo.');
+					return;
+				}
+				return new Promise(function (resolve, reject) {
+					canvas.toBlob(function (blob) {
+						if (blob) resolve(blob);
+						else reject(new Error('No se pudo preparar el archivo PNG.'));
+					}, 'image/png');
+				}).then(function (blob) {
+					return navigator.clipboard.write([new ClipboardItem({'image/png': blob})]);
+				}).then(function () {
+					showSuccessToast('Imagen copiada, lista para pegar en WhatsApp');
+				}).catch(function (error) {
+					downloadArqueoCanvas(canvas);
+					showSuccessToast('No se pudo acceder al portapapeles; descargamos el PNG como alternativa.');
+					console.warn(error);
+				});
+			}).catch(function (error) {
+				showSuccessToast('No se pudo generar la imagen del arqueo.');
+				console.error(error);
+			}).finally(function () {
+				actionButton.disabled = false;
+				actionButton.textContent = originalLabel;
+			});
 		}
 
 		function toNum(value) {
 			var n = parseFloat(value);
 			return Number.isFinite(n) ? n : 0;
+		}
+
+		function signedMoney(value) {
+			return 'S/ ' + (value > 0 ? '+' : '') + value.toFixed(2);
+		}
+
+		function differenceLabel(value) {
+			if (value > 0) return 'Sobrante';
+			if (value < 0) return 'Faltante';
+			return 'Cuadrado';
+		}
+
+		function setComparison(prefix, total, pos, difference, status) {
+			var totalNode = document.getElementById(prefix + '-total');
+			var posNode = document.getElementById(prefix + '-pos');
+			var differenceNode = document.getElementById(prefix + '-difference');
+			var statusNode = document.getElementById(prefix + '-status');
+			if (totalNode) totalNode.textContent = 'S/ ' + total.toFixed(2);
+			if (posNode) posNode.textContent = ventaSistemaGuardada ? 'S/ ' + pos.toFixed(2) : 'Pendiente';
+			if (differenceNode) {
+				differenceNode.textContent = ventaSistemaGuardada ? signedMoney(difference) : 'Pendiente';
+				differenceNode.classList.toggle('is-surplus', difference > 0);
+				differenceNode.classList.toggle('is-shortage', difference < 0);
+			}
+			if (statusNode) statusNode.textContent = ventaSistemaGuardada ? status : 'Pendiente · falta registrar la venta POS';
 		}
 
 		function updateSummary() {
@@ -711,44 +2040,95 @@
 			var efectivo = toNum(document.querySelector('input[name="efectivo"]') && document.querySelector('input[name="efectivo"]').value);
 
 			var totalGastos = 0;
-			list.querySelectorAll('input[name="gasto_monto[]"]').forEach(function (input) {
+			if (list) list.querySelectorAll('input[name="gasto_monto[]"]').forEach(function (input) {
 				totalGastos += toNum(input.value);
 			});
+			totalGastos += detailedExpensesTotal;
 
 			var totalIngresos = pos + yape + plin + efectivo;
 			var subtotal = totalIngresos + totalGastos;
 			var totalOperativo = subtotal - montoInicial;
-			var diferencia = (subtotal - montoInicial) - ventaSistema;
+			var diferencia = Math.round(((subtotal - montoInicial) - ventaSistema) * 100) / 100;
+			var ingresosActivos = detailedReceipts.filter(function (item) {
+				return item.tipo_movimiento === 'ingreso' && item.estado === 'activo';
+			});
+			var ingresosComprobantes = ingresosActivos.reduce(function (sum, item) {
+				return sum + toNum(item.importe);
+			}, 0);
+			var diferenciaComprobantes = Math.round((ingresosComprobantes - ventaSistema) * 100) / 100;
+			var estadoComprobantes = !ventaSistemaGuardada ?
+				'Pendiente · falta registrar la venta POS' :
+				(!ingresosActivos.length ? 'No hay comprobantes de ingreso registrados para este turno' : differenceLabel(diferenciaComprobantes));
+			var receiptIncomeNode = document.getElementById('receipt-total-ingresos');
+			if (receiptIncomeNode) receiptIncomeNode.textContent = 'S/ ' + ingresosComprobantes.toFixed(2);
 
 			if (totalIngresosEl) totalIngresosEl.textContent = totalIngresos.toFixed(2);
 			if (gastosEl) gastosEl.textContent = totalGastos.toFixed(2);
 			if (subtotalEl) subtotalEl.textContent = subtotal.toFixed(2);
 			if (totalOperativoEl) totalOperativoEl.textContent = totalOperativo.toFixed(2);
+			var openingTotalNode = document.getElementById('sum-monto-apertura');
+			if (openingTotalNode) openingTotalNode.textContent = montoInicial.toFixed(2);
+			setComparison('comparison-operational', totalOperativo, ventaSistema, diferencia, differenceLabel(diferencia));
+			setComparison('comparison-receipts', ingresosComprobantes, ventaSistema, diferenciaComprobantes, estadoComprobantes);
+			setComparison('ticket-comparison-operational', totalOperativo, ventaSistema, diferencia, differenceLabel(diferencia));
+			setComparison('ticket-comparison-receipts', ingresosComprobantes, ventaSistema, diferenciaComprobantes, estadoComprobantes);
+
 			var ticketTotalIngresos = document.getElementById('ticket-total-ingresos');
 			var ticketGastos = document.getElementById('ticket-gastos');
 			var ticketSubtotal = document.getElementById('ticket-subtotal');
-			var ticketTotalReal = document.getElementById('ticket-total-real');
-			var ticketDifference = document.getElementById('ticket-diferencia');
-			var ticketDifferenceValue = document.getElementById('ticket-diferencia-valor');
 			if (ticketTotalIngresos) ticketTotalIngresos.textContent = totalIngresos.toFixed(2);
+			['pos', 'yape', 'plin', 'efectivo'].forEach(function (name) {
+				var source = document.querySelector('[name="' + (name === 'pos' ? 'pos_tarjetas' : name) + '"]');
+				var target = document.getElementById('ticket-' + name);
+				if (target) target.textContent = toNum(source && source.value).toFixed(2);
+			});
 			if (ticketGastos) ticketGastos.textContent = totalGastos.toFixed(2);
 			if (ticketSubtotal) ticketSubtotal.textContent = subtotal.toFixed(2);
-			if (ticketTotalReal) ticketTotalReal.textContent = (subtotal - Number(expected_base || 0)).toFixed(2);
-			if (ticketDifferenceValue) ticketDifferenceValue.textContent = ((subtotal - Number(expected_base || 0)) - ventaSistema).toFixed(2);
-			if (ticketDifference) ticketDifference.style.color = ((subtotal - Number(expected_base || 0)) - ventaSistema) < 0 ? '#b91c1c' : '#166534';
-
-			if (diferenciaPill) {
-				diferenciaPill.classList.remove('ok', 'error');
-				if (diferencia > 0) {
-					diferenciaPill.classList.add('ok');
-					diferenciaPill.textContent = 'Sobrante ' + diferencia.toFixed(2);
-				} else if (diferencia < 0) {
-					diferenciaPill.classList.add('error');
-					diferenciaPill.textContent = 'Faltante ' + diferencia.toFixed(2);
+			var ticketBase = document.getElementById('ticket-monto-inicial');
+			var ticketOpening = document.getElementById('ticket-monto-apertura');
+			var ticketDelivered = document.getElementById('ticket-efectivo-entregado');
+			var ticketLeft = document.getElementById('ticket-efectivo-dejado');
+			if (ticketBase) ticketBase.textContent = montoInicial.toFixed(2);
+			if (ticketOpening) ticketOpening.textContent = montoInicial.toFixed(2);
+			if (ticketDelivered) ticketDelivered.textContent = toNum(document.querySelector('[name="efectivo_entregado"]') && document.querySelector('[name="efectivo_entregado"]').value).toFixed(2);
+			if (ticketLeft) ticketLeft.textContent = toNum(document.querySelector('[name="efectivo_dejado_caja_real"]') && document.querySelector('[name="efectivo_dejado_caja_real"]').value).toFixed(2);
+			var ticketExpenses = document.getElementById('ticket-gastos-list');
+			if (ticketExpenses) {
+				ticketExpenses.hidden = !printPreferences.showExpenses;
+				ticketExpenses.replaceChildren();
+				var expenseRows = list ? list.querySelectorAll('.gasto-item') : [];
+				if (!expenseRows.length && !detailedReceipts.some(function (item) { return item.tipo_movimiento === 'egreso' && item.estado === 'activo'; })) {
+					ticketExpenses.textContent = 'Sin gastos operativos.';
 				} else {
-					diferenciaPill.textContent = 'Cuadre exacto 0.00';
+					expenseRows.forEach(function (row) {
+						var type = row.querySelector('[name="gasto_tipo[]"]');
+						var detail = row.querySelector('[name="gasto_nombre[]"]');
+						var amount = row.querySelector('[name="gasto_monto[]"]');
+						var line = document.createElement('div');
+						line.style.cssText = 'display:flex;justify-content:space-between;gap:12px;';
+						var label = document.createElement('span');
+						label.textContent = (type ? type.value : 'Otros') + ': ' + (detail ? detail.value : '');
+						var value = document.createElement('strong');
+						value.textContent = toNum(amount && amount.value).toFixed(2);
+						line.append(label, value);
+						ticketExpenses.appendChild(line);
+					});
+					detailedReceipts.filter(function (item) { return item.tipo_movimiento === 'egreso' && item.estado === 'activo'; }).forEach(function (item) {
+						var line = document.createElement('div');
+						line.style.cssText = 'display:flex;justify-content:space-between;gap:12px;';
+						var label = document.createElement('span');
+						label.textContent = 'Gasto detallado: ' + item.concepto;
+						var value = document.createElement('strong');
+						value.textContent = toNum(item.importe).toFixed(2);
+						line.append(label, value);
+						ticketExpenses.appendChild(line);
+					});
 				}
 			}
+			var observations = document.querySelector('textarea[name="observaciones"]');
+			var ticketObservations = document.getElementById('ticket-observaciones');
+			if (ticketObservations) ticketObservations.textContent = observations && observations.value.trim() ? observations.value.trim() : 'Sin observaciones.';
+			updateCashLabelAmounts();
 
 			var recomendado = efectivo - Number(expected_base || 0);
 			var recEl = document.getElementById('recomendado-efectivo');
@@ -831,10 +2211,12 @@
 
 		bindRemove(document);
 		lockSavedGastos();
+		updateStagePanels(false);
 		updateSummary();
 		window.addEventListener('p29-arqueo-confirmed', function (event) {
 			var result = event.detail;
 			var target = new URL(result.row.url);
+			if (String((typeof row !== 'undefined' ? row : result.row).date) !== String(window.OPERATION_DATE)) return;
 			if (target.pathname !== '/arqueo' || target.searchParams.get('sede') !== {{ target_sede_id|string|tojson }} || target.searchParams.get('turno') !== {{ target_turno_id|tojson }}) return;
 			var data = result.data;
 			if (data.duplicate) return;
@@ -852,6 +2234,7 @@
 		window.addEventListener('p29-restore-arqueo', function (event) {
 			var row = event.detail;
 			var target = new URL(row.url);
+			if (String((typeof row !== 'undefined' ? row : result.row).date) !== String(window.OPERATION_DATE)) return;
 			if (target.pathname !== '/arqueo' || target.searchParams.get('sede') !== {{ target_sede_id|string|tojson }} || target.searchParams.get('turno') !== {{ target_turno_id|tojson }}) return;
 			var fields = JSON.parse(row.body).fields || {};
 			Object.keys(fields).forEach(function (name) {
