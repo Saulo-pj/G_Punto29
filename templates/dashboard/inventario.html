@@ -102,13 +102,13 @@
 			<td>
 				{% if can_edit %}
 				<div class="actions-row">
-					<button type="button" class="edit-row-btn" data-target="edit-row-{{ prod.id_producto|replace(' ', '_') }}">Editar</button>
+					<button type="button" class="edit-row-btn" data-target="edit-row-{{ prod.id_producto|replace(' ', '_') }}"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-edit"></use></svg><span>Editar</span></button>
 					{% if can_manage_catalog %}
 					<form method="POST" class="mini-form" onsubmit="return confirm('¿Retirar este producto del catálogo de todas las sedes? El historial se conserva.');">
 						<input type="hidden" name="action" value="delete_product">
 						<input type="hidden" name="id_producto" value="{{ prod.id_producto }}">
 						<input type="hidden" name="id_sede" value="{{ sede.id_sede if sede else current_user.id_sede }}">
-						<button class="btn-delete" type="submit">Eliminar</button>
+						<button class="btn-delete" type="submit"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-trash"></use></svg><span>Eliminar</span></button>
 					</form>
 					{% endif %}
 				</div>
@@ -139,8 +139,8 @@
 							<option value="Inactivo" {% if prod.estado == 'Inactivo' %}selected{% endif %}>Inactivo</option>
 						</select>
 						<div class="edit-row-actions">
-							<button type="submit" class="btn-save">Guardar cambios</button>
-							<button type="button" class="btn-cancel" data-target="edit-row-{{ prod.id_producto|replace(' ', '_') }}">Cancelar</button>
+							<button type="submit" class="btn-save"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-save"></use></svg><span>Guardar cambios</span></button>
+							<button type="button" class="btn-cancel" data-target="edit-row-{{ prod.id_producto|replace(' ', '_') }}"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-close"></use></svg><span>Cancelar</span></button>
 						</div>
 					</div>
 				</form>
@@ -156,7 +156,7 @@
 
 {% if can_edit and can_manage_catalog %}
 <div class="inventory-create-toggle-wrap">
-	<button type="button" class="toggle-panel-btn" data-target="inventory-create-panel">Crear (+)</button>
+	<button type="button" class="toggle-panel-btn" data-target="inventory-create-panel"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-plus"></use></svg><span>Crear</span></button>
 </div>
 
 <div id="inventory-create-panel" class="inventory-create-panel is-hidden">
@@ -166,7 +166,7 @@
 					<div>
 						<h3>Nueva area</h3>
 					</div>
-					<button type="button" class="toggle-btn" data-target="area-form">+</button>
+					<button type="button" class="toggle-btn" data-target="area-form" aria-label="Agregar área" title="Agregar área"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-plus"></use></svg></button>
 				</div>
 				<form id="area-form" method="POST" class="toggle-form is-hidden">
 					<input type="hidden" name="action" value="create_area">
@@ -180,7 +180,7 @@
 				<div>
 					<h3>Nueva categoria</h3>
 				</div>
-				<button type="button" class="toggle-btn" data-target="category-form">+</button>
+				<button type="button" class="toggle-btn" data-target="category-form" aria-label="Agregar categoría" title="Agregar categoría"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-plus"></use></svg></button>
 			</div>
 			<form id="category-form" method="POST" class="toggle-form is-hidden">
 				<input type="hidden" name="action" value="create_category">
@@ -194,7 +194,7 @@
 				<div>
 					<h3>Nueva unidad</h3>
 				</div>
-				<button type="button" class="toggle-btn" data-target="unit-form">+</button>
+				<button type="button" class="toggle-btn" data-target="unit-form" aria-label="Agregar unidad" title="Agregar unidad"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-plus"></use></svg></button>
 			</div>
 			<form id="unit-form" method="POST" class="toggle-form is-hidden">
 				<input type="hidden" name="action" value="create_unit">
@@ -210,7 +210,7 @@
 					<div>
 						<h3>Nueva subarea</h3>
 					</div>
-					<button type="button" class="toggle-btn" data-target="subarea-form">+</button>
+					<button type="button" class="toggle-btn" data-target="subarea-form" aria-label="Agregar subárea" title="Agregar subárea"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-plus"></use></svg></button>
 				</div>
 				<form id="subarea-form" method="POST" class="toggle-form is-hidden product-form-grid">
 					<input type="hidden" name="action" value="create_subarea">
@@ -232,7 +232,7 @@
 				<div>
 					<h3>Nuevo producto</h3>
 				</div>
-				<button type="button" class="toggle-btn" data-target="product-form">+</button>
+				<button type="button" class="toggle-btn" data-target="product-form" aria-label="Agregar producto" title="Agregar producto"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-plus"></use></svg></button>
 			</div>
 			<form id="product-form" method="POST" class="toggle-form is-hidden product-form-grid">
 				<input type="hidden" name="action" value="upsert_product">
@@ -288,7 +288,7 @@
 						<form method="POST">
 							<input type="hidden" name="action" value="delete_category">
 							<input type="hidden" name="nombre_categoria" value="{{ c.nombre_categoria }}">
-							<button type="submit" class="btn-danger">Eliminar</button>
+							<button type="submit" class="btn-danger"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-trash"></use></svg><span>Eliminar</span></button>
 						</form>
 						{% else %}
 						<span class="muted">En uso</span>
@@ -317,7 +317,7 @@
 						<form method="POST">
 							<input type="hidden" name="action" value="delete_unit">
 							<input type="hidden" name="nombre_unidad" value="{{ u.nombre_unidad }}">
-							<button type="submit" class="btn-danger">Eliminar</button>
+							<button type="submit" class="btn-danger"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-trash"></use></svg><span>Eliminar</span></button>
 						</form>
 						{% else %}
 						<span class="muted">En uso</span>

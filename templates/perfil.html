@@ -4,54 +4,72 @@
 <h1>Mi perfil</h1>
 <p class="muted">Actualiza tus datos personales y tu contraseña.</p>
 
-<form method="POST" class="card profile-form">
-	<h3>Informacion personal</h3>
-	<div class="grid-2">
-		<div>
-			<label>ID usuario</label>
-			<input type="text" value="{{ current_user.id_usuario }}" disabled>
+<form method="POST" enctype="multipart/form-data" class="card profile-form">
+	<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+	<h3>Información personal</h3>
+	<div class="profile-photo-editor">
+		<div class="profile-photo-preview" aria-live="polite">
+			<img id="profile-photo-preview" src="{{ current_user.foto_perfil_url or '' }}" alt="Vista previa de foto de perfil" {% if not current_user.foto_perfil_url %}hidden{% endif %}>
+			<span id="profile-photo-placeholder" {% if current_user.foto_perfil_url %}hidden{% endif %}>{{ (current_user.nombre_completo or current_user.username or 'U')[:1]|upper }}</span>
 		</div>
 		<div>
-			<label>Username</label>
-			<input type="text" value="{{ current_user.username }}" disabled>
-		</div>
-		<div>
-			<label>DNI</label>
-			<input type="text" name="dni" value="{{ current_user.dni or '' }}" placeholder="Ej: 12345678">
-		</div>
-		<div>
-			<label>Fecha de nacimiento</label>
-			<input type="date" name="fecha_nacimiento" value="{{ current_user.fecha_nacimiento.strftime('%Y-%m-%d') if current_user.fecha_nacimiento else '' }}">
-		</div>
-		<div>
-			<label>Email</label>
-			<input type="email" name="email" value="{{ current_user.email or '' }}" placeholder="correo@dominio.com">
-		</div>
-		<div>
-			<label>Telefono</label>
-			<input type="text" name="telefono" value="{{ current_user.telefono or '' }}" placeholder="Ej: 999888777">
+			<label for="foto_perfil">Foto de perfil</label>
+			<input id="foto_perfil" type="file" name="foto_perfil" accept="image/jpeg,image/png,image/webp">
+			<p class="muted">JPG, PNG o WEBP · máximo 8 MB. La imagen se guarda de forma privada.</p>
+			<p id="profile-photo-status" class="muted" role="status" aria-live="polite"></p>
 		</div>
 	</div>
-	<label>Direccion</label>
-	<input type="text" name="direccion" value="{{ current_user.direccion or '' }}" placeholder="Direccion principal">
-	<label>Mas informacion</label>
-	<textarea name="bio" rows="3" placeholder="Notas adicionales del usuario">{{ current_user.bio or '' }}</textarea>
+	<div class="grid-2">
+		<div>
+			<label for="profile-user-id">ID usuario</label>
+			<input id="profile-user-id" type="text" value="{{ current_user.id_usuario }}" disabled>
+		</div>
+		<div>
+			<label for="profile-username">Username</label>
+			<input id="profile-username" type="text" value="{{ current_user.username }}" disabled>
+		</div>
+		<div>
+			<label for="nombre_completo">Nombre completo</label>
+			<input id="nombre_completo" type="text" name="nombre_completo" maxlength="120" value="{{ current_user.nombre_completo or '' }}" autocomplete="name">
+		</div>
+		<div>
+			<label for="dni">DNI</label>
+			<input id="dni" type="text" name="dni" inputmode="numeric" maxlength="8" value="{{ current_user.dni or '' }}" placeholder="Ej: 12345678">
+		</div>
+		<div>
+			<label for="fecha_nacimiento">Fecha de nacimiento</label>
+			<input id="fecha_nacimiento" type="date" name="fecha_nacimiento" value="{{ current_user.fecha_nacimiento.strftime('%Y-%m-%d') if current_user.fecha_nacimiento else '' }}">
+		</div>
+		<div>
+			<label for="email">Email</label>
+			<input id="email" type="email" name="email" maxlength="120" value="{{ current_user.email or '' }}" placeholder="correo@dominio.com" autocomplete="email">
+		</div>
+		<div>
+			<label for="telefono">Teléfono</label>
+			<input id="telefono" type="tel" name="telefono" maxlength="30" value="{{ current_user.telefono or '' }}" placeholder="Ej: 999888777" autocomplete="tel">
+		</div>
+	</div>
+	<label for="direccion">Dirección</label>
+	<input id="direccion" type="text" name="direccion" maxlength="180" value="{{ current_user.direccion or '' }}" placeholder="Dirección principal" autocomplete="street-address">
+	<label for="bio">Más información</label>
+	<textarea id="bio" name="bio" maxlength="240" rows="3" placeholder="Notas adicionales del usuario">{{ current_user.bio or '' }}</textarea>
 
 	<h3>Cambiar contraseña</h3>
 	<p class="muted">Completa estos campos solo si quieres actualizarla.</p>
 	<div class="grid-2">
 		<div>
-			<label>Contraseña actual</label>
-			<input type="password" name="password_actual" autocomplete="current-password">
+			<label for="password_actual">Contraseña actual</label>
+			<input id="password_actual" type="password" name="password_actual" autocomplete="current-password">
 		</div>
 		<div>
-			<label>Nueva contraseña</label>
-			<input type="password" name="nueva_password" autocomplete="new-password">
+			<label for="nueva_password">Nueva contraseña</label>
+			<input id="nueva_password" type="password" name="nueva_password" minlength="8" autocomplete="new-password">
 		</div>
 	</div>
-	<label>Confirmar nueva contraseña</label>
-	<input type="password" name="confirm_password" autocomplete="new-password">
+	<label for="confirm_password">Confirmar nueva contraseña</label>
+	<input id="confirm_password" type="password" name="confirm_password" minlength="8" autocomplete="new-password">
 
 	<button type="submit">Guardar mi perfil</button>
 </form>
+<script defer src="{{ url_for('static', filename='js/profile.js') }}"></script>
 {% endblock %}

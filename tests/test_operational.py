@@ -91,7 +91,9 @@ class OperationalRegression(unittest.TestCase):
     def test_general_admin_is_the_only_warehouse_cash_exception(self):
         self.assertEqual(self.general.get('/arqueo?sede=1&turno=NA').status_code,200)
         self.assertEqual(self.general.get('/arqueo?sede=2&turno=NA').status_code,200)
-        saved = self.general.post('/arqueo?sede=1&turno=NA', json={'fields': {'monto_inicial': '100'}}, headers={'X-CSRFToken': 'token'})
+        saved = self.general.post('/arqueo?sede=1&turno=NA',
+                                  json={'section': 'apertura', 'fields': {'monto_inicial': '100'}},
+                                  headers={'X-CSRFToken': 'token'})
         self.assertEqual(saved.status_code,200)
         self.assertTrue(saved.json['ok'])
         with self.app.app_context():

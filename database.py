@@ -2,9 +2,15 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
 from flask import g, has_request_context
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from sqlalchemy import UniqueConstraint, event, select
 
 db = SQLAlchemy()
+LIMA_TZ = ZoneInfo('America/Lima')
+
+
+def _lima_today():
+	return datetime.now(LIMA_TZ).date()
 
 
 # --- TABLAS MAESTRAS (Configuracion) ---
@@ -136,12 +142,15 @@ class Usuario(UserMixin, db.Model):
 	id_usuario = db.Column(db.String(50), primary_key=True)
 	username = db.Column(db.String(50), unique=True, nullable=False)
 	password_hash = db.Column(db.Text, nullable=False)
+	nombre_completo = db.Column(db.String(120))
 	dni = db.Column(db.String(20))
 	fecha_nacimiento = db.Column(db.Date)
 	email = db.Column(db.String(120))
 	telefono = db.Column(db.String(30))
 	direccion = db.Column(db.String(180))
 	bio = db.Column(db.String(240))
+	foto_perfil_url = db.Column(db.String(500))
+	activo = db.Column(db.Boolean, nullable=False, default=True)
 	id_rol = db.Column(db.Integer, db.ForeignKey('roles.id_rol'))
 	id_sede = db.Column(db.Integer, db.ForeignKey('sedes.id_sede'))
 	id_turno = db.Column(db.String(20), db.ForeignKey('turnos.id_turno'))
@@ -239,6 +248,58 @@ class Usuario(UserMixin, db.Model):
 
 # --- INVENTARIO Y PRODUCTOS ---
 
+class Proveedor(db.Model):
+	__tablename__ = 'proveedores'
+	id_proveedor = db.Column(db.Integer, primary_key=True)
+	nombre_razon_social = db.Column(db.String(160), nullable=False, index=True)
+	doc_numero = db.Column(db.String(11), unique=True, index=True)
+	activo = db.Column(db.Boolean, nullable=False, default=True)
+	creado_en = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+	accesos_rapidos = db.relationship(
+		'ProveedorAccesoRapido',
+		back_populates='proveedor',
+		cascade='all, delete-orphan',
+	)
+
+
+class ProveedorAccesoRapido(db.Model):
+	__tablename__ = 'proveedores_accesos_rapidos'
+	id_acceso = db.Column(db.Integer, primary_key=True)
+	id_proveedor = db.Column(
+		db.Integer,
+		db.ForeignKey('proveedores.id_proveedor', ondelete='CASCADE'),
+		nullable=False,
+		index=True,
+	)
+	atajo = db.Column(db.String(100), nullable=False)
+	clave_normalizada = db.Column(db.String(100), nullable=False, unique=True, index=True)
+	proveedor = db.relationship('Proveedor', back_populates='accesos_rapidos')
+
+
+class CatalogoConceptoEgreso(db.Model):
+	__tablename__ = 'catalogo_conceptos_egreso'
+	id_concepto = db.Column(db.Integer, primary_key=True)
+	nombre = db.Column(db.String(160), nullable=False, unique=True)
+	clave_normalizada = db.Column(db.String(160), nullable=False, unique=True, index=True)
+	activo = db.Column(db.Boolean, nullable=False, default=True)
+
+
+class CatalogoConceptoIngreso(db.Model):
+	__tablename__ = 'catalogo_conceptos_ingreso'
+	id_concepto_ingreso = db.Column(db.Integer, primary_key=True)
+	nombre = db.Column(db.String(160), nullable=False, unique=True)
+	clave_normalizada = db.Column(db.String(160), nullable=False, unique=True, index=True)
+	activo = db.Column(db.Boolean, nullable=False, default=True)
+
+
+class CatalogoDestinoEgreso(db.Model):
+	__tablename__ = 'catalogo_destinos_egreso'
+	id_destino = db.Column(db.Integer, primary_key=True)
+	nombre = db.Column(db.String(100), nullable=False, unique=True)
+	clave_normalizada = db.Column(db.String(100), nullable=False, unique=True, index=True)
+	activo = db.Column(db.Boolean, nullable=False, default=True)
+
+
 class Producto(db.Model):
 	__tablename__ = 'productos'
 	id_producto = db.Column(db.String(50), primary_key=True)
@@ -248,7 +309,9 @@ class Producto(db.Model):
 	subarea = db.Column(db.String(50))
 	unidad = db.Column(db.String(50))
 	costo_unitario = db.Column(db.Float, default=0.0)
+	proveedor_id = db.Column(db.Integer, db.ForeignKey('proveedores.id_proveedor'))
 	estado = db.Column(db.String(20), default='Activo')
+	proveedor = db.relationship('Proveedor')
 
 
 class InventarioSede(db.Model):
@@ -257,6 +320,9 @@ class InventarioSede(db.Model):
 	id_producto = db.Column(db.String(50), db.ForeignKey('productos.id_producto'), primary_key=True)
 	stock_actual = db.Column(db.Float, default=0.0)
 	punto_minimo = db.Column(db.Float, default=0.0)
+	estado_stock = db.Column(db.String(20), nullable=False, default='normal')
+	ultimo_costo = db.Column(db.Numeric(12, 4), nullable=False, default=0)
+	costo_promedio = db.Column(db.Numeric(12, 4), nullable=False, default=0)
 
 	__table_args__ = (
 		UniqueConstraint('id_sede', 'id_producto', name='uq_inventario_sede_producto'),
@@ -332,7 +398,7 @@ class ArqueoCaja(db.Model):
 	id_sede = db.Column(db.Integer, db.ForeignKey('sedes.id_sede'))
 	id_turno = db.Column(db.String(20), db.ForeignKey('turnos.id_turno'))
 	id_usuario = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'))
-	fecha = db.Column(db.Date, default=lambda: datetime.utcnow().date())
+	fecha = db.Column(db.Date, default=_lima_today)
 	monto_inicial = db.Column(db.Float, default=0.0)
 	monto_final = db.Column(db.Float, default=0.0)
 	pos_tarjetas = db.Column(db.Float, default=0.0)
@@ -346,6 +412,8 @@ class ArqueoCaja(db.Model):
 	efectivo_dejado_caja_real = db.Column(db.Float, default=0.0)
 	diferencia_efectivo_dejado = db.Column(db.Float, default=0.0)
 	seccion_1_guardada = db.Column(db.Boolean, default=False)
+	egresos_detallados_confirmados = db.Column(db.Boolean, default=False)
+	ingresos_detallados_confirmados = db.Column(db.Boolean, default=False)
 	efectivo_entregado_guardado = db.Column(db.Boolean, default=False)
 	efectivo_dejado_guardado = db.Column(db.Boolean, default=False)
 	campos_bloqueados_json = db.Column(db.Text, default='[]')
@@ -353,6 +421,11 @@ class ArqueoCaja(db.Model):
 	venta_sistema = db.Column(db.Float, default=0.0)
 	gastos_json = db.Column(db.Text, default='[]')
 	observaciones = db.Column(db.Text)
+	cerrado_en = db.Column(db.DateTime)
+	cerrado_por = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'))
+	apertura_confirmada_en = db.Column(db.DateTime)
+	apertura_confirmada_por = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'))
+	etapa_edicion = db.Column(db.Integer)
 
 	__table_args__ = (
 		UniqueConstraint('id_sede', 'id_turno', 'fecha', name='uq_arqueo_caja_sede_turno_fecha'),
@@ -372,10 +445,56 @@ class ArqueoCajaHistorial(db.Model):
 	valor_nuevo = db.Column(db.Text)
 
 
+class ArqueoComprobante(db.Model):
+	__tablename__ = 'arqueo_comprobantes'
+	id_comprobante = db.Column(db.Integer, primary_key=True)
+	id_arqueo = db.Column(db.Integer, db.ForeignKey('arqueo_caja.id_arqueo'), nullable=False, index=True)
+	tipo_movimiento = db.Column(db.String(10), nullable=False, index=True)
+	fecha_operacion = db.Column(db.Date, nullable=False, index=True)
+	tipo_comprobante = db.Column(db.String(30))
+	serie_correlativo = db.Column(db.String(80))
+	concepto = db.Column(db.String(160), nullable=False)
+	id_concepto = db.Column(db.Integer, db.ForeignKey('catalogo_conceptos_egreso.id_concepto'))
+	id_concepto_ingreso = db.Column(
+		db.Integer, db.ForeignKey('catalogo_conceptos_ingreso.id_concepto_ingreso'),
+	)
+	proveedor_id = db.Column(db.Integer, db.ForeignKey('proveedores.id_proveedor'))
+	proveedor_nombre = db.Column(db.String(160))
+	proveedor_doc = db.Column(db.String(11))
+	cliente_doc = db.Column(db.String(11))
+	destino_id = db.Column(db.Integer, db.ForeignKey('catalogo_destinos_egreso.id_destino'))
+	destino_nombre = db.Column(db.String(100))
+	medio_pago = db.Column(db.String(20), nullable=False)
+	numero_operacion = db.Column(db.String(80))
+	importe = db.Column(db.Numeric(12, 2), nullable=False)
+	sumado_a_cierre = db.Column(db.Boolean, nullable=False, default=False)
+	estado = db.Column(db.String(12), nullable=False, default='activo')
+	comprobante_url = db.Column(db.String(1000))
+	id_usuario = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'))
+	creado_en = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+	proveedor = db.relationship('Proveedor')
+	concepto_catalogo = db.relationship('CatalogoConceptoEgreso')
+	concepto_ingreso_catalogo = db.relationship('CatalogoConceptoIngreso')
+	destino = db.relationship('CatalogoDestinoEgreso')
+	usuario = db.relationship('Usuario')
+
+
+class ArqueoComprobanteHistorial(db.Model):
+	__tablename__ = 'arqueo_comprobante_historial'
+	id_historial = db.Column(db.Integer, primary_key=True)
+	id_comprobante = db.Column(
+		db.Integer, db.ForeignKey('arqueo_comprobantes.id_comprobante'), nullable=False, index=True,
+	)
+	id_usuario = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'))
+	accion = db.Column(db.String(30), nullable=False)
+	cambios_json = db.Column(db.Text, nullable=False, default='{}')
+	fecha_hora = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
 class Merma(db.Model):
 	__tablename__ = 'mermas'
 	id_merma = db.Column(db.Integer, primary_key=True)
-	fecha = db.Column(db.Date, nullable=False, default=lambda: datetime.utcnow().date())
+	fecha = db.Column(db.Date, nullable=False, default=_lima_today)
 	mes = db.Column(db.String(7), nullable=False)
 	turno = db.Column(db.String(20), nullable=False)
 	area = db.Column(db.String(80), nullable=False)
@@ -397,7 +516,7 @@ class Merma(db.Model):
 class Incidencia(db.Model):
 	__tablename__ = 'incidencias'
 	id_incidencia = db.Column(db.Integer, primary_key=True)
-	fecha = db.Column(db.Date, nullable=False, default=lambda: datetime.utcnow().date())
+	fecha = db.Column(db.Date, nullable=False, default=_lima_today)
 	mes = db.Column(db.String(7), nullable=False)
 	incidencia = db.Column(db.String(120), nullable=False)
 	descripcion = db.Column(db.Text)

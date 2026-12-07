@@ -12,7 +12,7 @@
 </div>
 {% if current_user.can_view('cupones') %}
 <section class="card mt-3">
-    <h3>🎟️ Validador de cupones</h3>
+    <h3><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-ticket"></use></svg> Validador de cupones</h3>
     <p class="muted">Lee un vale de consumo, consulta su estado y confirma el canje.</p>
     <a class="btn-outline" href="{{ url_for('cupones') }}">Abrir validador</a>
 </section>

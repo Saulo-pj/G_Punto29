@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Control de Mermas{% endblock %}
 {% block content %}
-<div class="module-heading"><div><p class="eyebrow">Inventario / {{ month }}</p><h1>🗑️ Control de Mermas</h1></div><span class="status-pill">Mes {{ month }}</span></div>
+<div class="module-heading"><div><p class="eyebrow">Inventario / {{ month }}</p><h1><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-trending-down"></use></svg> Control de Mermas</h1></div><span class="status-pill">Mes {{ month }}</span></div>
 <div class="module-tabs" role="tablist"><button class="module-tab is-active" data-tab="registro">Registrar Merma</button><button class="module-tab" data-tab="historial">Historial</button><button class="module-tab" data-tab="reporte">Dashboard & Reporte</button></div>
 <section class="module-tab-panel is-active" data-panel="registro">
 <form method="post" class="card loss-form"><div class="grid-2">{% if is_admin_general %}<div><label>Sede</label><select id="merma-sede" name="sede">{% for sede in sedes %}<option value="{{ sede.id_sede }}" {% if sede.id_sede == target_sede %}selected{% endif %}>{{ sede.nombre_sede }}</option>{% endfor %}</select></div>{% endif %}

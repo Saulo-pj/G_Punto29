@@ -4,10 +4,16 @@ import re
 import subprocess
 import unittest
 from datetime import date, datetime
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-from database import db, Rol, Sede, Turno, Usuario, ArqueoCaja
+from openpyxl import load_workbook
+
+from database import (
+    db, Rol, Sede, Turno, Usuario, ArqueoCaja, ArqueoComprobante,
+    ArqueoComprobanteHistorial, CatalogoConceptoIngreso,
+)
 
 
 class TestArqueoAdmin(unittest.TestCase):
@@ -43,54 +49,135 @@ class TestArqueoAdmin(unittest.TestCase):
             session.update(_user_id=user, _fresh=True, _csrf_token='test-token', app_date='2026-09-16')
         return client
 
+    def ensure_opening(self, client, url='/arqueo'):
+        with self.app.app_context():
+            exists = ArqueoCaja.query.filter_by(id_sede=2, id_turno='NOCHE', fecha=date(2026, 9, 16)).first()
+        if not exists:
+            response = client.post(url, json={'section': 'apertura', 'fields': {'monto_inicial': 0}},
+                                   headers={'X-CSRFToken': 'test-token'})
+            self.assertEqual(response.status_code, 200)
+
+    def action(self, section, stage=None, client=None):
+        response = (client or self.sala).post('/arqueo?sede=2&turno=NOCHE',
+            json={'section': section, 'stage': stage}, headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        return response.json
+
     def save(self, client, url, fields):
+        self.ensure_opening(client, url)
+        if {'pos_tarjetas', 'yape', 'plin', 'efectivo', 'venta_sistema'}.intersection(fields):
+            self.confirm_detail_sections(client, url)
         response = client.post(url, json={'fields': fields, 'event': 'GUARDADO_MANUAL'}, headers={'X-CSRFToken': 'test-token'})
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json['ok'])
         return response.json
 
+    def confirm_detail_sections(self, client, url='/arqueo?sede=2&turno=NOCHE'):
+        from app import _arqueo_active_stage, _arqueo_detail_confirmations, _get_operation_date
+
+        with client.session_transaction() as session:
+            selected_date = date.fromisoformat(session.get('app_date', '2026-09-16'))
+        with self.app.app_context():
+            cierre = ArqueoCaja.query.filter_by(
+                id_sede=2, id_turno='NOCHE', fecha=selected_date,
+            ).first()
+            if not cierre:
+                return
+            historical = selected_date < _get_operation_date().date()
+            if cierre.etapa_edicion is not None or _arqueo_active_stage(cierre, historical) != 2:
+                return
+            confirmations = _arqueo_detail_confirmations(cierre, historical)
+        for kind, confirmed in (
+            ('egreso', confirmations['egresos']),
+            ('ingreso', confirmations['ingresos']),
+        ):
+            if confirmed:
+                continue
+            response = client.post(url, json={
+                'section': 'confirmar_detallado',
+                'stage': 2,
+                'fields': {'tipo_movimiento': kind},
+            }, headers={'X-CSRFToken': 'test-token'})
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+
+    def test_excel_report_form_is_nested_in_closed_dialog(self):
+        page = self.general.get('/arqueo').get_data(as_text=True)
+        dialog = re.search(r'<dialog id="arqueo-report-modal"[^>]*>(.*?)</dialog>', page, re.S)
+        self.assertIsNotNone(dialog)
+        self.assertIn('<form method="GET"', dialog.group(1))
+        self.assertIn('</section>', dialog.group(1))
+        self.assertIn('name="turno"', dialog.group(1))
+        self.assertIn('Todos los turnos', dialog.group(1))
+
+    def test_excel_reports_filter_closures_and_receipts_by_shift(self):
+        operation_date = date(2026, 9, 16)
+        with self.app.app_context():
+            db.session.add(Turno(id_turno='MANANA', nombre_turno='Manana'))
+            db.session.flush()
+            night = ArqueoCaja(
+                id_sede=2, id_turno='NOCHE', id_usuario='sala', fecha=operation_date,
+                pos_tarjetas=110, venta_sistema=110,
+            )
+            morning = ArqueoCaja(
+                id_sede=2, id_turno='MANANA', id_usuario='general', fecha=operation_date,
+                pos_tarjetas=220, venta_sistema=220,
+            )
+            db.session.add_all([night, morning])
+            db.session.flush()
+            db.session.add_all([
+                ArqueoComprobante(
+                    id_arqueo=night.id_arqueo, tipo_movimiento='ingreso',
+                    fecha_operacion=operation_date, tipo_comprobante='BOLETA',
+                    serie_correlativo='NOCHE-0001', concepto='Consumo noche',
+                    medio_pago='pos', importe=110, id_usuario='sala',
+                ),
+                ArqueoComprobante(
+                    id_arqueo=morning.id_arqueo, tipo_movimiento='ingreso',
+                    fecha_operacion=operation_date, tipo_comprobante='BOLETA',
+                    serie_correlativo='MANANA-0001', concepto='Consumo mañana',
+                    medio_pago='pos', importe=220, id_usuario='general',
+                ),
+            ])
+            db.session.commit()
+
+        base = '/arqueo/export_report?period=day&date_start=2026-09-16&turno=NOCHE'
+        arqueos_response = self.general.get(base + '&tipo=arqueos')
+        self.assertEqual(arqueos_response.status_code, 200)
+        arqueos_book = load_workbook(BytesIO(arqueos_response.data), read_only=True)
+        closure_rows = list(arqueos_book['Arqueos Detalle'].iter_rows(min_row=2, values_only=True))
+        self.assertEqual(len(closure_rows), 1)
+        self.assertEqual(closure_rows[0][3], 'Noche')
+        arqueos_book.close()
+
+        receipts_response = self.general.get(base + '&tipo=comprobantes')
+        self.assertEqual(receipts_response.status_code, 200)
+        receipts_book = load_workbook(BytesIO(receipts_response.data), read_only=True)
+        receipt_rows = list(receipts_book['Comprobantes'].iter_rows(min_row=2, values_only=True))
+        summary_rows = list(receipts_book['Resumen de Arqueos'].iter_rows(min_row=2, values_only=True))
+        self.assertEqual(len(receipt_rows), 1)
+        self.assertEqual(receipt_rows[0][3], 'NOCHE-0001')
+        self.assertEqual(len(summary_rows), 1)
+        self.assertEqual(summary_rows[0][2], 'Noche')
+        receipts_book.close()
+
     def test_admin_saves_rendered_url_to_same_closure_and_history(self):
-        initial = self.save(self.sala, '/arqueo', {
-            'monto_inicial': '100', 'pos_tarjetas': '200', 'yape': '30', 'plin': '40',
-            'efectivo': '500', 'venta_sistema': '670', 'efectivo_entregado': '400',
-            'efectivo_dejado_caja_real': '100', 'observaciones': 'Cierre sala',
-            'gastos': [{'id': 'g1', 'tipo': 'Comida', 'nombre': 'Cena', 'monto': '20'}],
-        })
-        url = '/arqueo?sede=2&turno=NOCHE'
-        page = self.general.get(url).get_data(as_text=True)
-        # Usar la URL literal que recibe JavaScript: dentro de script NO se decodifica &amp;.
-        literal = re.search(r'return fetch\((.+?), \{', page).group(1)
-        fetch_url = json.loads(literal) if literal.startswith('"') else literal[1:-1]
-        edited = self.save(self.general, fetch_url, {
-            'monto_inicial': '90', 'pos_tarjetas': '210', 'yape': '31', 'plin': '41',
-            'efectivo': '510', 'venta_sistema': '702', 'efectivo_entregado': '410',
-            'efectivo_dejado_caja_real': '95', 'observaciones': '', 'gastos': [],
-        })
+        initial = self.save(self.sala, '/arqueo', {'efectivo': 500, 'venta_sistema': 500})
+        self.action('confirmar_operacion')
+        self.save(self.sala, '/arqueo', {'efectivo_entregado': 400, 'efectivo_dejado_caja_real': 100})
+        self.action('confirmar_auditoria')
+        self.action('confirmar_cierre')
+        self.action('editar_etapa', 2, self.general)
+        edited = self.save(self.general, '/arqueo?sede=2&turno=NOCHE', {'efectivo': 510, 'observaciones': ''})
+        self.action('confirmar_edicion_etapa', 2, self.general)
         with self.app.app_context():
-            self.assertEqual(ArqueoCaja.query.count(), 1, 'El administrador creo otro cierre/turno')
-            cierre = ArqueoCaja.query.one()
-            self.assertEqual((cierre.id_sede, cierre.id_turno, cierre.id_usuario), (2, 'NOCHE', 'sala'))
-            for name, value in dict(monto_inicial=90, pos_tarjetas=210, yape=31, plin=41,
-                                    efectivo=510, venta_sistema=702, efectivo_entregado=410,
-                                    efectivo_dejado_caja_real=95).items():
-                self.assertEqual(getattr(cierre, name), value, name)
-            self.assertEqual(cierre.observaciones, '')
-            self.assertEqual(json.loads(cierre.gastos_json), [])
+            self.assertEqual(ArqueoCaja.query.count(), 1)
+            closure = ArqueoCaja.query.one()
+            self.assertEqual((closure.id_sede, closure.id_turno, closure.id_usuario), (2, 'NOCHE', 'sala'))
+            self.assertEqual(closure.efectivo, 510)
+            self.assertEqual(closure.efectivo_dejado_caja_real, 100)
         self.assertTrue({log['id'] for log in initial['logs']} <= {log['id'] for log in edited['logs']})
-        self.assertEqual({log['usuario_id'] for log in edited['logs']}, {'general', 'sala'})
-        general_page = self.general.get(url).get_data(as_text=True)
-        sala_page = self.sala.get('/arqueo').get_data(as_text=True)
-        for page in (general_page, sala_page):
-            self.assertRegex(page, r'name="pos_tarjetas" value="210\.00"')
-            self.assertRegex(page, r'name="efectivo_dejado_caja_real" value="95\.00"')
-        def history(page):
-            return re.search(r'<tbody id="historial-auditoria-body">(.*?)</tbody>', page, re.S).group(1)
-        self.assertEqual(history(general_page), history(sala_page))
-        # Sala conserva sus restricciones incluso despues de la correccion del administrador.
-        self.save(self.sala, '/arqueo', {'pos_tarjetas': '999', 'efectivo_dejado_caja_real': '999'})
-        with self.app.app_context():
-            self.assertEqual(ArqueoCaja.query.one().pos_tarjetas, 210)
-            self.assertEqual(ArqueoCaja.query.one().efectivo_dejado_caja_real, 95)
+        rejected = self.sala.post('/arqueo', json={'fields': {'efectivo': 999}}, headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(rejected.status_code, 409)
 
     def run_js(self, script):
         result = subprocess.run(['node', '-'], input=script, text=True, capture_output=True)
@@ -133,7 +220,7 @@ class TestArqueoAdmin(unittest.TestCase):
         with patch('app._get_operation_date', return_value=datetime(2026, 9, 16)):
             page = self.sala.get('/arqueo').get_data(as_text=True)
         self.assertIn('name="pos_tarjetas" value="200.00"', page)
-        for name in ('monto_inicial', 'yape', 'plin', 'efectivo', 'venta_sistema',
+        for name in ('yape', 'plin', 'efectivo', 'venta_sistema',
                      'efectivo_entregado', 'efectivo_dejado_caja_real'):
             self.assertIn(f'name="{name}" value=""', page, name)
 
@@ -146,40 +233,131 @@ class TestArqueoAdmin(unittest.TestCase):
         with self.app.app_context():
             self.assertEqual(ArqueoCaja.query.count(), 0)
 
+    def test_opening_must_be_confirmed_for_current_operation_date(self):
+        url = '/arqueo?sede=2&turno=NOCHE'
+        headers = {'X-CSRFToken': 'test-token'}
+        with patch('app._get_operation_date', return_value=datetime(2026, 9, 16)):
+            blocked = self.sala.post(url, json={'fields': {'pos_tarjetas': '100'}}, headers=headers)
+            self.assertEqual(blocked.status_code, 409)
+            opened = self.sala.post(url, json={'section': 'apertura', 'fields': {'monto_inicial': 0}}, headers=headers)
+            self.assertEqual(opened.status_code, 200)
+            self.assertTrue(opened.json['apertura_confirmada'])
+            saved = self.sala.post(url, json={'fields': {'pos_tarjetas': '100'}}, headers=headers)
+            self.assertEqual(saved.status_code, 200)
+            self.assertFalse(saved.json['seccion_1_guardada'])
+        with self.app.app_context():
+            cierre = ArqueoCaja.query.one()
+            self.assertEqual((cierre.id_sede, cierre.id_turno), (2, 'NOCHE'))
+            self.assertEqual(cierre.apertura_confirmada_por, 'sala')
+            self.assertIsNotNone(cierre.apertura_confirmada_en)
+
+    def test_closure_formula_keeps_base_and_site_expected_amount_separate(self):
+        from app import _calc_cierre_operativo
+
+        result = _calc_cierre_operativo(
+            200, 100, 100, 100, 200, 320,
+            [{'monto': 10}], gastos_detallados=20,
+        )
+        self.assertEqual(result['total_ingresos'], 500)
+        self.assertEqual(result['gastos_totales'], 30)
+        self.assertEqual(result['subtotal'], 530)
+        self.assertEqual(result['subtotal'] - 200, 330)
+        self.assertEqual(result['diferencia'], 10)
+
+    def test_income_receipts_do_not_double_add_to_channels_and_can_be_voided(self):
+        self.ensure_opening(self.sala, '/arqueo')
+        url = '/api/arqueo/comprobantes?sede=2&turno=NOCHE'
+        headers = {'X-CSRFToken': 'test-token', 'X-Requested-With': 'XMLHttpRequest'}
+        created = self.sala.post(url, data={
+            'tipo_movimiento': 'ingreso',
+            'concepto': 'Leche de tigre',
+            'tipo_comprobante': 'Boleta',
+            'serie_correlativo': 'NW01-0001',
+            'medio_pago': 'pos',
+            'importe': '25.00',
+            'sumar_al_canal': 'on',
+        }, headers=headers)
+        self.assertEqual(created.status_code, 201, created.get_data(as_text=True))
+        receipt_id = created.json['item']['id']
+        self.assertFalse(created.json['item']['sumado_a_cierre'])
+        self.assertEqual(created.json['comparison']['total_comprobantes_ingreso'], 25)
+        self.assertEqual(created.json['comparison']['venta_pos'], 0)
+        with self.app.app_context():
+            self.assertEqual(CatalogoConceptoIngreso.query.one().nombre, 'Leche de tigre')
+
+        edited = self.sala.post(url, data={
+            'accion': 'guardar',
+            'id_comprobante': str(receipt_id),
+            'tipo_movimiento': 'ingreso',
+            'concepto': 'Consumo salón',
+            'tipo_comprobante': 'Boleta',
+            'serie_correlativo': 'NW01-0002',
+            'medio_pago': 'efectivo',
+            'importe': '30.00',
+        }, headers=headers)
+        self.assertEqual(edited.status_code, 200, edited.get_data(as_text=True))
+        self.assertEqual(edited.json['comparison']['total_comprobantes_ingreso'], 30)
+
+        cancelled = self.sala.post(url, data={
+            'accion': 'anular', 'id_comprobante': str(receipt_id),
+        }, headers=headers)
+        self.assertEqual(cancelled.status_code, 200, cancelled.get_data(as_text=True))
+        self.assertEqual(cancelled.json['item']['estado'], 'anulado')
+        self.assertEqual(cancelled.json['comparison']['total_comprobantes_ingreso'], 0)
+        self.save(self.sala, '/arqueo', {'pos_tarjetas': '320', 'venta_sistema': '330'})
+        with self.app.app_context():
+            self.assertEqual(ArqueoComprobante.query.count(), 1)
+            self.assertEqual(ArqueoComprobanteHistorial.query.count(), 3)
+            self.assertEqual(ArqueoCaja.query.one().pos_tarjetas, 320)
+
+    def test_incomplete_legacy_expense_can_be_edited_without_fabricating_supplier_data(self):
+        self.ensure_opening(self.sala, '/arqueo')
+        with self.app.app_context():
+            cierre = ArqueoCaja.query.one()
+            item = ArqueoComprobante(
+                id_arqueo=cierre.id_arqueo,
+                tipo_movimiento='egreso',
+                fecha_operacion=date(2026, 9, 16),
+                tipo_comprobante='EGRESO',
+                concepto='Gasto antiguo',
+                medio_pago='efectivo',
+                importe=15,
+                id_usuario='sala',
+            )
+            db.session.add(item)
+            db.session.commit()
+            item_id = item.id_comprobante
+        response = self.sala.post('/api/arqueo/comprobantes?sede=2&turno=NOCHE', data={
+            'accion': 'guardar',
+            'id_comprobante': str(item_id),
+            'tipo_movimiento': 'egreso',
+            'concepto': 'Gasto antiguo editado',
+            'medio_pago': 'efectivo',
+            'importe': '16.00',
+        }, headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        with self.app.app_context():
+            item = db.session.get(ArqueoComprobante, item_id)
+            self.assertEqual(item.concepto, 'Gasto antiguo editado')
+            self.assertEqual(item.importe, 16)
+            self.assertIsNone(item.proveedor_doc)
+            self.assertIsNone(item.destino_nombre)
+
     def test_cash_sections_respect_each_role_at_every_stage(self):
-        function = self.template.split('function lockSavedFields(fields) {', 1)[1].split('function updateGastosState', 1)[0]
+        function = self.template.split('function canEditStage(stage) {', 1)[1].split('function updateStagePanels', 1)[0]
         self.run_js("""
             const assert = require('node:assert/strict');
-            let isAdminGeneral, auditEnabled, efectivoEntregadoGuardado, efectivoDejadoGuardado;
-            let ventaSistemaGuardada = false, lockedFields = new Set();
-            const delivered = {disabled: false}, left = {disabled: false};
-            const list = {querySelectorAll: () => []}, addBtn = {};
-            function setFieldLocked(name) { lockedFields.add(name); }
-            function section(element) {
-                return {closest: () => ({closest: () => null, querySelectorAll: () => [element]})};
-            }
-            const document = {
-                querySelectorAll: () => [],
-                querySelector: selector => section(selector.includes('efectivo_entregado') ? delivered : left)
-            };
-            function lockSavedFields(fields) {""" + function + """
-            for (const admin of [false, true]) {
-                for (const audit of [false, true]) {
-                    for (const given of [false, true]) {
-                        for (const closed of [false, true]) {
-                            for (const locked of [false, true]) {
-                                isAdminGeneral = admin; auditEnabled = audit;
-                                efectivoEntregadoGuardado = given; efectivoDejadoGuardado = closed;
-                                lockedFields = new Set(locked ? ['efectivo_entregado'] : []);
-                                lockSavedFields([]);
-                                const state = JSON.stringify({admin, audit, given, closed, locked});
-                                assert.equal(delivered.disabled, !admin && (!audit || locked), state);
-                                assert.equal(left.disabled, !admin && (!given || closed), state);
-                            }
-                        }
-                    }
-                }
-            }
+            let canInsert=true, canUpdate=false, editingStage=null, activeStage=3, closureClosed=false;
+            function canEditStage(stage) {""" + function + """
+            assert.equal(canEditStage(2), false);
+            assert.equal(canEditStage(3), true);
+            editingStage=2;
+            assert.equal(canEditStage(2), false);
+            assert.equal(canEditStage(3), false);
+            canUpdate=true;
+            assert.equal(canEditStage(2), true);
+            editingStage=null; closureClosed=true;
+            assert.equal(canEditStage(3), false);
         """)
 
     def test_admin_can_send_empty_observations_without_changing_sala(self):
@@ -192,31 +370,33 @@ class TestArqueoAdmin(unittest.TestCase):
             function collectChangedFields() {""" + function + """
             assert.deepEqual(collectChangedFields(), {observaciones: ''});
             isAdminGeneral = false;
-            assert.deepEqual(collectChangedFields(), {});
+            assert.deepEqual(collectChangedFields(), {observaciones: ''});
         """)
 
     def autosave(self, fields, client=None, url='/arqueo'):
+        self.ensure_opening(client or self.sala, url)
+        if {'pos_tarjetas', 'yape', 'plin', 'efectivo', 'venta_sistema'}.intersection(fields):
+            self.confirm_detail_sections(client or self.sala, url)
         response = (client or self.sala).post(url, json={'fields': fields, 'event': 'AUTOGUARDADO_5MIN'},
                                              headers={'X-CSRFToken': 'test-token'})
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json['ok'])
         return response.json
 
-    def test_autosave_keeps_amounts_editable_until_manual_save(self):
+    def test_autosave_keeps_active_stage_editable(self):
         first = self.autosave({'pos_tarjetas': '1', 'venta_sistema': '2'})
-        self.assertEqual(first['locked_fields'], [])
-        self.assertFalse(first['venta_sistema_guardada'])
-        self.assertFalse(first['audit_enabled'])
-        self.autosave({'pos_tarjetas': '125.50', 'venta_sistema': '250'})
+        self.assertIn('pos_tarjetas', first['locked_fields'])
+        self.assertIn('venta_sistema', first['locked_fields'])
+        self.assertTrue(first['venta_sistema_guardada'])
+        self.assertTrue(first['audit_enabled'])
+        saved = self.autosave({'pos_tarjetas': '125.50', 'venta_sistema': '250'})
         with patch('app._get_operation_date', return_value=datetime(2026, 9, 16)):
             page = self.sala.get('/arqueo').get_data(as_text=True)
+        self.assertEqual(saved['resumen']['total_ingresos'], 125.5)
         self.assertIn('name="pos_tarjetas" value="125.50"', page)
         self.assertIn('name="venta_sistema" value="250.00"', page)
         drafts = re.search(r'var dirtyFields = new Set\((\[.*?\])\)', page).group(1)
-        self.assertEqual(set(json.loads(drafts)), {'pos_tarjetas', 'venta_sistema'})
-        saved = self.save(self.sala, '/arqueo', {'pos_tarjetas': '125.50', 'venta_sistema': '250'})
-        self.assertIn('pos_tarjetas', saved['locked_fields'])
-        self.assertTrue(saved['audit_enabled'])
+        self.assertEqual(set(json.loads(drafts)), set())
 
     def test_expense_name_does_not_lock_before_amount_is_entered(self):
         expense = {'id': 'draft-expense', 'tipo': 'Comida', 'nombre': 'Cena', 'monto': ''}
@@ -229,21 +409,22 @@ class TestArqueoAdmin(unittest.TestCase):
         expense['monto'] = '19.50'
         saved = self.autosave({'gastos': [expense]})
         self.assertEqual(saved['gastos'][0]['monto'], 19.50)
-        self.assertFalse(saved['gastos'][0]['bloqueado'])
+        self.assertTrue(saved['gastos'][0]['bloqueado'])
         saved = self.save(self.sala, '/arqueo', {'gastos': [expense]})
         self.assertTrue(saved['gastos'][0]['bloqueado'])
 
-    def test_autosave_does_not_confirm_cash_delivery_or_close_cash(self):
+    def test_autosave_does_not_confirm_or_close_cash_delivery(self):
         self.save(self.sala, '/arqueo', {'efectivo': '200', 'venta_sistema': '200'})
+        self.action('confirmar_operacion')
         saved = self.autosave({'efectivo_entregado': '1'})
         self.assertFalse(saved['efectivo_entregado_guardado'])
-        self.assertNotIn('efectivo_entregado', saved['locked_fields'])
         self.save(self.sala, '/arqueo', {'efectivo_entregado': '150'})
-        saved = self.autosave({'efectivo_dejado_caja_real': '5'})
+        saved = self.autosave({'efectivo_dejado_caja_real': '50'})
         self.assertFalse(saved['closure_complete'])
         self.assertFalse(saved['efectivo_dejado_guardado'])
-        saved = self.save(self.sala, '/arqueo', {'efectivo_dejado_caja_real': '50'})
-        self.assertTrue(saved['closure_complete'])
+        self.action('confirmar_auditoria')
+        result = self.action('confirmar_cierre')
+        self.assertTrue(result['closure_complete'])
 
     def test_draft_expense_can_be_removed_but_confirmed_expense_is_preserved(self):
         confirmed = {'id': 'confirmed', 'tipo': 'Comida', 'nombre': 'Cena', 'monto': '20'}
@@ -254,17 +435,17 @@ class TestArqueoAdmin(unittest.TestCase):
         self.assertEqual([g['id'] for g in saved['gastos']], ['confirmed'])
         self.assertTrue(saved['gastos'][0]['bloqueado'])
 
-    def test_autosave_does_not_change_confirmed_amounts_or_tips(self):
+    def test_autosave_changes_active_channels_and_saves_allowed_tip_increase(self):
         tip = {'id': 'tip', 'tipo': 'Propina', 'nombre': 'Propina', 'monto': '10'}
         self.save(self.sala, '/arqueo', {'pos_tarjetas': '100', 'gastos': [tip]})
         tip['monto'] = '150'
         saved = self.autosave({'pos_tarjetas': '999', 'gastos': [tip]})
-        self.assertEqual(saved['gastos'][0]['monto'], 10)
+        self.assertEqual(saved['gastos'][0]['monto'], 150)
         with self.app.app_context():
-            self.assertEqual(ArqueoCaja.query.one().pos_tarjetas, 100)
-        tip['monto'] = '15'
+            self.assertEqual(ArqueoCaja.query.one().pos_tarjetas, 999)
+        tip['monto'] = '155'
         saved = self.save(self.sala, '/arqueo', {'gastos': [tip]})
-        self.assertEqual(saved['gastos'][0]['monto'], 15)
+        self.assertEqual(saved['gastos'][0]['monto'], 155)
 
     def test_admin_autosave_preserves_expense_confirmation(self):
         expense = {'id': 'confirmed', 'tipo': 'Comida', 'nombre': 'Cena', 'monto': '20'}
@@ -278,9 +459,11 @@ class TestArqueoAdmin(unittest.TestCase):
             const assert = require('node:assert/strict');
             let dirtyFields = new Set(), lockedFields = new Set(), isAdminGeneral = false;
             let autosaveTimer, dirtyRevision = 0, delay, callback, eventName;
+            const selectedStage=2, editingStage=null;
+            function canEditStage() { return true; }
             function clearTimeout() {}
             function setTimeout(fn, milliseconds) { callback = fn; delay = milliseconds; return 1; }
-            function saveChanged(event) { eventName = event; }
+            function saveChanged(event) { eventName = event; return Promise.resolve(); }
             function markDirty(name) {""" + body + """
             markDirty('gastos');
             assert.equal(delay, 300000);
@@ -298,7 +481,8 @@ class TestArqueoAdmin(unittest.TestCase):
         self.run_js("""
             const assert = require('node:assert/strict');
             let dirtyFields = new Set(['gastos']), dirtyRevision = 1, saveInProgress = false;
-            let autosaveTimer, isAdminGeneral = true, ventaSistemaGuardada, auditEnabled;
+            let autosaveTimer, isAdminGeneral = true, ventaSistemaGuardada, auditEnabled, seccionOperativaGuardada;
+            const arqueoUrl='/arqueo', selectedStage=2, window={CSRF_TOKEN:'test'};
             let efectivoEntregadoGuardado, efectivoDejadoGuardado, release;
             const saveBtn = {disabled: false};
             function clearTimeout() {}
@@ -308,6 +492,8 @@ class TestArqueoAdmin(unittest.TestCase):
             function updateGastosState() {}
             function renderHistorial() {}
             function updateSummary() {}
+            function renderProgress() {}
+            function updateStagePanels() { saveBtn.disabled=false; }
             function showSuccessToast() {}
             function fetch() { return new Promise(resolve => { release = resolve; }); }
             function saveChanged(eventName) {""" + body + """

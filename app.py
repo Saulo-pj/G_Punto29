@@ -7,18 +7,21 @@ import secrets
 import uuid
 import hmac
 import unicodedata
+from pathlib import Path
+from decimal import Decimal, InvalidOperation
+from difflib import SequenceMatcher
 from operational import register_operations, is_warehouse
 from io import BytesIO
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from collections import defaultdict
 from math import isfinite
-from flask import g, has_request_context, Flask, abort, flash, jsonify, redirect, render_template, request, send_file, send_from_directory, url_for, session
+from flask import current_app, g, has_request_context, Flask, abort, flash, jsonify, redirect, render_template, request, send_file, send_from_directory, url_for, session
 from flask_login import LoginManager, current_user, login_required, login_user, logout_user
 from dotenv import load_dotenv
 from database_config import database_uri
 from sqlalchemy.orm import joinedload
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -56,7 +59,16 @@ from database import (
 	AgendaPersistencia,
 	CuponConsumo,
 	AuditoriaCupon,
+	Proveedor,
+	ProveedorAccesoRapido,
+	CatalogoConceptoEgreso,
+	CatalogoConceptoIngreso,
+	CatalogoDestinoEgreso,
+	ArqueoComprobante,
+	ArqueoComprobanteHistorial,
 )
+
+load_dotenv()
 
 # Inicializar LoginManager global para decoradores y uso antes de create_app
 login_manager = LoginManager()
@@ -69,11 +81,39 @@ DEFAULT_AREAS = {
 NOMBRES_DIAS_AGENDA = {
 	0: 'Domingo', 1: 'Lunes', 2: 'Martes', 3: 'Miércoles', 4: 'Jueves', 5: 'Viernes', 6: 'Sábado',
 }
+LIMA_TZ = ZoneInfo('America/Lima')
 
 
 def _get_operation_date():
-    # Fecha/hora base de operacion; simplificada a ahora local
-    return datetime.now()
+	return datetime.now(LIMA_TZ)
+
+
+def _lima_utc_day_bounds(operation_date):
+	start_lima = datetime.combine(operation_date, datetime.min.time(), tzinfo=LIMA_TZ)
+	end_lima = start_lima + timedelta(days=1)
+	start_utc = start_lima.astimezone(timezone.utc).replace(tzinfo=None)
+	end_utc = end_lima.astimezone(timezone.utc).replace(tzinfo=None)
+	return start_utc, end_utc
+
+
+def _lima_day_filter(column, operation_date):
+	"""Match UTC-naive timestamps within a Lima day and legacy local-midnight rows."""
+	start_utc, end_utc = _lima_utc_day_bounds(operation_date)
+	legacy_local_midnight = datetime.combine(operation_date, datetime.min.time())
+	return or_(
+		and_(column >= start_utc, column < end_utc),
+		column == legacy_local_midnight,
+	)
+
+
+def _is_lima_day(value, operation_date):
+	if value is None:
+		return False
+	if value.tzinfo is None and value.time() == datetime.min.time():
+		return value.date() == operation_date
+	if value.tzinfo is None:
+		value = value.replace(tzinfo=timezone.utc)
+	return value.astimezone(LIMA_TZ).date() == operation_date
 
 
 def _get_selected_app_date():
@@ -204,7 +244,8 @@ def _seed_catalogs():
 
 @login_manager.user_loader
 def load_user(user_id):
-	return db.session.get(Usuario, user_id, options=[joinedload(Usuario.rol), joinedload(Usuario.sede), joinedload(Usuario.turno)])
+	user = db.session.get(Usuario, user_id, options=[joinedload(Usuario.rol), joinedload(Usuario.sede), joinedload(Usuario.turno)])
+	return user if user and user.activo else None
 
 
 def _forbidden_redirect():
@@ -234,21 +275,33 @@ def _safe_json_list(value):
 
 
 def _stats_for_user(user):
-	try:
-		stats = {
-			'productos': Producto.query.count(),
-			'movimientos': MovimientoInventario.query.count(),
-			'pedidos': ChecklistPedido.query.count(),
-			'arqueos': ArqueoCaja.query.count(),
-		}
-		return stats
-	except Exception:
-		return {'productos': 0, 'movimientos': 0, 'pedidos': 0, 'arqueos': 0}
+	return {
+		'productos': Producto.query.count(),
+		'movimientos': MovimientoInventario.query.count(),
+		'pedidos': ChecklistPedido.query.count(),
+		'arqueos': ArqueoCaja.query.count(),
+	}
+
+
+def _profile_alert_card(user):
+	missing = []
+	if not (user.nombre_completo or '').strip():
+		missing.append('nombre completo')
+	if not user.foto_perfil_url:
+		missing.append('foto de perfil')
+	if not missing:
+		return None
+	return {
+		'title': 'Completa tu perfil',
+		'message': 'Falta agregar ' + ' y '.join(missing) + '.',
+		'state': 'warn',
+		'link': 'perfil',
+	}
 
 
 def _home_alerts_for_user(user, selected_date):
 	try:
-		target_date = selected_date or datetime.utcnow().date()
+		target_date = selected_date or _get_operation_date().date()
 		alerts = {
 			'stock_critico_count': 0,
 			'pedidos_pendientes_count': 0,
@@ -267,7 +320,7 @@ def _home_alerts_for_user(user, selected_date):
 
 		if user and user.can_view('pedidos'):
 			pedidos_query = ChecklistPedido.query.filter(
-				db.func.date(ChecklistPedido.fecha) == target_date,
+				_lima_day_filter(ChecklistPedido.fecha, target_date),
 				ChecklistPedido.estado_general == 'Pendiente',
 			)
 			if user.rol_nombre not in {'admin_general', 'admin_almacen', 'personal_prod'}:
@@ -284,11 +337,12 @@ def _home_alerts_for_user(user, selected_date):
 			alerts['missing_arqueo'] = arqueo_query.count() == 0
 
 		role_name = user.rol_nombre if user else ''
+		profile_card = _profile_alert_card(user) if user else None
 
 		if role_name == 'admin_general':
 			alerts['subtitle'] = 'Vision global: pendientes de todo el equipo.'
 			checklists_pendientes = ChecklistPedido.query.filter(
-				db.func.date(ChecklistPedido.fecha) == target_date,
+				_lima_day_filter(ChecklistPedido.fecha, target_date),
 				ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente']),
 			).count()
 			admin_sala_scopes = db.session.query(Usuario.id_sede, Usuario.id_turno).join(
@@ -311,9 +365,11 @@ def _home_alerts_for_user(user, selected_date):
 				{'title': 'Checklist pendientes', 'message': f"Hay {checklists_pendientes} checklist en borrador o pendiente.", 'state': 'warn' if checklists_pendientes > 0 else 'ok', 'link': 'checklist'},
 				{'title': 'Arqueos faltantes', 'message': f"Faltan {missing_arqueos_count} arqueos de admin sala por registrar.", 'state': 'warn' if missing_arqueos_count > 0 else 'ok', 'link': 'arqueo'},
 			]
+			if profile_card:
+				alerts['cards'].append(profile_card)
 			return alerts
 
-		if role_name == 'cocinero':
+		if role_name in {'cocinero', 'cocina'}:
 			alerts['subtitle'] = 'Tu foco es completar y enviar tu checklist del turno.'
 			my_checklist = _checklist_base_query(user, selected_date).order_by(ChecklistPedido.id_pedido.desc()).first()
 			checklist_done = bool(my_checklist and my_checklist.estado_general in {'Enviado', 'Finalizado'})
@@ -324,6 +380,8 @@ def _home_alerts_for_user(user, selected_date):
 			else:
 				message = f"Tu lista aun esta en estado {my_checklist.estado_general}."
 			alerts['cards'] = [{'title': 'Checklist de cocina', 'message': message, 'state': 'ok' if checklist_done else 'warn', 'link': 'checklist'}]
+			if profile_card:
+				alerts['cards'].append(profile_card)
 			return alerts
 
 		if role_name == 'admin_sala':
@@ -341,13 +399,15 @@ def _home_alerts_for_user(user, selected_date):
 				{'title': 'Checklist de sala', 'message': checklist_message, 'state': 'ok' if checklist_done else 'warn', 'link': 'checklist'},
 				{'title': 'Arqueo de caja', 'message': 'Arqueo registrado para hoy.' if arqueo_done else 'Falta registrar arqueo de caja hoy.', 'state': 'ok' if arqueo_done else 'warn', 'link': 'arqueo'},
 			]
+			if profile_card:
+				alerts['cards'].append(profile_card)
 			return alerts
 
 		if role_name == 'personal_prod':
 			alerts['subtitle'] = 'Seguimiento de tu lista de pedidos de produccion.'
 			my_pedido = ChecklistPedido.query.filter(
 				ChecklistPedido.id_usuario == user.id_usuario,
-				db.func.date(ChecklistPedido.fecha) == target_date,
+				_lima_day_filter(ChecklistPedido.fecha, target_date),
 			).order_by(ChecklistPedido.id_pedido.desc()).first()
 			created = my_pedido is not None
 			sent = bool(my_pedido and my_pedido.estado_general in {'Enviado', 'Finalizado'})
@@ -355,20 +415,25 @@ def _home_alerts_for_user(user, selected_date):
 				{'title': 'Lista creada', 'message': 'Tu lista de pedidos de hoy ya existe.' if created else 'Todavia no creaste tu lista de pedidos de hoy.', 'state': 'ok' if created else 'warn', 'link': 'pedidos'},
 				{'title': 'Lista enviada', 'message': 'Tu lista ya fue enviada a sede.' if sent else 'Aun no enviaste la lista a sede.', 'state': 'ok' if sent else 'warn', 'link': 'pedidos'},
 			]
+			if profile_card:
+				alerts['cards'].append(profile_card)
 			return alerts
 
 		alerts['cards'] = [
 			{'title': 'Stock bajo', 'message': f"Hay {alerts['stock_critico_count']} productos con stock critico.", 'state': 'warn' if alerts['stock_critico_count'] > 0 else 'ok', 'link': 'inventario'},
 			{'title': 'Pedidos pendientes', 'message': f"Tienes {alerts['pedidos_pendientes_count']} pedidos por revisar.", 'state': 'warn' if alerts['pedidos_pendientes_count'] > 0 else 'ok', 'link': 'pedidos'},
 		]
+		if profile_card:
+			alerts['cards'].append(profile_card)
 		return alerts
 	except Exception:
+		current_app.logger.exception('No se pudieron calcular las alertas del panel para el usuario %s.', getattr(user, 'id_usuario', 'desconocido'))
 		return {
 			'stock_critico_count': 0,
 			'pedidos_pendientes_count': 0,
 			'missing_arqueo': False,
 			'subtitle': 'Resumen de tareas para hoy segun tu rol.',
-			'cards': [{'title': 'Sin pendientes', 'message': 'No se pudo calcular el resumen del dashboard. Reintenta.', 'state': 'ok', 'link': None}],
+			'cards': [{'title': 'No se pudo cargar el resumen', 'message': 'Ocurrió un error consultando las tareas pendientes. Recarga la página o contacta a soporte.', 'state': 'warn', 'link': None}],
 		}
 
 
@@ -399,6 +464,8 @@ def _inventory_dashboard_metrics(user, selected_date):
 			abastecidos += 1
 
 	period_start = selected_date - timedelta(days=29)
+	start_utc, _ = _lima_utc_day_bounds(period_start)
+	_, end_utc = _lima_utc_day_bounds(selected_date)
 	salidas_query = db.session.query(
 		MovimientoInventario.id_producto,
 		Producto.nombre_producto,
@@ -408,8 +475,8 @@ def _inventory_dashboard_metrics(user, selected_date):
 		Producto.id_producto == MovimientoInventario.id_producto,
 	).filter(
 		db.func.upper(MovimientoInventario.tipo) == 'SALIDA',
-		db.func.date(MovimientoInventario.fecha) >= period_start,
-		db.func.date(MovimientoInventario.fecha) <= selected_date,
+		MovimientoInventario.fecha >= start_utc,
+		MovimientoInventario.fecha < end_utc,
 	)
 	if user.rol_nombre != 'admin_general':
 		salidas_query = salidas_query.filter(MovimientoInventario.id_sede == user.id_sede)
@@ -496,6 +563,69 @@ def _safe_float(value, default=0.0):
 		return float(value)
 	except (TypeError, ValueError):
 		return default
+
+
+def _catalog_keys(value):
+	value = unicodedata.normalize('NFKD', str(value or '')).encode('ascii', 'ignore').decode().casefold()
+	normalized = re.sub(r'\s+', ' ', value).strip()
+	phonetic = re.sub(r'[^a-z0-9]', '', normalized)
+	phonetic = phonetic.replace('h', '').replace('ll', 'y').replace('v', 'b')
+	phonetic = phonetic.replace('z', 's').replace('c', 's')
+	return normalized, phonetic
+
+
+def _valid_peruvian_document(value):
+	return bool(re.fullmatch(r'(?:\d{8}|\d{11})', str(value or '').strip()))
+
+
+def _read_receipt_upload(upload):
+	if not upload or not upload.filename:
+		return None
+	allowed_types = {
+		'.jpg': 'image/jpeg',
+		'.jpeg': 'image/jpeg',
+		'.png': 'image/png',
+		'.webp': 'image/webp',
+		'.pdf': 'application/pdf',
+	}
+	extension = os.path.splitext(upload.filename)[1].lower()
+	expected_type = allowed_types.get(extension)
+	if not expected_type:
+		raise ValueError('Adjunta un archivo JPG, PNG, WEBP o PDF.')
+	content = upload.stream.read(8 * 1024 * 1024 + 1)
+	if len(content) > 8 * 1024 * 1024:
+		raise ValueError('El archivo adjunto supera el máximo de 8 MB.')
+	signatures = {
+		'image/jpeg': content.startswith(b'\xff\xd8\xff'),
+		'image/png': content.startswith(b'\x89PNG\r\n\x1a\n'),
+		'image/webp': len(content) >= 12 and content.startswith(b'RIFF') and content[8:12] == b'WEBP',
+		'application/pdf': content.startswith(b'%PDF-'),
+	}
+	if not signatures[expected_type]:
+		raise ValueError('El contenido del archivo no coincide con su formato.')
+	return content, extension, expected_type
+
+
+def _comprobante_payload(item):
+	return {
+		'id': item.id_comprobante,
+		'tipo_movimiento': item.tipo_movimiento,
+		'fecha': item.fecha_operacion.isoformat() if item.fecha_operacion else '',
+		'tipo_comprobante': item.tipo_comprobante or '',
+		'serie_correlativo': item.serie_correlativo or '',
+		'concepto': item.concepto,
+		'proveedor': item.proveedor_nombre or '',
+		'proveedor_doc': item.proveedor_doc or '',
+		'cliente_doc': item.cliente_doc or '',
+		'destino': item.destino_nombre or '',
+		'medio_pago': item.medio_pago,
+		'numero_operacion': item.numero_operacion or '',
+		'importe': float(item.importe),
+		'sumado_a_cierre': bool(item.sumado_a_cierre),
+		'estado': item.estado or 'activo',
+		'comprobante_url': item.comprobante_url or '',
+		'creado_en': _format_peru_datetime(item.creado_en),
+	}
 
 
 def _apply_dispatch_inventory_delta(id_sede, id_producto, delta, pedido_id, detalle_id):
@@ -637,7 +767,10 @@ def _gasto_has_amount(item):
 		return False
 
 
-def _process_arqueo_save(cierre, payload, is_admin_general, current_user, target_sede_id):
+def _process_arqueo_save(
+	cierre, payload, is_admin_general, current_user, target_sede_id,
+	allow_locked_fields=False, can_edit_confirmed_stage=False, commit_changes=True,
+):
 	fields = payload.get('fields') or {}
 	is_autosave = payload.get('event') == 'AUTOGUARDADO_5MIN'
 	actor_id = getattr(current_user, 'id_usuario', None) or getattr(current_user, 'get_id', lambda: None)()
@@ -658,50 +791,48 @@ def _process_arqueo_save(cierre, payload, is_admin_general, current_user, target
 		# Ignorar campos vacíos ('', None) para no bloquearlos ni alterarlos erróneamente
 		if raw_value in ('', None):
 			continue
-		if field in locked_fields and not is_admin_general:
+		if field in locked_fields and not (
+			allow_locked_fields or is_admin_general or can_edit_confirmed_stage
+		):
 			continue
 		old_value = getattr(cierre, field)
 		new_value = _safe_float(raw_value, old_value or 0.0)
 		setattr(cierre, field, new_value)
-		if not is_autosave:
-			locked_fields.add(field)
+		locked_fields.add(field)
 		_audit(field, old_value, new_value)
-		if field == 'venta_sistema' and not is_autosave:
+		if field == 'venta_sistema':
 			cierre.venta_sistema_guardada = True
 
-	if 'observaciones' in fields:
+	if 'observaciones' in fields and ('observaciones' not in locked_fields or allow_locked_fields):
 		old_value = cierre.observaciones or ''
 		new_value = str(fields.get('observaciones') or '')
 		if old_value != new_value:
 			cierre.observaciones = new_value
 			_audit('observaciones', old_value, new_value)
+		locked_fields.add('observaciones')
 
 	audit_enabled = bool(
 		cierre.venta_sistema_guardada
 		and locked_fields.intersection({'pos_tarjetas', 'yape', 'plin', 'efectivo'})
 	)
 
-	if 'efectivo_entregado' in fields and (('efectivo_entregado' not in locked_fields) or is_admin_general):
+	if 'efectivo_entregado' in fields and (('efectivo_entregado' not in locked_fields) or allow_locked_fields):
 		raw_value = fields.get('efectivo_entregado')
-		if raw_value not in ('', None) and (audit_enabled or is_admin_general):
+		if raw_value not in ('', None) and (audit_enabled or is_admin_general or can_edit_confirmed_stage):
 			old_value = cierre.efectivo_entregado
 			cierre.efectivo_entregado = _safe_float(raw_value, old_value or 0.0)
-			if not is_autosave:
-				cierre.efectivo_entregado_guardado = True
-				locked_fields.add('efectivo_entregado')
+			locked_fields.add('efectivo_entregado')
 			_audit('efectivo_entregado', old_value, cierre.efectivo_entregado)
 
-	if 'efectivo_dejado_caja_real' in fields and (('efectivo_dejado_caja_real' not in locked_fields) or is_admin_general):
+	if 'efectivo_dejado_caja_real' in fields and (('efectivo_dejado_caja_real' not in locked_fields) or allow_locked_fields):
 		raw_value = fields.get('efectivo_dejado_caja_real')
-		if raw_value not in ('', None) and (cierre.efectivo_entregado_guardado or is_admin_general):
+		if raw_value not in ('', None) and (audit_enabled or is_admin_general or can_edit_confirmed_stage):
 			recommended = (cierre.efectivo or 0.0) - (cierre.efectivo_entregado or 0.0)
 			old_value = cierre.efectivo_dejado_caja_real
 			cierre.efectivo_dejado_caja_recomendado = recommended
 			cierre.efectivo_dejado_caja_real = _safe_float(raw_value, old_value or 0.0)
 			cierre.diferencia_efectivo_dejado = cierre.efectivo_dejado_caja_real - recommended
-			if not is_autosave:
-				cierre.efectivo_dejado_guardado = True
-				locked_fields.add('efectivo_dejado_caja_real')
+			locked_fields.add('efectivo_dejado_caja_real')
 			_audit('efectivo_dejado_caja_real', old_value, cierre.efectivo_dejado_caja_real)
 
 	if 'gastos' in fields:
@@ -712,8 +843,7 @@ def _process_arqueo_save(cierre, payload, is_admin_general, current_user, target
 			current_gastos = []
 		current_gastos, _ = _normalizar_gastos_arqueo(current_gastos)
 
-		if is_admin_general:
-			confirmed_ids = {str(g.get('id')) for g in current_gastos if g.get('bloqueado')}
+		if is_admin_general or can_edit_confirmed_stage:
 			new_gastos_list = []
 			for idx, item in enumerate(incoming):
 				monto = _safe_float(item.get('monto'), 0.0)
@@ -726,7 +856,7 @@ def _process_arqueo_save(cierre, payload, is_admin_general, current_user, target
 						'tipo': tipo,
 						'nombre': nombre,
 						'monto': monto if _gasto_has_amount(item) else None,
-						'bloqueado': (is_autosave and item_id in confirmed_ids) or (not is_autosave and _gasto_has_amount(item)),
+						'bloqueado': _gasto_has_amount(item),
 					})
 			cierre.gastos_json = json.dumps(new_gastos_list, ensure_ascii=True)
 			gastos_antes, gastos_despues = _cambios_gastos_arqueo(current_gastos, new_gastos_list)
@@ -748,7 +878,7 @@ def _process_arqueo_save(cierre, payload, is_admin_general, current_user, target
 					existing = by_id[item_id]
 					if existing.get('bloqueado'):
 						# Sólo la propina puede aumentar y únicamente antes del cierre definitivo.
-						if not is_autosave and existing.get('tipo') == 'Propina' and not cierre.efectivo_dejado_guardado:
+						if existing.get('tipo') == 'Propina' and not cierre.efectivo_dejado_guardado:
 							prev_monto = _safe_float(existing.get('monto'), 0.0)
 							if monto >= prev_monto:
 								existing['monto'] = monto
@@ -758,14 +888,14 @@ def _process_arqueo_save(cierre, payload, is_admin_general, current_user, target
 						existing['tipo'] = tipo
 						existing['nombre'] = nombre
 						existing['monto'] = monto if _gasto_has_amount(item) else None
-						existing['bloqueado'] = not is_autosave and _gasto_has_amount(item)
+						existing['bloqueado'] = _gasto_has_amount(item)
 				else:
 					by_id[item_id] = {
 						'id': item_id,
 						'tipo': tipo,
 						'nombre': nombre,
 						'monto': monto if _gasto_has_amount(item) else None,
-						'bloqueado': not is_autosave and _gasto_has_amount(item),
+						'bloqueado': _gasto_has_amount(item),
 					}
 			cierre.gastos_json = json.dumps(list(by_id.values()), ensure_ascii=True)
 			gastos_finales = list(by_id.values())
@@ -783,16 +913,20 @@ def _process_arqueo_save(cierre, payload, is_admin_general, current_user, target
 		cierre.plin or 0.0,
 		cierre.efectivo or 0.0,
 		cierre.venta_sistema or 0.0,
-		json.loads(cierre.gastos_json or '[]')
+		json.loads(cierre.gastos_json or '[]'),
+		gastos_detallados=_detailed_expenses_total(cierre.id_arqueo),
 	)
 	cierre.monto_final = res_calc['subtotal']
+	cierre.efectivo_dejado_caja_recomendado = (cierre.efectivo or 0.0) - (cierre.efectivo_entregado or 0.0)
+	cierre.diferencia_efectivo_dejado = (cierre.efectivo_dejado_caja_real or 0.0) - cierre.efectivo_dejado_caja_recomendado
 	cierre.campos_bloqueados_json = json.dumps(sorted(locked_fields))
 	gastos_esperados = cierre.gastos_json or '[]'
-	db.session.commit()
+	if commit_changes:
+		db.session.commit()
 
 	# Para Admin General no basta con que el commit no lance excepción: se vuelve
 	# a leer el cierre desde la base de datos antes de confirmar el guardado.
-	if is_admin_general:
+	if is_admin_general and commit_changes:
 		db.session.expire_all()
 		cierre_verificado = db.session.get(ArqueoCaja, cierre.id_arqueo)
 		if not cierre_verificado or (cierre_verificado.gastos_json or '[]') != gastos_esperados:
@@ -804,18 +938,8 @@ def _process_arqueo_save(cierre, payload, is_admin_general, current_user, target
 
 	gastos_final = json.loads(cierre.gastos_json or '[]')
 	logs = _historial_arqueo_por_alcance(cierre)
-	logs_payload = [
-		{
-			'id': log.id_historial,
-			'fecha_hora': log.fecha_hora.strftime('%Y-%m-%d %H:%M:%S') if log.fecha_hora else '',
-			'usuario_id': log.usuario_id or '',
-			'tipo_evento': log.tipo_evento or 'GUARDADO_MANUAL',
-			'campo': log.campo_o_seccion_afectada or log.accion or '',
-			'valor_anterior': log.valor_anterior or '',
-			'valor_nuevo': log.valor_nuevo or '',
-		}
-		for log in logs
-	]
+	actors = _audit_actor_map(logs)
+	logs_payload = [_audit_log_payload(log, actors) for log in logs]
 	audit_enabled = bool(
 		cierre.venta_sistema_guardada
 		and locked_fields.intersection({'pos_tarjetas', 'yape', 'plin', 'efectivo'})
@@ -824,11 +948,12 @@ def _process_arqueo_save(cierre, payload, is_admin_general, current_user, target
 		'ok': True,
 		'locked_fields': sorted(locked_fields),
 		'gastos': gastos_final,
+		'seccion_1_guardada': bool(cierre.seccion_1_guardada),
 		'venta_sistema_guardada': bool(cierre.venta_sistema_guardada),
 		'audit_enabled': audit_enabled,
 		'efectivo_entregado_guardado': bool(cierre.efectivo_entregado_guardado),
 		'efectivo_dejado_guardado': bool(cierre.efectivo_dejado_guardado),
-		'closure_complete': bool(cierre.efectivo_dejado_guardado),
+		'closure_complete': bool(cierre.cerrado_en),
 		'resumen': res_calc,
 		'logs': logs_payload,
 		'message': 'Guardado correctamente.',
@@ -878,12 +1003,265 @@ def _historial_arqueo_por_alcance(cierre, limite=50):
 	).order_by(ArqueoCajaHistorial.fecha_hora.desc()).limit(limite).all()
 
 
-def _calc_cierre_operativo(monto_inicial, pos_tarjetas, yape, plin, efectivo, venta_sistema, gastos):
+_AUDIT_FIELD_LABELS = {
+	'monto_inicial': 'Monto base colocado',
+	'pos_tarjetas': 'POS Tarjetas',
+	'yape': 'Yape',
+	'plin': 'Plin',
+	'efectivo': 'Efectivo',
+	'venta_sistema': 'Venta sistema POS (Wally/Trinosoft)',
+	'observaciones': 'Observaciones',
+	'efectivo_entregado': 'Efectivo a entregar',
+	'efectivo_dejado_caja_real': 'Efectivo dejado en caja',
+	'gastos': 'Gastos operativos',
+}
+_AUDIT_EVENT_LABELS = {
+	'GUARDADO_MANUAL': 'Guardado manual',
+	'AUTOGUARDADO_5MIN': 'Autoguardado (5 min)',
+	'NUEVO_GASTO': 'Nuevo gasto',
+	'NUEVO_INGRESO': 'Nuevo ingreso',
+	'CIERRE_ENVIADO': 'Cierre enviado',
+}
+_AUDIT_MONEY_FIELDS = {
+	'monto_inicial', 'pos_tarjetas', 'yape', 'plin', 'efectivo',
+	'venta_sistema', 'efectivo_entregado', 'efectivo_dejado_caja_real',
+}
+
+
+def _audit_actor_map(logs):
+	actor_ids = {log.usuario_id for log in logs if log.usuario_id}
+	if not actor_ids:
+		return {}
+	role_labels = {
+		'admin_general': 'Administración',
+		'admin_almacen': 'Almacén',
+		'personal_prod': 'Producción',
+		'admin_sala': 'Caja',
+		'cocinero': 'Cocina',
+	}
+	rows = db.session.query(
+		Usuario.id_usuario, Usuario.nombre_completo, Usuario.username, Rol.nombre_rol
+	).outerjoin(Rol, Rol.id_rol == Usuario.id_rol).filter(
+		Usuario.id_usuario.in_(actor_ids)
+	).all()
+	return {
+		user_id: (
+			full_name or username or user_id,
+			role_labels.get((role_name or '').casefold(), (role_name or 'Sin rol').replace('_', ' ').title()),
+		)
+		for user_id, full_name, username, role_name in rows
+	}
+
+
+def _audit_value_display(value, field, monetary=False):
+	try:
+		parsed = json.loads(value) if isinstance(value, str) else value
+	except (TypeError, ValueError):
+		parsed = value
+	if parsed is None or parsed == '':
+		return '—'
+	if monetary or field in _AUDIT_MONEY_FIELDS:
+		try:
+			return f'S/ {_safe_float(parsed, 0.0):,.2f}'
+		except (TypeError, ValueError):
+			pass
+	if field == 'gastos' and isinstance(parsed, list):
+		if not parsed:
+			return 'Sin gastos'
+		return '; '.join(
+			f"{item.get('nombre') or item.get('tipo') or 'Gasto'}: S/ {_safe_float(item.get('monto'), 0.0):,.2f}"
+			for item in parsed if isinstance(item, dict)
+		) or 'Sin gastos'
+	if isinstance(parsed, (dict, list)):
+		return json.dumps(parsed, ensure_ascii=False, default=str)
+	return str(parsed)
+
+
+def _audit_log_payload(log, actors):
+	field = log.campo_o_seccion_afectada or log.accion or ''
+	actor_name, role_name = actors.get(log.usuario_id, ('Usuario desconocido', 'Sin rol'))
+	created_at = log.fecha_hora
+	if created_at:
+		if created_at.tzinfo is None:
+			created_at = created_at.replace(tzinfo=timezone.utc)
+		created_at = created_at.astimezone(LIMA_TZ)
+		date_label = created_at.strftime('%d/%m/%Y - %I:%M %p')
+	else:
+		date_label = ''
+	event = log.tipo_evento or 'GUARDADO_MANUAL'
+	return {
+		'id': log.id_historial,
+		'fecha_hora': date_label,
+		'usuario_id': f'{actor_name} — {role_name}',
+		'tipo_evento': _AUDIT_EVENT_LABELS.get(event, event.replace('_', ' ').title()),
+		'campo': _AUDIT_FIELD_LABELS.get(field, field.replace('_', ' ').capitalize()),
+		'valor_anterior': _audit_value_display(
+			log.valor_anterior, field, event in {'NUEVO_GASTO', 'NUEVO_INGRESO'},
+		),
+		'valor_nuevo': _audit_value_display(
+			log.valor_nuevo, field, event in {'NUEVO_GASTO', 'NUEVO_INGRESO'},
+		),
+	}
+
+
+def _detailed_expenses_total(id_arqueo):
+	total = db.session.query(db.func.coalesce(db.func.sum(ArqueoComprobante.importe), 0)).join(
+		ArqueoCaja, ArqueoCaja.id_arqueo == ArqueoComprobante.id_arqueo,
+	).filter(
+		ArqueoComprobante.id_arqueo == id_arqueo,
+		ArqueoComprobante.fecha_operacion == ArqueoCaja.fecha,
+		ArqueoComprobante.tipo_movimiento == 'egreso',
+		ArqueoComprobante.estado == 'activo',
+	).scalar()
+	return _safe_float(total, 0.0)
+
+
+def _detailed_income_total(id_arqueo):
+	total = db.session.query(db.func.coalesce(db.func.sum(ArqueoComprobante.importe), 0)).join(
+		ArqueoCaja, ArqueoCaja.id_arqueo == ArqueoComprobante.id_arqueo,
+	).filter(
+		ArqueoComprobante.id_arqueo == id_arqueo,
+		ArqueoComprobante.fecha_operacion == ArqueoCaja.fecha,
+		ArqueoComprobante.tipo_movimiento == 'ingreso',
+		ArqueoComprobante.estado == 'activo',
+	).scalar()
+	return _safe_float(total, 0.0)
+
+
+def _arqueo_has_legacy_progress(cierre):
+	if not cierre:
+		return False
+	return bool(
+		cierre.seccion_1_guardada
+		or cierre.venta_sistema_guardada
+		or cierre.efectivo_entregado_guardado
+		or cierre.efectivo_dejado_guardado
+		or cierre.cerrado_en
+		or any(_safe_float(getattr(cierre, field), 0.0) != 0 for field in (
+			'monto_inicial', 'pos_tarjetas', 'yape', 'plin', 'efectivo',
+			'venta_sistema', 'efectivo_entregado', 'efectivo_dejado_caja_real',
+		))
+		or bool((cierre.gastos_json or '').strip() not in {'', '[]'})
+		or bool((cierre.observaciones or '').strip())
+	)
+
+
+def _can_edit_arqueo_stage(user):
+	# admin_sala is the cash operator ("Caja" in the existing audit role map).
+	return user.rol_nombre == 'admin_general' and user.can_write('arqueo', 'update')
+
+
+def _arqueo_active_stage(cierre, is_historical=False):
+	if cierre:
+		infer_legacy_historical_stage = bool(is_historical and not cierre.apertura_confirmada_en)
+		if cierre.cerrado_en or cierre.efectivo_dejado_guardado:
+			return 4
+		if cierre.efectivo_entregado_guardado:
+			return 3
+		if cierre.seccion_1_guardada:
+			return 3
+		if infer_legacy_historical_stage and _safe_float(cierre.efectivo_dejado_caja_real, 0.0) != 0:
+			return 4
+		if infer_legacy_historical_stage and (
+			_safe_float(cierre.efectivo_entregado, 0.0) != 0
+			or cierre.venta_sistema_guardada
+			or any(_safe_float(getattr(cierre, field), 0.0) != 0 for field in (
+				'pos_tarjetas', 'yape', 'plin', 'efectivo', 'venta_sistema',
+			))
+			or bool((cierre.gastos_json or '').strip() not in {'', '[]'})
+			or bool((cierre.observaciones or '').strip())
+		):
+			return 3
+		if cierre.apertura_confirmada_en or _arqueo_has_legacy_progress(cierre):
+			return 2
+	return 1
+
+
+def _arqueo_detail_confirmations(cierre, is_historical=False):
+	legacy_operation_confirmed = bool(
+		cierre and _arqueo_active_stage(cierre, is_historical) > 2
+	)
+	return {
+		'egresos': bool(cierre and (cierre.egresos_detallados_confirmados or legacy_operation_confirmed)),
+		'ingresos': bool(cierre and (cierre.ingresos_detallados_confirmados or legacy_operation_confirmed)),
+	}
+
+
+def _arqueo_detail_readiness(cierre, is_historical=False):
+	confirmations = _arqueo_detail_confirmations(cierre, is_historical)
+	active_kinds = set()
+	if cierre:
+		active_kinds = {
+			row[0] for row in db.session.query(ArqueoComprobante.tipo_movimiento).filter(
+				ArqueoComprobante.id_arqueo == cierre.id_arqueo,
+				ArqueoComprobante.fecha_operacion == cierre.fecha,
+				ArqueoComprobante.estado == 'activo',
+			).distinct().all()
+		}
+	return {
+		'egresos': {
+			'confirmed': confirmations['egresos'],
+			'has_active': 'egreso' in active_kinds,
+			'ready': confirmations['egresos'] or 'egreso' not in active_kinds,
+		},
+		'ingresos': {
+			'confirmed': confirmations['ingresos'],
+			'has_active': 'ingreso' in active_kinds,
+			'ready': confirmations['ingresos'] or 'ingreso' not in active_kinds,
+		},
+	}
+
+
+def _arqueo_stage_confirmed(cierre, stage, is_historical=False):
+	if not cierre:
+		return False
+	if stage == 1:
+		return bool(cierre.apertura_confirmada_en or _arqueo_has_legacy_progress(cierre))
+	if stage == 2:
+		return bool(
+			cierre.seccion_1_guardada or cierre.efectivo_entregado_guardado
+			or cierre.efectivo_dejado_guardado or cierre.cerrado_en
+			or (is_historical and _arqueo_active_stage(cierre, True) >= 3)
+		)
+	if stage == 3:
+		return bool(
+			cierre.cerrado_en
+			or (cierre.efectivo_entregado_guardado and cierre.efectivo_dejado_guardado)
+			or (is_historical and _arqueo_active_stage(cierre, True) >= 4)
+		)
+	if stage == 4:
+		return bool(cierre.cerrado_en)
+	return False
+
+
+def _arqueo_fields_stage(fields):
+	stage_by_field = {
+		'monto_inicial': 1,
+		'pos_tarjetas': 2,
+		'yape': 2,
+		'plin': 2,
+		'efectivo': 2,
+		'venta_sistema': 2,
+		'observaciones': 2,
+		'gastos': 2,
+		'efectivo_entregado': 3,
+		'efectivo_dejado_caja_real': 3,
+	}
+	stages = set()
+	for field in fields:
+		stage = stage_by_field.get(field)
+		if stage is None:
+			return None
+		stages.add(stage)
+	return stages
+
+
+def _calc_cierre_operativo(monto_inicial, pos_tarjetas, yape, plin, efectivo, venta_sistema, gastos, gastos_detallados=0.0):
 	total_ingresos = pos_tarjetas + yape + plin + efectivo
-	gastos_totales = sum(_safe_float(item.get('monto'), 0.0) for item in (gastos or []))
+	gastos_totales = sum(_safe_float(item.get('monto'), 0.0) for item in (gastos or [])) + _safe_float(gastos_detallados, 0.0)
 	subtotal = total_ingresos + gastos_totales
-	diferencia = (subtotal - monto_inicial) - venta_sistema
-	estado_diferencia = 'Cuadre exacto'
+	diferencia = round((subtotal - monto_inicial) - venta_sistema, 2)
+	estado_diferencia = 'Cuadrado'
 	if diferencia > 0:
 		estado_diferencia = 'Sobrante'
 	elif diferencia < 0:
@@ -951,7 +1329,7 @@ def _checklist_base_query(user, selected_date=None):
 		ChecklistPedido.id_turno == user.id_turno,
 	)
 	if selected_date is not None:
-		query = query.filter(db.func.date(ChecklistPedido.fecha) == selected_date)
+		query = query.filter(_lima_day_filter(ChecklistPedido.fecha, selected_date))
 	return query
 
 
@@ -962,7 +1340,7 @@ def _save_checklist_quantity(user, selected_date):
 	admin = user.rol_nombre == 'admin_general'
 	query = db.session.query(DetallePedido, ChecklistPedido).join(ChecklistPedido, ChecklistPedido.id_pedido == DetallePedido.id_pedido).filter(
 		DetallePedido.id_detalle == _form_record_id('id_detalle'),
-		db.func.date(ChecklistPedido.fecha) == selected_date,
+		_lima_day_filter(ChecklistPedido.fecha, selected_date),
 	)
 	if not admin:
 		query = query.filter(ChecklistPedido.id_sede == user.id_sede, ChecklistPedido.id_turno == user.id_turno, DetallePedido.id_usuario == user.id_usuario)
@@ -1053,10 +1431,17 @@ def _get_checklist_items(pedido, user=None, include_all=False, target_user_id=''
 
 
 def _attach_request_metadata(rows, fallback_owner):
-	missing = {detail.id_usuario or fallback_owner for detail, _ in rows if not detail.rol_solicitante}
-	roles = dict(db.session.query(Usuario.id_usuario, Rol.nombre_rol).outerjoin(Rol, Rol.id_rol == Usuario.id_rol).filter(Usuario.id_usuario.in_(missing)).all()) if missing else {}
+	owners = {detail.id_usuario or fallback_owner for detail, _ in rows}
+	requesters = {
+		user_id: (full_name or username or 'Sin usuario', role_name)
+		for user_id, full_name, username, role_name in db.session.query(
+			Usuario.id_usuario, Usuario.nombre_completo, Usuario.username, Rol.nombre_rol
+		).outerjoin(Rol, Rol.id_rol == Usuario.id_rol).filter(Usuario.id_usuario.in_(owners)).all()
+	} if owners else {}
 	for detail, product in rows:
-		detail.rol_solicitante = detail.rol_solicitante or roles.get(detail.id_usuario or fallback_owner) or 'Sin rol'
+		requester_name, role_name = requesters.get(detail.id_usuario or fallback_owner, ('Sin usuario', 'Sin rol'))
+		detail.solicitante_nombre = requester_name
+		detail.rol_solicitante = detail.rol_solicitante or role_name or 'Sin rol'
 		detail.area_destino = detail.area_destino or product.area or 'Sin área'
 
 
@@ -1309,10 +1694,15 @@ def _sync_checklist_items_with_template(checklist, template_product_ids, user_id
 def _sync_open_checklists_with_template(user, selected_date):
 	template_product_ids = _get_template_product_ids(user)
 
+	start_utc, _ = _lima_utc_day_bounds(selected_date)
+	legacy_local_midnight = datetime.combine(selected_date, datetime.min.time())
 	open_checklists = ChecklistPedido.query.filter(
 		ChecklistPedido.id_sede == user.id_sede,
 		ChecklistPedido.id_turno == user.id_turno,
-		db.func.date(ChecklistPedido.fecha) >= selected_date,
+		or_(
+			ChecklistPedido.fecha >= start_utc,
+			ChecklistPedido.fecha == legacy_local_midnight,
+		),
 		ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente']),
 	).order_by(ChecklistPedido.fecha.asc(), ChecklistPedido.id_pedido.asc()).all()
 
@@ -1321,7 +1711,7 @@ def _sync_open_checklists_with_template(user, selected_date):
 
 
 def _build_checklist_from_template_if_needed(user, selected_date):
-	today = datetime.now().date()
+	today = _get_operation_date().date()
 	if selected_date < today:
 		return None
 
@@ -1420,18 +1810,39 @@ def _ensure_inventory_schema(app):
 		with db.engine.begin() as connection:
 			connection.execute(text('ALTER TABLE arqueo_caja ADD COLUMN efectivo_entregado FLOAT DEFAULT 0'))
 	for column_name, column_type in (
+		('cerrado_en', 'TIMESTAMP WITHOUT TIME ZONE'),
+		('cerrado_por', "VARCHAR(50) REFERENCES usuarios(id_usuario)"),
 		('efectivo_dejado_caja_recomendado', 'FLOAT DEFAULT 0'),
 		('efectivo_dejado_caja_real', 'FLOAT DEFAULT 0'),
 		('diferencia_efectivo_dejado', 'FLOAT DEFAULT 0'),
 		('seccion_1_guardada', 'BOOLEAN DEFAULT FALSE'),
+		('egresos_detallados_confirmados', 'BOOLEAN DEFAULT FALSE'),
+		('ingresos_detallados_confirmados', 'BOOLEAN DEFAULT FALSE'),
 		('efectivo_entregado_guardado', 'BOOLEAN DEFAULT FALSE'),
 		('efectivo_dejado_guardado', 'BOOLEAN DEFAULT FALSE'),
 		('campos_bloqueados_json', "TEXT DEFAULT '[]'"),
 		('venta_sistema_guardada', 'BOOLEAN DEFAULT FALSE'),
+		('apertura_confirmada_en', 'TIMESTAMP WITHOUT TIME ZONE'),
+		('apertura_confirmada_por', "VARCHAR(50) REFERENCES usuarios(id_usuario)"),
+		('etapa_edicion', 'INTEGER'),
 	):
 		if column_name not in arqueo_columns:
 			with db.engine.begin() as connection:
 				connection.execute(text(f'ALTER TABLE arqueo_caja ADD COLUMN {column_name} {column_type}'))
+
+	if inspect(db.engine).has_table('arqueo_comprobantes'):
+		comprobante_columns = {
+			column['name'] for column in inspect(db.engine).get_columns('arqueo_comprobantes')
+		}
+		for column_name, column_type in (
+			('id_concepto_ingreso', 'INTEGER REFERENCES catalogo_conceptos_ingreso(id_concepto_ingreso)'),
+			('estado', "VARCHAR(12) NOT NULL DEFAULT 'activo'"),
+		):
+			if column_name not in comprobante_columns:
+				with db.engine.begin() as connection:
+					connection.execute(text(
+						f'ALTER TABLE arqueo_comprobantes ADD COLUMN {column_name} {column_type}'
+					))
 
 	historial_columns = {column['name'] for column in inspector.get_columns('arqueo_caja_historial')}
 	for column_name, column_type in (
@@ -1468,6 +1879,33 @@ def _ensure_inventory_schema(app):
 		with db.engine.begin() as connection:
 			connection.execute(text('ALTER TABLE usuarios ADD COLUMN bio VARCHAR(240)'))
 
+	additive_columns = {
+		'usuarios': {
+			'foto_perfil_url': 'VARCHAR(500)',
+			'nombre_completo': 'VARCHAR(120)',
+			'activo': 'BOOLEAN NOT NULL DEFAULT TRUE',
+		},
+		'productos': {
+			'proveedor_id': 'INTEGER REFERENCES proveedores(id_proveedor)',
+		},
+		'inventario_sedes': {
+			'estado_stock': "VARCHAR(20) NOT NULL DEFAULT 'normal'",
+			'ultimo_costo': 'NUMERIC(12, 4) NOT NULL DEFAULT 0',
+			'costo_promedio': 'NUMERIC(12, 4) NOT NULL DEFAULT 0',
+		},
+	}
+	for table_name, columns_to_add in additive_columns.items():
+		existing_columns = {column['name'] for column in inspect(db.engine).get_columns(table_name)}
+		for column_name, column_definition in columns_to_add.items():
+			if column_name in existing_columns:
+				continue
+			if db.engine.dialect.name == 'postgresql':
+				statement = f'ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {column_name} {column_definition}'
+			else:
+				statement = f'ALTER TABLE {table_name} ADD COLUMN {column_name} {column_definition}'
+			with db.engine.begin() as connection:
+				connection.execute(text(statement))
+
 	with db.engine.begin() as connection:
 		if not inspect(db.engine).has_table('recordatorios_cierre'):
 			RecordatorioCierre.__table__.create(bind=db.engine)
@@ -1494,39 +1932,49 @@ def _ensure_inventory_schema(app):
 			connection.execute(text("UPDATE productos SET subarea = 'sala' WHERE area = 'sala' AND (subarea IS NULL OR subarea = '')"))
 			connection.execute(text("UPDATE arqueo_caja SET gastos_json = '[]' WHERE gastos_json IS NULL OR gastos_json = ''"))
 
-	# Consolidar duplicados históricos en arqueo_caja y asegurar índice único
-	try:
-		with db.engine.begin() as connection:
-			dup_rows = connection.execute(text("""
-				SELECT id_sede, id_turno, fecha, COUNT(*) as cnt
+	# Nunca eliminar arqueos duplicados históricos para crear el índice.
+	with db.engine.begin() as connection:
+		duplicate_count = connection.execute(text("""
+			SELECT COUNT(*) FROM (
+				SELECT 1
 				FROM arqueo_caja
 				WHERE id_sede IS NOT NULL AND id_turno IS NOT NULL AND fecha IS NOT NULL
 				GROUP BY id_sede, id_turno, fecha
 				HAVING COUNT(*) > 1
-			""")).fetchall()
+			) AS duplicate_scopes
+		""")).scalar()
+		if duplicate_count:
+			app.logger.warning(
+				'No se crea uq_arqueo_caja_sede_turno_fecha: hay %s alcances duplicados; se conservan todas las filas.',
+				duplicate_count,
+			)
+		else:
+			has_scope_index = any(
+				index.get('unique')
+				and tuple(index.get('column_names') or ()) == ('id_sede', 'id_turno', 'fecha')
+				for index in inspect(connection).get_indexes('arqueo_caja')
+			)
+			has_scope_constraint = any(
+				tuple(constraint.get('column_names') or ()) == ('id_sede', 'id_turno', 'fecha')
+				for constraint in inspect(connection).get_unique_constraints('arqueo_caja')
+			)
+			if not has_scope_index and not has_scope_constraint:
+				connection.execute(text(
+					'CREATE UNIQUE INDEX IF NOT EXISTS uq_arqueo_caja_sede_turno_fecha '
+					'ON arqueo_caja (id_sede, id_turno, fecha)'
+				))
 
-			for dup in dup_rows:
-				s_id, t_id, f_val = dup[0], dup[1], dup[2]
-				records = connection.execute(
-					text("SELECT id_arqueo FROM arqueo_caja WHERE id_sede = :s AND id_turno = :t AND fecha = :f ORDER BY id_arqueo DESC"),
-					{'s': s_id, 't': t_id, 'f': f_val}
-				).fetchall()
-				if records and len(records) > 1:
-					primary_id = records[0][0]
-					dup_ids = [r[0] for r in records[1:]]
-					for d_id in dup_ids:
-						connection.execute(
-							text("UPDATE arqueo_caja_historial SET id_arqueo = :prim WHERE id_arqueo = :dup"),
-							{'prim': primary_id, 'dup': d_id}
-						)
-						connection.execute(
-							text("DELETE FROM arqueo_caja WHERE id_arqueo = :dup"),
-							{'dup': d_id}
-						)
 
-			connection.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS uq_arqueo_caja_sede_turno_fecha ON arqueo_caja (id_sede, id_turno, fecha)'))
-	except Exception as err:
-		print(f'Aviso al asegurar índice uq_arqueo_caja_sede_turno_fecha: {err}')
+def _apply_v108_postgres_migration(app):
+	if db.engine.dialect.name != 'postgresql':
+		return
+	migration_path = Path(app.root_path) / 'migrations' / '001_v108.sql'
+	migration_sql = migration_path.read_text(encoding='utf-8')
+	statements = [statement.strip() for statement in migration_sql.split(';') if statement.strip()]
+	with db.engine.begin() as connection:
+		connection.execute(text("SELECT pg_advisory_xact_lock(hashtext('punto29:migrations:001_v108'))"))
+		for statement in statements:
+			connection.exec_driver_sql(statement)
 
 
 def _rename_usuario_id(usuario, new_id):
@@ -1556,9 +2004,6 @@ def _rename_usuario_id(usuario, new_id):
 
 COUPON_MODULE = 'cupones'
 COUPON_AMOUNTS = {20, 50, 100}
-LIMA_TZ = ZoneInfo('America/Lima')
-
-
 def _coupon_now():
 	return datetime.now(LIMA_TZ)
 
@@ -1656,18 +2101,36 @@ def _decode_coupon_image(file_storage):
 def create_app():
 	app = Flask(__name__)
 	with open(os.path.join(app.root_path, 'VERSION'), encoding='utf-8') as version_file:
-		app.jinja_env.globals['app_version'] = version_file.read().strip()
+		app_version = version_file.read().strip()
+		app.jinja_env.globals['app_version'] = app_version
+
+	is_production = bool(
+		os.environ.get('RAILWAY_ENVIRONMENT')
+		or os.environ.get('RENDER')
+		or os.environ.get('FLASK_ENV') == 'production'
+		or os.environ.get('PRODUCTION')
+	)
+	database_url_value = os.environ.get('DATABASE_URL')
+	if is_production and not (database_url_value or '').strip():
+		raise RuntimeError('DATABASE_URL is required in production; configure Railway PostgreSQL.')
 
 	# Usar psycopg 3, declarado en requirements.txt, para PostgreSQL.
-	database_url = database_uri(os.environ.get('DATABASE_URL'))
+	database_url = database_uri(database_url_value)
+	if is_production and not database_url.startswith('postgresql+psycopg://'):
+		raise RuntimeError('A PostgreSQL DATABASE_URL is required in production.')
 
 	# Fallback local para desarrollo cuando no existe DATABASE_URL
 	app.config['SQLALCHEMY_DATABASE_URI'] = database_url or 'sqlite:///mi_app.db'
 	app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+	app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {'pool_pre_ping': True, 'pool_recycle': 300}
 	# Evita que el navegador conserve plantillas y recursos durante el desarrollo.
 	app.config['TEMPLATES_AUTO_RELOAD'] = True
 	app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 86400
 	asset_version = str(max((os.path.getmtime(os.path.join(root, name)) for root, _, names in os.walk(app.static_folder) for name in names), default=0))
+	app.jinja_env.globals['asset_version'] = asset_version
+	cache_build_id = os.environ.get('RAILWAY_GIT_COMMIT_SHA') or asset_version
+	cache_build_id = re.sub(r'[^A-Za-z0-9._-]', '-', cache_build_id)
+	app.config['P29_CACHE_VERSION'] = f'punto29-v{app_version}-{cache_build_id}'
 
 	@app.url_defaults
 	def version_static_assets(endpoint, values):
@@ -1675,23 +2138,36 @@ def create_app():
 			values['v'] = asset_version
 
 	secret_key = os.environ.get('SECRET_KEY')
-	is_production = bool(
-		os.environ.get('RAILWAY_ENVIRONMENT')
-		or os.environ.get('RENDER')
-		or os.environ.get('FLASK_ENV') == 'production'
-		or os.environ.get('PRODUCTION')
-	)
 	if not secret_key:
 		if is_production:
 			raise RuntimeError('SECRET_KEY environment variable is required in production!')
 		secret_key = 'dev_key_punto29_' + secrets.token_hex(16)
 	app.config['SECRET_KEY'] = secret_key
 
-	app.config['REMEMBER_COOKIE_DURATION'] = timedelta(days=90)
+	if is_production:
+		from storage_drive import DriveConfigurationError, validate_configuration
+		try:
+			validate_configuration()
+		except DriveConfigurationError as exc:
+			raise RuntimeError(
+				'GOOGLE_SERVICE_ACCOUNT_JSON and GOOGLE_DRIVE_FOLDER_ID are required and must be valid in production.'
+			) from exc
+
+	try:
+		session_lifetime_days = int(os.environ.get('SESSION_LIFETIME_DAYS', '7'))
+		if session_lifetime_days < 1:
+			raise ValueError
+	except ValueError as exc:
+		raise RuntimeError('SESSION_LIFETIME_DAYS must be a positive integer.') from exc
+	app.config['REMEMBER_COOKIE_DURATION'] = timedelta(days=session_lifetime_days)
 	app.config['REMEMBER_COOKIE_REFRESH_EACH_REQUEST'] = True
-	app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=90)
+	app.config['REMEMBER_COOKIE_HTTPONLY'] = True
+	app.config['REMEMBER_COOKIE_SAMESITE'] = 'Lax'
+	app.config['REMEMBER_COOKIE_SECURE'] = is_production
+	app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=session_lifetime_days)
 	app.config['SESSION_COOKIE_HTTPONLY'] = True
 	app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+	app.config['SESSION_COOKIE_SECURE'] = is_production
 	app.jinja_env.filters['peru_datetime'] = _format_peru_datetime
 	app.jinja_env.globals['_coupon_status'] = _coupon_status
 
@@ -1704,6 +2180,8 @@ def create_app():
 
 	@app.before_request
 	def csrf_protect():
+		if request.endpoint in {'login', 'api_login'}:
+			return
 		if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
 			token = (
 				request.headers.get('X-CSRFToken')
@@ -1743,6 +2221,7 @@ def create_app():
 
 	with app.app_context():
 		db.create_all()
+		_apply_v108_postgres_migration(app)
 		_ensure_inventory_schema(app)
 		_seed_catalogs()
 		_sync_master_stock_rows()
@@ -1779,33 +2258,87 @@ def create_app():
 
 	@app.route('/login', methods=['GET', 'POST'])
 	def login():
-		if current_user.is_authenticated:
+		if request.method == 'GET' and current_user.is_authenticated:
 			return redirect(url_for('dashboard'))
 
 		if request.method == 'POST':
-			username = request.form.get('username', '').strip()
-			password = request.form.get('password', '')
-			user = Usuario.query.filter_by(username=username).first()
-
-			is_valid = False
+			payload = request.form
+			user, error = _authenticate_login(
+				payload.get('username', '').strip(),
+				payload.get('password', ''),
+				payload.get('csrf_token', ''),
+			)
 			if user:
-				is_valid = check_password_hash(user.password_hash, password) or user.password_hash == password
-
-			if is_valid:
-				session.permanent = True
-				login_user(user, remember=True)
 				return redirect(url_for('dashboard'))
-
-			flash('Usuario o contrasena invalidos.', 'error')
+			flash(error, 'error')
+			return _expire_remember_cookie(app.make_response((render_template('login.html'), 401)))
 
 		return render_template('login.html')
+
+	def _expire_remember_cookie(response):
+		response.delete_cookie(
+			app.config.get('REMEMBER_COOKIE_NAME', 'remember_token'),
+			path=app.config.get('REMEMBER_COOKIE_PATH') or '/',
+			domain=app.config.get('REMEMBER_COOKIE_DOMAIN'),
+			secure=app.config.get('REMEMBER_COOKIE_SECURE', False),
+			httponly=app.config.get('REMEMBER_COOKIE_HTTPONLY', True),
+			samesite=app.config.get('REMEMBER_COOKIE_SAMESITE', 'Lax'),
+		)
+		return response
+
+	def _authenticate_login(username, password, submitted_csrf):
+		expected_csrf = session.get('_csrf_token', '')
+		valid_csrf = bool(
+			expected_csrf
+			and submitted_csrf
+			and hmac.compare_digest(str(expected_csrf), str(submitted_csrf))
+		)
+		logout_user()
+		session.clear()
+		if not valid_csrf:
+			return None, 'La sesión expiró. Intenta iniciar sesión nuevamente.'
+
+		user = Usuario.query.filter_by(username=username).first()
+		is_valid = bool(
+			user
+			and user.activo
+			and (check_password_hash(user.password_hash, password) or user.password_hash == password)
+		)
+		if not is_valid:
+			return None, 'Usuario o contraseña incorrectos'
+
+		session.permanent = True
+		login_user(user, remember=True, duration=app.config['REMEMBER_COOKIE_DURATION'])
+		session['_csrf_token'] = secrets.token_hex(32)
+		return user, None
+
+	@app.post('/api/login')
+	def api_login():
+		payload = request.get_json(silent=True) if request.is_json else request.form
+		if not isinstance(payload, dict) and not hasattr(payload, 'get'):
+			payload = {}
+		user, error = _authenticate_login(
+			str(payload.get('username', '')).strip(),
+			str(payload.get('password', '')),
+			str(
+				request.headers.get('X-CSRFToken')
+				or request.headers.get('X-CSRF-Token')
+				or payload.get('csrf_token', '')
+			),
+		)
+		if not user:
+			message = error
+			response = jsonify(ok=False, message=message, csrf_token=_get_csrf_token())
+			response.status_code = 401 if error == 'Usuario o contraseña incorrectos' else 403
+			return _expire_remember_cookie(response)
+		return jsonify(ok=True, next=url_for('dashboard'), csrf_token=session['_csrf_token'])
 
 	@app.route('/logout')
 	@login_required
 	def logout():
-		session.pop('app_date', None)
 		logout_user()
-		return redirect(url_for('login'))
+		session.clear()
+		return _expire_remember_cookie(redirect(url_for('login')))
 
 	@app.route('/dashboard')
 	@login_required
@@ -1815,13 +2348,27 @@ def create_app():
 			stats = _stats_for_user(current_user)
 			alerts = _home_alerts_for_user(current_user, selected_date)
 		except Exception:
-			stats = {'productos': 0, 'movimientos': 0, 'pedidos': 0, 'arqueos': 0}
-			alerts = {'stock_critico_count': 0, 'pedidos_pendientes_count': 0, 'missing_arqueo': False, 'subtitle': 'Resumen de tareas para hoy segun tu rol.', 'cards': [{'title': 'Sin pendientes', 'message': 'No se pudo calcular el resumen del dashboard. Reintenta.', 'state': 'ok', 'link': None}]}
+			current_app.logger.exception('No se pudieron cargar las métricas del panel para el usuario %s.', current_user.id_usuario)
+			stats = {'productos': '—', 'movimientos': '—', 'pedidos': '—', 'arqueos': '—'}
+			alerts = {
+				'stock_critico_count': 0,
+				'pedidos_pendientes_count': 0,
+				'missing_arqueo': False,
+				'subtitle': 'No se pudo consultar el estado operativo.',
+				'cards': [{
+					'title': 'No se pudo cargar el resumen',
+					'message': 'Ocurrió un error consultando los datos. Recarga la página o contacta a soporte.',
+					'state': 'warn',
+					'link': None,
+				}],
+			}
 		return render_template(
 			'dashboard/home.html',
 			allowed_views=_allowed_views(current_user),
 			stats=stats,
 			alerts=alerts,
+			operation_time=_get_operation_date().strftime('%H:%M:%S'),
+			is_cook=current_user.rol_nombre in {'cocinero', 'cocina'},
 		)
 
 	@app.route('/cupones')
@@ -2033,7 +2580,20 @@ def create_app():
 	@login_required
 	def perfil():
 		if request.method == 'POST':
+			profile_upload = None
+			photo = request.files.get('foto_perfil')
+			if photo and photo.filename:
+				try:
+					profile_upload = _read_receipt_upload(photo)
+				except ValueError as exc:
+					flash(str(exc), 'error')
+					return redirect(url_for('perfil'))
+				if profile_upload and profile_upload[2] == 'application/pdf':
+					flash('La foto de perfil debe ser una imagen JPG, PNG o WEBP.', 'error')
+					return redirect(url_for('perfil'))
+
 			current_user.dni = request.form.get('dni', '').strip() or None
+			current_user.nombre_completo = request.form.get('nombre_completo', '').strip()[:120] or None
 			current_user.email = request.form.get('email', '').strip() or None
 			current_user.telefono = request.form.get('telefono', '').strip() or None
 			current_user.direccion = request.form.get('direccion', '').strip() or None
@@ -2065,14 +2625,109 @@ def create_app():
 					return redirect(url_for('perfil'))
 				current_user.password_hash = generate_password_hash(nueva_password)
 
+			flash_message = 'Perfil actualizado correctamente.'
+			if profile_upload:
+				content, extension, mime_type = profile_upload
+				drive_id = None
+				try:
+					from storage_drive import DriveConfigurationError, DriveStorageError, upload_private_file
+				except ImportError as exc:
+					app.logger.info('Google Drive no está disponible para fotos de perfil: %s', exc)
+					if is_production:
+						db.session.rollback()
+						flash('No está disponible el almacenamiento de Google Drive; no se guardaron los cambios.', 'error')
+						return redirect(url_for('perfil'))
+				else:
+					try:
+						drive_id = upload_private_file(
+							content, f'punto29-perfil-{uuid.uuid4().hex}{extension}', mime_type,
+						)
+					except (DriveConfigurationError, DriveStorageError) as exc:
+						app.logger.warning('No se pudo guardar la foto del perfil en Google Drive para %s: %s', current_user.id_usuario, exc)
+						if is_production:
+							db.session.rollback()
+							flash('No se pudo guardar la foto en Google Drive; no se guardaron los cambios.', 'error')
+							return redirect(url_for('perfil'))
+				if drive_id:
+					current_user.foto_perfil_url = url_for('drive_file_view', file_id=drive_id)
+				else:
+					filename = f'{uuid.uuid4().hex}{extension}'
+					upload_directory = Path(app.instance_path) / 'profile-uploads'
+					try:
+						upload_directory.mkdir(parents=True, exist_ok=True)
+						(upload_directory / filename).write_bytes(content)
+					except OSError:
+						db.session.rollback()
+						app.logger.exception('No se pudo guardar localmente la foto del perfil de %s', current_user.id_usuario)
+						flash('No se pudo guardar la foto de perfil. Inténtalo nuevamente.', 'error')
+						return redirect(url_for('perfil'))
+					current_user.foto_perfil_url = url_for('profile_file_view', filename=filename)
+					flash_message += ' La foto quedó guardada en almacenamiento local privado.'
 			db.session.commit()
-			flash('Perfil actualizado correctamente.', 'ok')
+			flash(flash_message, 'ok')
 			return redirect(url_for('perfil'))
 
 		return render_template(
 			'perfil.html',
 			allowed_views=_allowed_views(current_user),
 		)
+
+	@app.get('/media/drive/<path:file_id>')
+	@login_required
+	def drive_file_view(file_id):
+		file_url = url_for('drive_file_view', file_id=file_id)
+		profile_owner = Usuario.query.filter_by(foto_perfil_url=file_url).first()
+		receipt = ArqueoComprobante.query.filter_by(comprobante_url=file_url).first()
+		if not profile_owner and not receipt:
+			abort(404)
+		if receipt:
+			cierre = db.session.get(ArqueoCaja, receipt.id_arqueo)
+			if not current_user.can_view('arqueo') or (
+				current_user.rol_nombre != 'admin_general'
+				and (not cierre or cierre.id_sede != current_user.id_sede or cierre.id_turno != current_user.id_turno)
+			):
+				abort(403)
+		try:
+			from storage_drive import DriveConfigurationError, DriveStorageError, download_private_file
+		except ImportError as exc:
+			app.logger.warning('No está disponible el almacenamiento de Drive para el archivo %s: %s', file_id, exc)
+			abort(503, description='El almacenamiento del archivo no está disponible en este momento.')
+		try:
+			content, mime_type, filename = download_private_file(file_id)
+		except (DriveConfigurationError, DriveStorageError) as exc:
+			app.logger.warning('No se pudo leer archivo privado de Drive %s: %s', file_id, exc)
+			abort(503, description='El archivo no está disponible en este momento.')
+		response = send_file(
+			BytesIO(content),
+			mimetype=mime_type,
+			as_attachment=request.args.get('descargar') == '1',
+			download_name=filename,
+		)
+		response.headers['Cache-Control'] = 'private, no-store'
+		return response
+
+	@app.get('/media/profile/<filename>')
+	@login_required
+	def profile_file_view(filename):
+		if not re.fullmatch(r'[0-9a-f]{32}\.(?:jpg|jpeg|png|webp)', filename):
+			abort(404)
+		file_url = url_for('profile_file_view', filename=filename)
+		if not Usuario.query.filter_by(foto_perfil_url=file_url).first():
+			abort(404)
+		mime_type = {
+			'.jpg': 'image/jpeg',
+			'.jpeg': 'image/jpeg',
+			'.png': 'image/png',
+			'.webp': 'image/webp',
+		}[Path(filename).suffix.lower()]
+		response = send_from_directory(
+			Path(app.instance_path) / 'profile-uploads',
+			filename,
+			mimetype=mime_type,
+		)
+		response.headers['Cache-Control'] = 'private, no-store'
+		response.headers['X-Content-Type-Options'] = 'nosniff'
+		return response
 
 	@app.route('/inventario', methods=['GET', 'POST'])
 	@login_required
@@ -2121,7 +2776,15 @@ def create_app():
 				producto.area = _normalize_area(request.form.get('area', '')) or 'cocina'
 				producto.subarea = _normalize_subarea(producto.area, request.form.get('subarea', ''))
 				producto.unidad = request.form.get('unidad', '').strip()
-				producto.costo_unitario = _safe_float(request.form.get('costo_unitario'), producto.costo_unitario or 0.0)
+				proveedor_id_raw = request.form.get('proveedor_id', '').strip()
+				if proveedor_id_raw:
+					if not proveedor_id_raw.isdigit() or not db.session.get(Proveedor, int(proveedor_id_raw)):
+						flash('Selecciona un proveedor válido.', 'error')
+						db.session.rollback()
+						return redirect(url_for('inventario'))
+					producto.proveedor_id = int(proveedor_id_raw)
+				elif 'proveedor_id' in request.form:
+					producto.proveedor_id = None
 				producto.estado = request.form.get('estado', 'Activo').strip() or 'Activo'
 
 				row = InventarioSede.query.filter_by(id_sede=target_sede, id_producto=id_producto).first()
@@ -2134,6 +2797,15 @@ def create_app():
 				new_stock = _safe_float(request.form.get('stock_actual'), prev_stock)
 				row.stock_actual = new_stock
 				row.punto_minimo = _safe_float(request.form.get('punto_minimo'), row.punto_minimo or 0.0)
+				row.ultimo_costo = _safe_float(
+					request.form.get('ultimo_costo'), row.ultimo_costo or producto.costo_unitario or 0.0,
+				)
+				row.costo_promedio = _safe_float(
+					request.form.get('costo_promedio'), row.costo_promedio or row.ultimo_costo,
+				)
+				row.estado_stock = 'agotado' if new_stock <= 0 else (
+					'critico' if row.punto_minimo > 0 and new_stock <= row.punto_minimo else 'normal'
+				)
 				stock_delta = new_stock - prev_stock
 				if abs(stock_delta) > 0.0001:
 					tipo = 'ENTRADA' if stock_delta > 0 else 'SALIDA'
@@ -2222,6 +2894,7 @@ def create_app():
 			categorias=categorias,
 			unidades=unidades,
 			areas=areas,
+			proveedores=Proveedor.query.filter_by(activo=True).order_by(Proveedor.nombre_razon_social).all(),
 			category_counts=category_counts,
 			unit_counts=unit_counts,
 			subareas=subareas,
@@ -2627,7 +3300,7 @@ def create_app():
 				)
 			)
 
-		movs = movs_query.order_by(MovimientoInventario.id_movimiento.desc()).limit(300).all()
+		movs = movs_query.order_by(MovimientoInventario.id_movimiento.desc()).all()
 
 		usuarios_query = db.session.query(Usuario.id_usuario, Usuario.username).join(
 			MovimientoInventario, MovimientoInventario.id_usuario == Usuario.id_usuario
@@ -2700,6 +3373,12 @@ def create_app():
 				)
 			)
 
+		def _pedidos_post_error(message, status=409):
+			if is_async_request:
+				return jsonify({'ok': False, 'message': message}), status
+			flash(message, 'error')
+			return _pedidos_post_response(request.form.get('pedido_id') or pedido_id)
+
 		if request.method == 'POST':
 			action = request.form.get('action', '').strip()
 			form_scroll = request.form.get('scroll_y', '').strip()
@@ -2710,10 +3389,10 @@ def create_app():
 				if pedido and pedido.estado_general in {'Pendiente', 'Borrador'}:
 					total = DetallePedido.query.filter(
 						DetallePedido.id_pedido == pedido.id_pedido,
-						DetallePedido.cantidad_pedida > 0,
+						DetallePedido.cantidad_entregada > 0,
 					).count()
 					if total == 0:
-						flash('El pedido no tiene lineas para enviar.', 'error')
+						return _pedidos_post_error('Selecciona al menos una linea antes de enviar el pedido.')
 					else:
 						pedido.estado_general = 'Enviado'
 						db.session.commit()
@@ -2730,8 +3409,21 @@ def create_app():
 					return _pedidos_post_response(request.form.get('pedido_id'))
 
 				pedido = ChecklistPedido.query.get(detalle.id_pedido)
+				if not pedido:
+					flash('Pedido no encontrado.', 'error')
+					return _pedidos_post_response(request.form.get('pedido_id'))
 				if current_user.rol_nombre not in {'admin_general', 'admin_almacen', 'personal_prod'} and pedido.id_sede != current_user.id_sede:
 					abort(403)
+				if pedido.estado_general == 'Finalizado' or detalle.estado_sede == 'Recibido':
+					return _pedidos_post_error('No se puede modificar una linea ya recibida.')
+				if pedido.estado_general not in {'Borrador', 'Pendiente', 'Enviado'}:
+					return _pedidos_post_error('El pedido no permite cambios en su estado actual.')
+				if pedido.estado_general == 'Finalizado' or detalle.estado_sede == 'Recibido':
+					flash('No se puede modificar una linea ya recibida.', 'error')
+					return _pedidos_post_response(pedido.id_pedido)
+				if pedido.estado_general not in {'Borrador', 'Pendiente', 'Enviado'}:
+					flash('El pedido no permite cambios en su estado actual.', 'error')
+					return _pedidos_post_response(pedido.id_pedido)
 				cantidad = _safe_float(request.form.get('cantidad_entregada'), detalle.cantidad_pedida or 0.0)
 				cantidad = max(cantidad, 0.0)
 				checked = request.form.get('enviar_linea') == 'on'
@@ -2767,6 +3459,8 @@ def create_app():
 				if not pedido:
 					flash('Pedido no encontrado.', 'error')
 					return _pedidos_post_response(pedido_id)
+				if pedido.estado_general != 'Borrador' or not _is_lima_day(pedido.fecha, _get_operation_date().date()):
+					return _pedidos_post_error('Solo se pueden eliminar borradores del dia actual. Los pedidos enviados e historicos se conservan.')
 
 				deleted_sede_id = pedido.id_sede
 				deleted_turno_id = pedido.id_turno
@@ -2818,7 +3512,7 @@ def create_app():
 		).outerjoin(
 			Turno, Turno.id_turno == ChecklistPedido.id_turno
 		)
-		pedidos_query = pedidos_query.filter(db.func.date(ChecklistPedido.fecha) == selected_date)
+		pedidos_query = pedidos_query.filter(_lima_day_filter(ChecklistPedido.fecha, selected_date))
 		if current_user.rol_nombre not in {'admin_general', 'admin_almacen', 'personal_prod'}:
 			pedidos_query = pedidos_query.filter(ChecklistPedido.id_sede == current_user.id_sede)
 		pedidos_query = pedidos_query.order_by(ChecklistPedido.id_pedido.desc())
@@ -2975,7 +3669,7 @@ def create_app():
 			).outerjoin(
 				Usuario, Usuario.id_usuario == ChecklistPedido.id_usuario
 			).filter(
-				db.func.date(ChecklistPedido.fecha) == selected_date
+				_lima_day_filter(ChecklistPedido.fecha, selected_date)
 			).order_by(ChecklistPedido.id_pedido.desc()).all()
 
 			turno_map = {}
@@ -3366,6 +4060,9 @@ def create_app():
 	@app.route('/service-worker.js')
 	def service_worker():
 		response = send_from_directory(app.static_folder, 'js/service-worker.js')
+		cache_version = app.config['P29_CACHE_VERSION']
+		response.direct_passthrough = False
+		response.set_data(response.get_data().replace(b'__CACHE_VERSION__', cache_version.encode('ascii')))
 		response.headers['Content-Type'] = 'application/javascript'
 		response.headers['Service-Worker-Allowed'] = '/'
 		response.headers['Cache-Control'] = 'no-cache'
@@ -3925,6 +4622,560 @@ def create_app():
 		flash('Incidencia actualizada por Administración General.', 'ok')
 		return redirect(url_for('incidencias'))
 
+	@app.route('/api/arqueo/catalogos', methods=['GET', 'POST'])
+	@login_required
+	def arqueo_catalogos_api():
+		if not current_user.can_view('arqueo'):
+			return _forbidden_redirect()
+
+		if request.method == 'POST':
+			if not current_user.can_write('arqueo', 'insert'):
+				return _forbidden_redirect()
+			payload = request.get_json(silent=True) or request.form
+			if not hasattr(payload, 'get'):
+				return jsonify({'ok': False, 'message': 'El cuerpo de la solicitud no es válido.'}), 400
+			kind = str(payload.get('tipo', '')).strip().lower()
+			name = str(payload.get('nombre', '')).strip()
+			if not name:
+				return jsonify({'ok': False, 'message': 'El nombre es obligatorio.'}), 400
+
+			if kind == 'proveedor':
+				document = str(payload.get('doc_numero', '')).strip()
+				if not _valid_peruvian_document(document):
+					return jsonify({'ok': False, 'message': 'El RUC debe tener 11 dígitos o el DNI 8.'}), 400
+				item = Proveedor.query.filter_by(doc_numero=document).first()
+				if item is None:
+					item = Proveedor(nombre_razon_social=name[:160], doc_numero=document)
+					db.session.add(item)
+				elif not item.activo:
+					item.activo = True
+			elif kind in {'concepto', 'concepto_ingreso', 'destino'}:
+				normalized, _ = _catalog_keys(name)
+				model, id_field, max_length = (
+					(CatalogoConceptoEgreso, 'id_concepto', 160)
+					if kind == 'concepto'
+					else (
+						(CatalogoConceptoIngreso, 'id_concepto_ingreso', 160)
+						if kind == 'concepto_ingreso'
+						else (CatalogoDestinoEgreso, 'id_destino', 100)
+					)
+				)
+				item = model.query.filter_by(clave_normalizada=normalized).first()
+				if item is None:
+					item = model(nombre=name[:max_length], clave_normalizada=normalized[:max_length])
+					db.session.add(item)
+			else:
+				return jsonify({'ok': False, 'message': 'Tipo de catálogo no válido.'}), 400
+
+			try:
+				db.session.commit()
+			except IntegrityError:
+				db.session.rollback()
+				if kind == 'proveedor':
+					item = Proveedor.query.filter_by(doc_numero=document).first()
+				else:
+					item = model.query.filter_by(clave_normalizada=normalized).first()
+				if item is None:
+					raise
+			return jsonify({
+				'ok': True,
+				'item': {
+					'id': item.id_proveedor if kind == 'proveedor' else getattr(item, id_field),
+					'label': item.nombre_razon_social if kind == 'proveedor' else item.nombre,
+					'doc_numero': item.doc_numero if kind == 'proveedor' else '',
+				},
+			})
+
+		kind = request.args.get('tipo', '').strip().lower()
+		query_text = request.args.get('q', '').strip()
+		query_key, query_phonetic = _catalog_keys(query_text)
+		if kind == 'proveedor':
+			rows = Proveedor.query.filter_by(activo=True).order_by(Proveedor.nombre_razon_social).limit(300).all()
+			shortcut_rows = ProveedorAccesoRapido.query.filter(
+				ProveedorAccesoRapido.id_proveedor.in_([row.id_proveedor for row in rows])
+			).all() if rows else []
+			shortcuts_by_provider = defaultdict(list)
+			for shortcut in shortcut_rows:
+				shortcuts_by_provider[shortcut.id_proveedor].append(shortcut.atajo)
+			choices = [
+				{
+					'id': row.id_proveedor,
+					'label': row.nombre_razon_social,
+					'doc_numero': row.doc_numero or '',
+					'aliases': shortcuts_by_provider.get(row.id_proveedor, []),
+				}
+				for row in rows
+			]
+		elif kind == 'concepto':
+			rows = CatalogoConceptoEgreso.query.filter_by(activo=True).order_by(CatalogoConceptoEgreso.nombre).limit(300).all()
+			choices = [{'id': row.id_concepto, 'label': row.nombre, 'doc_numero': ''} for row in rows]
+		elif kind == 'concepto_ingreso':
+			rows = CatalogoConceptoIngreso.query.filter_by(activo=True).order_by(CatalogoConceptoIngreso.nombre).limit(300).all()
+			choices = [{'id': row.id_concepto_ingreso, 'label': row.nombre, 'doc_numero': ''} for row in rows]
+		elif kind == 'destino':
+			rows = CatalogoDestinoEgreso.query.filter_by(activo=True).order_by(CatalogoDestinoEgreso.nombre).limit(300).all()
+			choices = [{'id': row.id_destino, 'label': row.nombre, 'doc_numero': ''} for row in rows]
+		else:
+			return jsonify({'ok': False, 'message': 'Tipo de catálogo no válido.'}), 400
+
+		if query_text:
+			def _rank(choice):
+				label_key, label_phonetic = _catalog_keys(choice['label'])
+				score = max(
+					SequenceMatcher(None, query_key.replace(' ', ''), label_key.replace(' ', '')).ratio(),
+					SequenceMatcher(None, query_phonetic, label_phonetic).ratio(),
+				)
+				if query_key in label_key or query_key.replace(' ', '') in label_key.replace(' ', ''):
+					score = max(score, 0.9)
+				alias_matches = [
+					_catalog_keys(alias)[0]
+					for alias in choice.get('aliases', [])
+				]
+				if any(query_key in alias or alias in query_key for alias in alias_matches):
+					score = 1.0
+				if kind == 'proveedor' and query_text in choice['doc_numero']:
+					score = 1.0
+				return score
+			choices = [
+				choice for choice in choices
+				if _rank(choice) >= 0.45
+			]
+			choices.sort(key=lambda choice: (-_rank(choice), choice['label'].casefold()))
+		return jsonify({'ok': True, 'items': choices[:20]})
+
+	@app.route('/api/arqueo/comprobantes', methods=['GET', 'POST'])
+	@login_required
+	def arqueo_comprobantes_api():
+		if not current_user.can_view('arqueo'):
+			return _forbidden_redirect()
+		if request.method == 'POST' and not (
+			current_user.can_write('arqueo', 'insert') or current_user.can_write('arqueo', 'update')
+		):
+			return _forbidden_redirect()
+
+		is_admin = current_user.rol_nombre == 'admin_general'
+		if is_admin:
+			raw_sede = request.values.get('sede', str(current_user.id_sede or '')).strip()
+			raw_turno = request.values.get('turno', current_user.id_turno or '').strip()
+			if not raw_sede.isdigit() or not raw_turno:
+				return jsonify({'ok': False, 'message': 'Selecciona una sede y un turno válidos.'}), 400
+			target_sede_id = int(raw_sede)
+			target_turno_id = raw_turno
+		else:
+			target_sede_id = current_user.id_sede
+			target_turno_id = current_user.id_turno
+		if not is_admin and ((request.values.get('sede') and request.values.get('sede') != str(target_sede_id)) or (request.values.get('turno') and request.values.get('turno') != target_turno_id)):
+			return jsonify({'ok': False, 'message': 'El contexto est? fuera de tu sede o turno.'}), 403
+		target_sede = db.session.get(Sede, target_sede_id) if target_sede_id else None
+		if not target_sede or not db.session.get(Turno, target_turno_id):
+			return jsonify({'ok': False, 'message': 'La sede o el turno ya no existen.'}), 400
+		if not is_admin and is_warehouse(target_sede):
+			abort(403)
+
+		selected_date = _get_selected_app_date()
+		cierre_query = ArqueoCaja.query.filter_by(
+			id_sede=target_sede_id,
+			id_turno=target_turno_id,
+			fecha=selected_date,
+		)
+		if request.method == 'POST':
+			cierre_query = cierre_query.with_for_update()
+		cierre = cierre_query.first()
+		if request.method == 'GET':
+			is_historical = selected_date < _get_operation_date().date()
+			detail_confirmations = _arqueo_detail_confirmations(cierre, is_historical)
+			detail_readiness = _arqueo_detail_readiness(cierre, is_historical)
+			try:
+				locked_fields = json.loads(cierre.campos_bloqueados_json or '[]') if cierre else []
+			except (TypeError, ValueError):
+				locked_fields = []
+			state = {
+				'active_stage': _arqueo_active_stage(cierre, is_historical),
+				'stage_confirmed': [False] + [
+					_arqueo_stage_confirmed(cierre, stage, is_historical)
+					for stage in range(1, 5)
+				],
+				'editing_stage': cierre.etapa_edicion if cierre else None,
+				'egresos_detallados_confirmados': detail_confirmations['egresos'],
+				'ingresos_detallados_confirmados': detail_confirmations['ingresos'],
+				'egresos_detallados_listos': detail_readiness['egresos']['ready'],
+				'ingresos_detallados_listos': detail_readiness['ingresos']['ready'],
+				'egresos_con_registros': detail_readiness['egresos']['has_active'],
+				'ingresos_con_registros': detail_readiness['ingresos']['has_active'],
+				'locked_fields': locked_fields,
+				'venta_sistema_guardada': bool(cierre and cierre.venta_sistema_guardada),
+				'seccion_1_guardada': bool(cierre and cierre.seccion_1_guardada),
+				'efectivo_entregado_guardado': bool(cierre and cierre.efectivo_entregado_guardado),
+				'efectivo_dejado_guardado': bool(cierre and cierre.efectivo_dejado_guardado),
+				'closure_complete': bool(cierre and cierre.cerrado_en),
+			}
+			if request.args.get('estado') == '1':
+				return jsonify({'ok': True, **state})
+			items = ArqueoComprobante.query.filter_by(
+				id_arqueo=cierre.id_arqueo, fecha_operacion=selected_date,
+			).order_by(ArqueoComprobante.id_comprobante.desc()).limit(300).all() if cierre else []
+			return jsonify({'ok': True, 'items': [_comprobante_payload(item) for item in items], **state})
+
+		if not (
+			(cierre and (cierre.apertura_confirmada_en or _arqueo_has_legacy_progress(cierre)))
+			or selected_date < _get_operation_date().date()
+		):
+			return jsonify({
+				'ok': False,
+				'message': 'Confirma la apertura de caja antes de registrar comprobantes.',
+			}), 409
+		if not cierre:
+			return jsonify({'ok': False, 'message': 'Inicia la apertura antes de registrar comprobantes.'}), 409
+		is_historical = selected_date < _get_operation_date().date()
+		if cierre.etapa_edicion is not None:
+			receipts_editable = (
+				cierre.etapa_edicion == 2
+				and _can_edit_arqueo_stage(current_user)
+			)
+		else:
+			receipts_editable = _arqueo_active_stage(cierre, is_historical) == 2
+		if not receipts_editable:
+			return jsonify({
+				'ok': False,
+				'message': 'Los comprobantes de una etapa confirmada están en solo lectura.',
+			}), 409
+
+		action = request.form.get('accion', 'guardar').strip().lower()
+		existing_id = request.form.get('id_comprobante', '').strip()
+		item = None
+		if existing_id:
+			if not existing_id.isdigit() or not cierre:
+				return jsonify({'ok': False, 'message': 'El comprobante no pertenece a este cierre.'}), 404
+			item = ArqueoComprobante.query.filter_by(
+				id_comprobante=int(existing_id), id_arqueo=cierre.id_arqueo, fecha_operacion=selected_date,
+			).first()
+			if not item:
+				return jsonify({'ok': False, 'message': 'No se encontró el comprobante en este cierre.'}), 404
+			detail_confirmations = _arqueo_detail_confirmations(cierre, is_historical)
+			kind_is_closed = detail_confirmations[
+				'egresos' if item.tipo_movimiento == 'egreso' else 'ingresos'
+			]
+			if kind_is_closed and not (
+				cierre.etapa_edicion == 2 and _can_edit_arqueo_stage(current_user)
+			):
+				return jsonify({
+					'ok': False,
+					'message': 'El cierre de este tipo de movimiento ya fue confirmado.',
+				}), 409
+			if action == 'anular':
+				if item.estado != 'activo':
+					return jsonify({'ok': False, 'message': 'El comprobante ya está anulado.'}), 409
+				item.estado = 'anulado'
+				db.session.add(ArqueoComprobanteHistorial(
+					id_comprobante=item.id_comprobante,
+					id_usuario=current_user.id_usuario,
+					accion='ANULADO',
+					cambios_json='{}',
+				))
+				gastos = _safe_json_list(cierre.gastos_json)
+				resumen = _calc_cierre_operativo(
+					_safe_float(cierre.monto_inicial),
+					_safe_float(cierre.pos_tarjetas),
+					_safe_float(cierre.yape),
+					_safe_float(cierre.plin),
+					_safe_float(cierre.efectivo),
+					_safe_float(cierre.venta_sistema),
+					gastos,
+					gastos_detallados=_detailed_expenses_total(cierre.id_arqueo),
+				)
+				cierre.monto_final = resumen['subtotal']
+				db.session.commit()
+				return jsonify({
+					'ok': True,
+					'item': _comprobante_payload(item),
+					'resumen': resumen,
+					'comparison': {
+						'total_comprobantes_ingreso': _detailed_income_total(cierre.id_arqueo),
+						'venta_pos': _safe_float(cierre.venta_sistema),
+					},
+				})
+			if action != 'guardar' or item.estado != 'activo':
+				return jsonify({'ok': False, 'message': 'No se puede editar un comprobante anulado.'}), 409
+		elif action != 'guardar':
+			return jsonify({'ok': False, 'message': 'Acción de comprobante no válida.'}), 400
+
+		kind = request.form.get('tipo_movimiento', '').strip().lower()
+		concept = request.form.get('concepto', '').strip()
+		payment = request.form.get('medio_pago', '').strip().lower()
+		amount_raw = request.form.get('importe', '').strip()
+		allowed_payments = {
+			'egreso': {'efectivo', 'yape', 'plin', 'transferencia'},
+			'ingreso': {'efectivo', 'pos', 'yape', 'plin', 'transferencia'},
+		}
+		if kind not in allowed_payments:
+			return jsonify({'ok': False, 'message': 'Tipo de movimiento inválido.'}), 400
+		detail_confirmations = _arqueo_detail_confirmations(cierre, is_historical)
+		kind_is_closed = detail_confirmations['egresos' if kind == 'egreso' else 'ingresos']
+		if kind_is_closed and not (
+			cierre.etapa_edicion == 2 and _can_edit_arqueo_stage(current_user)
+		):
+			return jsonify({
+				'ok': False,
+				'message': 'El cierre de este tipo de movimiento ya fue confirmado.',
+			}), 409
+		if item and item.tipo_movimiento != kind:
+			return jsonify({'ok': False, 'message': 'No se puede cambiar el tipo de un comprobante existente.'}), 400
+		if not concept or len(concept) > 160:
+			return jsonify({'ok': False, 'message': 'El concepto es obligatorio y admite hasta 160 caracteres.'}), 400
+		if payment not in allowed_payments[kind]:
+			return jsonify({'ok': False, 'message': 'Selecciona un medio de pago válido.'}), 400
+		try:
+			amount = Decimal(amount_raw)
+		except (InvalidOperation, ValueError):
+			return jsonify({'ok': False, 'message': 'Ingresa un importe válido mayor que cero.'}), 400
+		if not amount.is_finite() or amount <= 0 or amount.as_tuple().exponent < -2:
+			return jsonify({'ok': False, 'message': 'El importe debe ser mayor que cero y tener hasta dos decimales.'}), 400
+
+		normalized_concept, _ = _catalog_keys(concept)
+		if kind == 'egreso':
+			concept_entry = CatalogoConceptoEgreso.query.filter_by(clave_normalizada=normalized_concept).first()
+			if not concept_entry:
+				concept_entry = CatalogoConceptoEgreso(nombre=concept, clave_normalizada=normalized_concept)
+				db.session.add(concept_entry)
+				db.session.flush()
+			income_concept_entry = None
+		else:
+			income_concept_entry = CatalogoConceptoIngreso.query.filter_by(clave_normalizada=normalized_concept).first()
+			if not income_concept_entry:
+				income_concept_entry = CatalogoConceptoIngreso(nombre=concept, clave_normalizada=normalized_concept)
+				db.session.add(income_concept_entry)
+				db.session.flush()
+			concept_entry = None
+
+		comprobante_type = request.form.get('tipo_comprobante', '').strip()
+		serie = request.form.get('serie_correlativo', '').strip()[:80] or None
+		proveedor = None
+		proveedor_doc = None
+		destino = None
+		if kind == 'egreso':
+			proveedor_name = request.form.get('proveedor_nombre', '').strip()
+			proveedor_doc = request.form.get('proveedor_doc', '').strip()
+			if item and not proveedor_name and not proveedor_doc:
+				proveedor_name = item.proveedor_nombre or ''
+				proveedor_doc = item.proveedor_doc or ''
+			proveedor_doc = proveedor_doc or None
+			if not item and (not proveedor_name or not _valid_peruvian_document(proveedor_doc)):
+				return jsonify({'ok': False, 'message': 'El proveedor y su RUC/DNI válido son obligatorios.'}), 400
+			if proveedor_doc and not _valid_peruvian_document(proveedor_doc):
+				return jsonify({'ok': False, 'message': 'El RUC/DNI debe tener 8 u 11 dígitos.'}), 400
+			proveedor = Proveedor.query.filter_by(doc_numero=proveedor_doc).first() if proveedor_doc else None
+			if proveedor_doc and not proveedor:
+				proveedor = Proveedor(nombre_razon_social=proveedor_name[:160], doc_numero=proveedor_doc)
+				db.session.add(proveedor)
+				db.session.flush()
+			proveedor_name = proveedor.nombre_razon_social if proveedor else (proveedor_name or None)
+			destination_name = request.form.get('destino_nombre', '').strip()
+			if item and not destination_name:
+				destination_name = item.destino_nombre or ''
+			if not item and not destination_name:
+				return jsonify({'ok': False, 'message': 'El destino del egreso es obligatorio.'}), 400
+			if destination_name:
+				normalized_destination, _ = _catalog_keys(destination_name)
+				destino = CatalogoDestinoEgreso.query.filter_by(clave_normalizada=normalized_destination).first()
+				if not destino:
+					destino = CatalogoDestinoEgreso(
+						nombre=destination_name[:100],
+						clave_normalizada=normalized_destination[:100],
+					)
+					db.session.add(destino)
+					db.session.flush()
+			comprobante_type = 'EGRESO'
+		else:
+			if comprobante_type not in {'Nota de Venta', 'Boleta', 'Factura'}:
+				return jsonify({'ok': False, 'message': 'Selecciona Nota de Venta, Boleta o Factura.'}), 400
+			client_doc = request.form.get('cliente_doc', '').strip()
+			if client_doc and not _valid_peruvian_document(client_doc):
+				return jsonify({'ok': False, 'message': 'El DNI/RUC del cliente debe tener 8 u 11 dígitos.'}), 400
+			proveedor_name = 'Punto 29'
+			proveedor_doc = None
+
+		try:
+			upload_data = _read_receipt_upload(request.files.get('adjunto'))
+		except ValueError as exc:
+			return jsonify({'ok': False, 'message': str(exc)}), 400
+
+		drive_id = None
+		warning = ''
+		if upload_data:
+			try:
+				from storage_drive import DriveConfigurationError, DriveStorageError, upload_private_file
+			except ImportError as exc:
+				app.logger.warning('No está disponible el almacenamiento de adjuntos para el comprobante: %s', exc)
+				warning = 'El almacenamiento de adjuntos no está disponible.'
+			else:
+				try:
+					content, extension, mime_type = upload_data
+					drive_id = upload_private_file(
+						content, f'punto29-{kind}-{uuid.uuid4().hex}{extension}', mime_type,
+					)
+				except (DriveConfigurationError, DriveStorageError) as exc:
+					app.logger.warning('No se pudo subir el adjunto del comprobante a Google Drive: %s', exc)
+					warning = 'El almacenamiento de adjuntos no está disponible.'
+			if not drive_id and is_production:
+				db.session.rollback()
+				return jsonify({
+					'ok': False,
+					'message': f'{warning} No se guardó el movimiento; vuelve a intentarlo.',
+				}), 503
+
+		previous_amount = Decimal(item.importe) if item else Decimal('0')
+		old_values = {
+			'tipo_comprobante': item.tipo_comprobante or '' if item else '',
+			'serie_correlativo': item.serie_correlativo or '' if item else '',
+			'concepto': item.concepto if item else '',
+			'importe': str(previous_amount) if item else '',
+			'medio_pago': item.medio_pago if item else '',
+			'numero_operacion': item.numero_operacion or '' if item else '',
+			'proveedor': item.proveedor_nombre or '' if item else '',
+			'proveedor_doc': item.proveedor_doc or '' if item else '',
+			'cliente_doc': item.cliente_doc or '' if item else '',
+			'destino': item.destino_nombre or '' if item else '',
+		}
+		previous_payment = item.medio_pago if item else None
+		if not cierre:
+			cierre = ArqueoCaja(
+				id_sede=target_sede_id,
+				id_turno=target_turno_id,
+				id_usuario=current_user.id_usuario,
+				fecha=selected_date,
+			)
+			db.session.add(cierre)
+			try:
+				db.session.flush()
+			except IntegrityError:
+				db.session.rollback()
+				cierre = cierre_query.first()
+				if not cierre:
+					raise
+		if item is None:
+			item = ArqueoComprobante(
+				id_arqueo=cierre.id_arqueo,
+				tipo_movimiento=kind,
+				fecha_operacion=selected_date,
+				id_usuario=current_user.id_usuario,
+				sumado_a_cierre=False,
+				estado='activo',
+			)
+			db.session.add(item)
+		item.fecha_operacion = selected_date
+		item.tipo_comprobante = comprobante_type
+		item.serie_correlativo = serie
+		item.concepto = concept
+		item.id_concepto = concept_entry.id_concepto if concept_entry else None
+		item.id_concepto_ingreso = income_concept_entry.id_concepto_ingreso if income_concept_entry else None
+		if proveedor is not None or not existing_id:
+			item.proveedor = proveedor
+		item.proveedor_nombre = proveedor_name
+		item.proveedor_doc = proveedor_doc
+		item.cliente_doc = (request.form.get('cliente_doc', '').strip() or None) if kind == 'ingreso' else None
+		item.destino = destino
+		item.destino_nombre = destino.nombre if destino else (destination_name or None) if kind == 'egreso' else None
+		item.medio_pago = payment
+		item.numero_operacion = request.form.get('numero_operacion', '').strip()[:80] or None
+		item.importe = amount
+		if drive_id:
+			item.comprobante_url = url_for('drive_file_view', file_id=drive_id)
+
+		channel_by_payment = {
+			'efectivo': 'efectivo',
+			'pos': 'pos_tarjetas',
+			'yape': 'yape',
+			'plin': 'plin',
+		}
+		if existing_id and item.sumado_a_cierre and kind == 'ingreso':
+			old_channel = channel_by_payment.get(previous_payment)
+			new_channel = channel_by_payment.get(payment)
+			try:
+				locked_fields = set(json.loads(cierre.campos_bloqueados_json or '[]'))
+			except (TypeError, ValueError):
+				locked_fields = set()
+			if not is_admin and any(
+				channel in locked_fields
+				for channel in (old_channel, new_channel)
+				if channel
+			):
+				db.session.rollback()
+				return jsonify({'ok': False, 'message': 'El canal asociado está bloqueado para este cierre.'}), 409
+			if old_channel == new_channel and new_channel:
+				setattr(cierre, new_channel, _safe_float(getattr(cierre, new_channel), 0.0) + float(amount - previous_amount))
+			else:
+				if old_channel:
+					setattr(cierre, old_channel, max(
+						0.0, _safe_float(getattr(cierre, old_channel), 0.0) - float(previous_amount),
+					))
+				if new_channel:
+					setattr(cierre, new_channel, _safe_float(getattr(cierre, new_channel), 0.0) + float(amount))
+			if old_channel:
+				_audit_arqueo_event_with_user(
+					cierre, 'EDICION_COMPROBANTE', old_channel,
+					None, str(getattr(cierre, old_channel)), current_user.id_usuario,
+				)
+			if new_channel and new_channel != old_channel:
+				_audit_arqueo_event_with_user(
+					cierre, 'EDICION_COMPROBANTE', new_channel,
+					None, str(getattr(cierre, new_channel)), current_user.id_usuario,
+				)
+
+		db.session.flush()
+		change_values = {
+			'tipo_comprobante': [old_values['tipo_comprobante'], item.tipo_comprobante or ''],
+			'serie_correlativo': [old_values['serie_correlativo'], item.serie_correlativo or ''],
+			'concepto': [old_values['concepto'], item.concepto],
+			'importe': [old_values['importe'], str(amount)],
+			'medio_pago': [old_values['medio_pago'], item.medio_pago],
+			'numero_operacion': [old_values['numero_operacion'], item.numero_operacion or ''],
+			'proveedor': [old_values['proveedor'], item.proveedor_nombre or ''],
+			'proveedor_doc': [old_values['proveedor_doc'], item.proveedor_doc or ''],
+			'cliente_doc': [old_values['cliente_doc'], item.cliente_doc or ''],
+			'destino': [old_values['destino'], item.destino_nombre or ''],
+		}
+		db.session.add(ArqueoComprobanteHistorial(
+			id_comprobante=item.id_comprobante,
+			id_usuario=current_user.id_usuario,
+			accion='ACTUALIZADO' if existing_id else 'CREADO',
+			cambios_json=json.dumps(change_values, ensure_ascii=False),
+		))
+		event_name = 'NUEVO_GASTO' if kind == 'egreso' else 'NUEVO_INGRESO'
+		_audit_arqueo_event_with_user(
+			cierre, event_name if not existing_id else 'EDICION_COMPROBANTE',
+			concept, old_values['importe'] or None, str(amount), current_user.id_usuario,
+		)
+		gastos = _safe_json_list(cierre.gastos_json)
+		resumen = _calc_cierre_operativo(
+			_safe_float(cierre.monto_inicial),
+			_safe_float(cierre.pos_tarjetas),
+			_safe_float(cierre.yape),
+			_safe_float(cierre.plin),
+			_safe_float(cierre.efectivo),
+			_safe_float(cierre.venta_sistema),
+			gastos,
+			gastos_detallados=_detailed_expenses_total(cierre.id_arqueo),
+		)
+		cierre.monto_final = resumen['subtotal']
+		db.session.commit()
+
+		return jsonify({
+			'ok': True,
+			'item': _comprobante_payload(item),
+			'warning': warning,
+			'resumen': resumen,
+			'comparison': {
+				'total_comprobantes_ingreso': _detailed_income_total(cierre.id_arqueo),
+				'venta_pos': _safe_float(cierre.venta_sistema),
+			},
+			'channels': {
+				'pos_tarjetas': _safe_float(cierre.pos_tarjetas),
+				'yape': _safe_float(cierre.yape),
+				'plin': _safe_float(cierre.plin),
+				'efectivo': _safe_float(cierre.efectivo),
+			},
+		}), 200 if existing_id else 201
+
 	@app.route('/arqueo', methods=['GET', 'POST'])
 	@login_required
 	def arqueo():
@@ -3944,6 +5195,8 @@ def create_app():
 			if f_turno:
 				target_turno_id = f_turno
 
+		if not is_admin_general and ((f_sede and f_sede != str(target_sede_id)) or (f_turno and f_turno != target_turno_id)):
+			return jsonify({'ok': False, 'message': 'El contexto est? fuera de tu sede o turno.'}), 403
 		if not is_admin_general and is_warehouse(db.session.get(Sede, target_sede_id)):
 			abort(403, description='Arqueo de caja no disponible en Almacén.')
 
@@ -3956,11 +5209,34 @@ def create_app():
 			ArqueoCaja.id_turno == target_turno_id,
 			ArqueoCaja.fecha == selected_date,
 		)
+		if request.method == 'POST':
+			cierre_query = cierre_query.with_for_update()
 		cierre = cierre_query.order_by(ArqueoCaja.id_arqueo.desc()).first()
+		is_historical = selected_date < _get_operation_date().date()
 
 		if request.method == 'POST':
 			if not current_user.can_write('arqueo', 'update') and not current_user.can_write('arqueo', 'insert'):
-				return _forbidden_redirect()
+				return jsonify({'ok': False, 'message': 'No tienes permiso para guardar el arqueo.'}), 403
+
+			if request.is_json:
+				payload = request.get_json(silent=True) or {}
+			else:
+				payload = {'fields': _extract_fields_from_form(request.form)}
+			if not isinstance(payload, dict):
+				return jsonify({'ok': False, 'message': 'La solicitud del arqueo no es válida.'}), 400
+			if not isinstance(payload.get('fields', {}), dict):
+				return jsonify({'ok': False, 'message': 'Los campos del arqueo no tienen un formato válido.'}), 400
+			payload.setdefault('fields', {})
+			action = payload.get('section', 'partial')
+			opening_action = request.is_json and action == 'apertura'
+			legacy_started = _arqueo_has_legacy_progress(cierre)
+			if not opening_action and not (
+				(cierre and (cierre.apertura_confirmada_en or legacy_started))
+			):
+				return jsonify({
+					'ok': False,
+					'message': 'Confirma la apertura de caja antes de registrar movimientos.',
+				}), 409
 
 			if cierre is None:
 				try:
@@ -3980,12 +5256,264 @@ def create_app():
 						ArqueoCaja.fecha == selected_date,
 					).first()
 
-			if request.is_json:
-				payload = request.get_json(silent=True) or {}
-			else:
-				payload = {'fields': _extract_fields_from_form(request.form)}
+			if opening_action:
+				fields = payload.get('fields') or {}
+				if fields.get('monto_inicial') in ('', None):
+					return jsonify({'ok': False, 'message': 'Registra el monto real de apertura antes de confirmar.'}), 400
+				try:
+					opening_amount = float(fields['monto_inicial'])
+				except (TypeError, ValueError):
+					return jsonify({'ok': False, 'message': 'El monto de apertura no es válido.'}), 400
+				if not isfinite(opening_amount) or opening_amount < 0:
+					return jsonify({'ok': False, 'message': 'El monto de apertura debe ser un importe válido mayor o igual a cero.'}), 400
+				if _arqueo_stage_confirmed(cierre, 1):
+					return jsonify({'ok': False, 'message': 'La apertura ya fue confirmada.'}), 409
+				saved = _process_arqueo_save(
+					cierre, {'fields': {'monto_inicial': opening_amount}},
+					is_admin_general, current_user, target_sede_id,
+					allow_locked_fields=True, commit_changes=False,
+				)
+				if not saved.get('ok'):
+					db.session.rollback()
+					return jsonify(saved), 500
+				if not cierre.apertura_confirmada_en:
+					cierre.apertura_confirmada_en = datetime.now(timezone.utc).replace(tzinfo=None)
+					cierre.apertura_confirmada_por = current_user.id_usuario
+					_audit_arqueo_event_with_user(
+						cierre, 'APERTURA_CONFIRMADA', 'apertura', None,
+						cierre.apertura_confirmada_en.isoformat(), current_user.id_usuario,
+					)
+				db.session.commit()
+				return jsonify({
+					'ok': True,
+					'apertura_confirmada': True,
+					'apertura_confirmada_en': _format_peru_datetime(cierre.apertura_confirmada_en),
+					'apertura_confirmada_por': cierre.apertura_confirmada_por,
+					'active_stage': _arqueo_active_stage(cierre, is_historical),
+				})
 
-			result = _process_arqueo_save(cierre, payload, is_admin_general, current_user, target_sede_id)
+			if action == 'editar_etapa':
+				stage = payload.get('stage')
+				if not _can_edit_arqueo_stage(current_user):
+					return jsonify({'ok': False, 'message': 'No tienes permiso para editar etapas confirmadas.'}), 403
+				if type(stage) is not int or stage not in (1, 2, 3) or not _arqueo_stage_confirmed(cierre, stage, is_historical):
+					return jsonify({'ok': False, 'message': 'La etapa indicada no está confirmada o no se puede editar.'}), 409
+				if cierre.etapa_edicion not in (None, stage):
+					return jsonify({'ok': False, 'message': 'Finaliza la edición de la etapa actual antes de abrir otra.'}), 409
+				if cierre.etapa_edicion != stage:
+					cierre.etapa_edicion = stage
+					_audit_arqueo_event_with_user(
+						cierre, 'EDICION_ETAPA_INICIADA', f'etapa_{stage}', None, stage,
+						current_user.id_usuario,
+					)
+					db.session.commit()
+				return jsonify({'ok': True, 'etapa_edicion': stage})
+
+			if action == 'confirmar_edicion_etapa':
+				stage = payload.get('stage')
+				if not _can_edit_arqueo_stage(current_user):
+					return jsonify({'ok': False, 'message': 'No tienes permiso para finalizar la edición de etapas.'}), 403
+				if type(stage) is not int or cierre.etapa_edicion != stage:
+					return jsonify({'ok': False, 'message': 'La etapa no está abierta para edición.'}), 409
+				cierre.etapa_edicion = None
+				_audit_arqueo_event_with_user(
+					cierre, 'EDICION_ETAPA_FINALIZADA', f'etapa_{stage}', stage, None,
+					current_user.id_usuario,
+				)
+				db.session.commit()
+				return jsonify({'ok': True, 'etapa_edicion': None})
+
+			if action == 'confirmar_detallado':
+				if type(payload.get('stage')) is not int or payload.get('stage') != 2:
+					return jsonify({'ok': False, 'message': 'La confirmación indicada no corresponde a Operación.'}), 400
+				movement_type = (payload.get('fields') or {}).get('tipo_movimiento')
+				if movement_type not in ('egreso', 'ingreso'):
+					return jsonify({'ok': False, 'message': 'Selecciona egresos o ingresos detallados para confirmar.'}), 400
+				detail_field = {
+					'egreso': ('egresos_detallados_confirmados', 'egresos_detallados'),
+					'ingreso': ('ingresos_detallados_confirmados', 'ingresos_detallados'),
+				}[movement_type]
+				if cierre.etapa_edicion is not None or _arqueo_active_stage(cierre, is_historical) != 2:
+					if (
+						cierre.etapa_edicion is None
+						and _arqueo_active_stage(cierre, is_historical) > 2
+						and _arqueo_detail_confirmations(cierre, is_historical)[
+							'egresos' if movement_type == 'egreso' else 'ingresos'
+						]
+					):
+						detail_confirmations = _arqueo_detail_confirmations(cierre, is_historical)
+						return jsonify({
+							'ok': True,
+							'already_confirmed': True,
+							'active_stage': _arqueo_active_stage(cierre, is_historical),
+							'egresos_detallados_confirmados': detail_confirmations['egresos'],
+							'ingresos_detallados_confirmados': detail_confirmations['ingresos'],
+						})
+					return jsonify({'ok': False, 'message': 'La etapa Operación ya no está habilitada para confirmar.'}), 409
+				field_name, audit_name = detail_field
+				if getattr(cierre, field_name):
+					return jsonify({'ok': False, 'message': 'El cierre de este tipo de movimiento ya fue confirmado.'}), 409
+				setattr(cierre, field_name, True)
+				_audit_arqueo_event_with_user(
+					cierre, 'DETALLADO_CONFIRMADO', audit_name, None,
+					datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
+					current_user.id_usuario,
+				)
+				db.session.commit()
+				detail_confirmations = _arqueo_detail_confirmations(cierre, is_historical)
+				return jsonify({
+					'ok': True,
+					'egresos_detallados_confirmados': detail_confirmations['egresos'],
+					'ingresos_detallados_confirmados': detail_confirmations['ingresos'],
+				})
+
+			if action in {'confirmar_operacion', 'confirmar_auditoria', 'confirmar_cierre'}:
+				stage_by_action = {
+					'confirmar_operacion': 2,
+					'confirmar_auditoria': 3,
+					'confirmar_cierre': 4,
+				}
+				stage = stage_by_action[action]
+				current_active_stage = _arqueo_active_stage(cierre, is_historical)
+				if (
+					cierre.etapa_edicion is None
+					and (
+						current_active_stage > stage
+						or (stage == 4 and bool(cierre.cerrado_en))
+					)
+					and _arqueo_stage_confirmed(cierre, stage, is_historical)
+				):
+					detail_confirmations = _arqueo_detail_confirmations(cierre, is_historical)
+					return jsonify({
+						'ok': True,
+						'already_confirmed': True,
+						'active_stage': current_active_stage,
+						'seccion_1_guardada': bool(cierre.seccion_1_guardada),
+						'efectivo_entregado_guardado': bool(cierre.efectivo_entregado_guardado),
+						'efectivo_dejado_guardado': bool(cierre.efectivo_dejado_guardado),
+						'closure_complete': bool(cierre.cerrado_en),
+						'egresos_detallados_confirmados': detail_confirmations['egresos'],
+						'ingresos_detallados_confirmados': detail_confirmations['ingresos'],
+					})
+				if cierre.etapa_edicion is not None or _arqueo_active_stage(cierre, is_historical) != stage:
+					return jsonify({'ok': False, 'message': 'La etapa ya no está habilitada para confirmar.'}), 409
+				try:
+					saved_fields = set(json.loads(cierre.campos_bloqueados_json or '[]'))
+				except (TypeError, ValueError):
+					saved_fields = set()
+				if stage == 2:
+					detail_readiness = _arqueo_detail_readiness(cierre, is_historical)
+					if not all(item['ready'] for item in detail_readiness.values()):
+						return jsonify({
+							'ok': False,
+							'message': 'Confirma los egresos e ingresos que tienen comprobantes antes de continuar.',
+						}), 409
+					for kind, confirmation_field, audit_field in (
+						('egresos', 'egresos_detallados_confirmados', 'egresos_detallados'),
+						('ingresos', 'ingresos_detallados_confirmados', 'ingresos_detallados'),
+					):
+						if not detail_readiness[kind]['confirmed']:
+							setattr(cierre, confirmation_field, True)
+							_audit_arqueo_event_with_user(
+								cierre,
+								'DETALLADO_SIN_REGISTROS',
+								audit_field,
+								None,
+								datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
+								current_user.id_usuario,
+							)
+					if not (
+						cierre.venta_sistema_guardada
+						and saved_fields.intersection({'pos_tarjetas', 'yape', 'plin', 'efectivo'})
+					):
+						db.session.rollback()
+						return jsonify({'ok': False, 'message': 'Guarda la venta POS y al menos un canal de ingreso antes de confirmar Operación.'}), 409
+					cierre.seccion_1_guardada = True
+					audit_field = 'operacion'
+				elif stage == 3:
+					if not {'efectivo_entregado', 'efectivo_dejado_caja_real'}.issubset(saved_fields):
+						return jsonify({'ok': False, 'message': 'Guarda el efectivo entregado y el dejado en caja antes de confirmar Auditoría.'}), 409
+					cierre.efectivo_entregado_guardado = True
+					cierre.efectivo_dejado_guardado = True
+					audit_field = 'auditoria'
+				else:
+					if not _arqueo_stage_confirmed(cierre, 3, is_historical):
+						return jsonify({'ok': False, 'message': 'Confirma Auditoría antes de cerrar el arqueo.'}), 409
+					cierre.cerrado_en = datetime.now(timezone.utc).replace(tzinfo=None)
+					cierre.cerrado_por = current_user.id_usuario
+					audit_field = 'cierre'
+				_audit_arqueo_event_with_user(
+					cierre, 'ETAPA_CONFIRMADA', audit_field, None,
+					datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
+					current_user.id_usuario,
+				)
+				db.session.commit()
+				detail_confirmations = _arqueo_detail_confirmations(cierre, is_historical)
+				return jsonify({
+					'ok': True,
+					'active_stage': _arqueo_active_stage(cierre, is_historical),
+					'seccion_1_guardada': bool(cierre.seccion_1_guardada),
+					'efectivo_entregado_guardado': bool(cierre.efectivo_entregado_guardado),
+					'efectivo_dejado_guardado': bool(cierre.efectivo_dejado_guardado),
+					'closure_complete': bool(cierre.cerrado_en),
+					'egresos_detallados_confirmados': detail_confirmations['egresos'],
+					'ingresos_detallados_confirmados': detail_confirmations['ingresos'],
+				})
+
+			fields = payload.get('fields') or {}
+			if 'gastos' in fields:
+				gastos = fields['gastos']
+				if not isinstance(gastos, list) or any(not isinstance(item, dict) for item in gastos):
+					return jsonify({'ok': False, 'message': 'La lista de gastos no es válida.'}), 400
+				for item in gastos:
+					if item.get('monto') in ('', None):
+						continue
+					try:
+						valid = isfinite(float(item['monto'])) and float(item['monto']) >= 0
+					except (ValueError, TypeError):
+						valid = False
+					if not valid:
+						return jsonify({'ok': False, 'message': 'El importe del gasto no es válido.'}), 400
+				if cierre.etapa_edicion == 2:
+					existing_ids = {str(item.get('id')) for item in _safe_json_list(cierre.gastos_json)}
+					incoming_ids = [str(item.get('id')) for item in gastos]
+					if not existing_ids.issubset(incoming_ids) or len(incoming_ids) != len(set(incoming_ids)):
+						return jsonify({'ok': False, 'message': 'Conserva los identificadores y registros de gastos históricos.'}), 409
+			for name, value in fields.items():
+				if name in {'observaciones', 'gastos'} or value in ('', None):
+					continue
+				try:
+					valid = not isinstance(value, bool) and isfinite(float(value)) and float(value) >= 0
+				except (ValueError, TypeError):
+					valid = False
+				if not valid:
+					return jsonify({'ok': False, 'message': 'Ingresa importes numéricos mayores o iguales a cero.'}), 400
+			field_stages = _arqueo_fields_stage(fields)
+			if field_stages is None or len(field_stages) > 1:
+				return jsonify({'ok': False, 'message': 'Los campos enviados no corresponden a una sola etapa válida.'}), 400
+			active_stage = _arqueo_active_stage(cierre, is_historical)
+			editing_stage = cierre.etapa_edicion
+			if editing_stage is not None and not _can_edit_arqueo_stage(current_user):
+				return jsonify({'ok': False, 'message': 'La etapa está en edición administrativa.'}), 403
+			allowed_stage = editing_stage if editing_stage is not None else active_stage
+			requested_stage = payload.get('stage', allowed_stage)
+			if type(requested_stage) is not int or requested_stage != allowed_stage or (field_stages and field_stages != {allowed_stage}):
+				return jsonify({'ok': False, 'message': 'La etapa confirmada está en solo lectura o no es la etapa habilitada.'}), 409
+			if allowed_stage not in (1, 2, 3):
+				return jsonify({'ok': False, 'message': 'No hay campos editables en esta etapa.'}), 409
+			channel_fields = {'pos_tarjetas', 'yape', 'plin', 'efectivo', 'venta_sistema'}
+			if allowed_stage == 2 and channel_fields.intersection(fields):
+				detail_readiness = _arqueo_detail_readiness(cierre, is_historical)
+				if not all(item['ready'] for item in detail_readiness.values()):
+					return jsonify({
+						'ok': False,
+						'message': 'Confirma los egresos e ingresos que tienen comprobantes antes de editar los canales.',
+					}), 409
+			result = _process_arqueo_save(
+				cierre, payload, is_admin_general, current_user, target_sede_id,
+				allow_locked_fields=True,
+				can_edit_confirmed_stage=(editing_stage == allowed_stage),
+			)
 
 			if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
 				return jsonify(result)
@@ -4030,7 +5558,31 @@ def create_app():
 			efectivo,
 			venta_sistema,
 			gastos_actuales,
+			gastos_detallados=_detailed_expenses_total(cierre.id_arqueo) if cierre else 0.0,
 		)
+		legacy_started = _arqueo_has_legacy_progress(cierre)
+		apertura_confirmada = bool(cierre and (cierre.apertura_confirmada_en or legacy_started))
+		active_stage = _arqueo_active_stage(cierre, is_historical)
+		requested_stage = request.args.get('etapa', '').strip()
+		try:
+			requested_stage = int(requested_stage)
+		except (TypeError, ValueError):
+			requested_stage = active_stage
+		selected_stage = requested_stage if (
+			1 <= requested_stage <= active_stage
+			or (cierre and cierre.etapa_edicion == requested_stage)
+		) else active_stage
+		can_insert = current_user.can_write('arqueo', 'insert')
+		can_update = _can_edit_arqueo_stage(current_user)
+		can_edit_selected_stage = bool(
+			(can_insert or can_update)
+			and (
+				(selected_stage == active_stage and active_stage < 4 and not (cierre and cierre.cerrado_en))
+				or (cierre and cierre.etapa_edicion == selected_stage and can_update)
+			)
+		)
+		ingresos_comprobantes = _detailed_income_total(cierre.id_arqueo) if cierre else 0.0
+		diferencia_comprobantes_pos = ingresos_comprobantes - venta_sistema
 
 		historial_query = ArqueoCaja.query.filter(
 			ArqueoCaja.fecha == selected_date,
@@ -4046,12 +5598,33 @@ def create_app():
 		historial_auditoria = []
 		if cierre:
 			historial_auditoria = _historial_arqueo_por_alcance(cierre)
+		audit_actors = _audit_actor_map(historial_auditoria)
+		historial_auditoria_view = [
+			_audit_log_payload(log, audit_actors) for log in historial_auditoria
+		]
+		closing_log = None
+		if cierre:
+			closing_log = ArqueoCajaHistorial.query.filter_by(
+				id_arqueo=cierre.id_arqueo,
+				campo_o_seccion_afectada='efectivo_dejado_caja_real',
+			).order_by(ArqueoCajaHistorial.fecha_hora.desc()).first()
+		closer_id = (cierre.cerrado_por if cierre else None) or (closing_log.usuario_id if closing_log else None)
+		closer = db.session.get(Usuario, closer_id) if closer_id else None
+		close_at = (cierre.cerrado_en if cierre else None) or (closing_log.fecha_hora if closing_log else None)
+		if close_at and close_at.tzinfo is None:
+			close_at = close_at.replace(tzinfo=timezone.utc)
+		if close_at:
+			close_at = close_at.astimezone(LIMA_TZ).strftime('%d/%m/%Y %I:%M:%S %p')
+		else:
+			close_at = 'No registrado'
 		draft_fields = []
 		if cierre:
 			draft_fields = [row[0] for row in db.session.query(ArqueoCajaHistorial.campo_o_seccion_afectada).filter(
 				ArqueoCajaHistorial.id_arqueo == cierre.id_arqueo,
 				ArqueoCajaHistorial.tipo_evento == 'AUTOGUARDADO_5MIN',
 			).distinct().all() if row[0] not in locked_fields]
+		detail_confirmations = _arqueo_detail_confirmations(cierre, is_historical)
+		detail_readiness = _arqueo_detail_readiness(cierre, is_historical)
 
 		sedes_disponibles = []
 		turnos_disponibles = []
@@ -4069,20 +5642,43 @@ def create_app():
 			efectivo=efectivo,
 			resumen=resumen,
 			historial_cierres=historial_cierres,
-			historial_auditoria=historial_auditoria,
+			historial_auditoria=historial_auditoria_view,
 			target_sede_id=target_sede_id,
 			target_turno_id=target_turno_id,
+			selected_date=selected_date,
 			target_sede_nombre=target_sede.nombre_sede if target_sede else f'Sede {target_sede_id}',
 			target_turno_nombre=target_turno.nombre_turno if target_turno else target_turno_id,
+			cash_closer_name=(closer.nombre_completo or closer.username) if closer else (current_user.nombre_completo or current_user.username),
+			cash_close_timestamp=close_at,
+			opening_confirmed_at=_format_peru_datetime(cierre.apertura_confirmada_en) if cierre else '',
 			sedes_disponibles=sedes_disponibles,
 			turnos_disponibles=turnos_disponibles,
 			is_admin_general=is_admin_general,
-			is_historical=selected_date < _get_operation_date().date(),
+			is_historical=is_historical,
+			active_stage=active_stage,
+			selected_stage=selected_stage,
+			etapa_edicion=cierre.etapa_edicion if cierre else None,
+			can_edit_selected_stage=can_edit_selected_stage,
+			stage_confirmed=[False] + [_arqueo_stage_confirmed(cierre, stage, is_historical) for stage in range(1, 5)],
 			locked_fields=locked_fields,
 			draft_fields=draft_fields,
 			audit_enabled=audit_enabled,
-				can_insert=current_user.can_write('arqueo', 'insert'),
-			can_update=current_user.can_write('arqueo', 'update'),
+			apertura_confirmada=apertura_confirmada,
+			egresos_detallados_confirmados=detail_confirmations['egresos'],
+			ingresos_detallados_confirmados=detail_confirmations['ingresos'],
+			egresos_detallados_listos=detail_readiness['egresos']['ready'],
+			ingresos_detallados_listos=detail_readiness['ingresos']['ready'],
+			ingresos_comprobantes=ingresos_comprobantes,
+			initial_receipts=[_comprobante_payload(item) for item in ArqueoComprobante.query.filter_by(
+				id_arqueo=cierre.id_arqueo, fecha_operacion=selected_date).order_by(ArqueoComprobante.id_comprobante.desc()).all()] if cierre else [],
+			diferencia_comprobantes_pos=diferencia_comprobantes_pos,
+			receipt_comparison_json={
+				'total_comprobantes_ingreso': ingresos_comprobantes,
+				'venta_pos': venta_sistema,
+				'diferencia': diferencia_comprobantes_pos,
+			},
+				can_insert=can_insert,
+				can_update=can_update,
 				# Monto inicial base esperado por sede (solo admin_general lo configura)
 			expected_base=(target_sede.monto_inicial_base_esperado if target_sede else 0.0),
 			loop_month=selected_date.strftime('%Y-%m') if is_admin_general else '',
@@ -4126,6 +5722,7 @@ def create_app():
 				gastos_totales = sum(_safe_float(item.get('monto'), 0.0) for item in json.loads(arqueo.gastos_json or '[]'))
 			except (TypeError, ValueError):
 				gastos_totales = 0.0
+			gastos_totales += _detailed_expenses_total(arqueo.id_arqueo)
 			diferencia = (subtotal - monto_inicial) - venta_sistema
 			estado = 'Cuadre exacto'
 			if diferencia > 0:
@@ -4401,7 +5998,11 @@ def create_app():
 			return jsonify({'error': 'forbidden'}), 403
 		date_start, date_end = _arqueo_period_params(request.args, current_user)
 		sede_ids = [int(value) for value in request.args.getlist('sede') if value.isdigit()] if current_user.rol_nombre == 'admin_general' else None
-		turno_ids = request.args.getlist('turno') if current_user.rol_nombre == 'admin_general' else None
+		turno_ids = (
+			[value.strip() for value in request.args.getlist('turno') if value.strip()]
+			if current_user.rol_nombre == 'admin_general'
+			else None
+		)
 		rows = _arqueo_report_rows(date_start, date_end, current_user, sede_ids, turno_ids)
 		items = []
 		for arqueo, sede, turno, usuario in rows:
@@ -4421,18 +6022,22 @@ def create_app():
 			date_end = datetime.strptime(end_raw, '%Y-%m-%d').date() if end_raw else None
 		except ValueError:
 			date_start = date_end = None
-		if not date_start or not date_end:
-			if period == 'week':
-				date_start = today - timedelta(days=today.weekday())
-				date_end = date_start + timedelta(days=6)
-			elif period == 'last_month':
-				first = today.replace(day=1)
-				date_end = first - timedelta(days=1)
-				date_start = date_end.replace(day=1)
-			else:
-				date_start = today.replace(day=1)
-				date_end = today
-		return date_start, date_end
+		if period == 'day':
+			selected_day = date_start or today
+			return selected_day, selected_day
+		if period == 'custom':
+			if not date_start or not date_end or date_end < date_start:
+				abort(400, description='Selecciona un rango de fechas válido.')
+			return date_start, date_end
+		if period == 'week':
+			date_start = today - timedelta(days=today.weekday())
+			return date_start, date_start + timedelta(days=6)
+		if period == 'last_month':
+			first = today.replace(day=1)
+			date_end = first - timedelta(days=1)
+			return date_end.replace(day=1), date_end
+		date_start = today.replace(day=1)
+		return date_start, today
 
 
 	def _arqueo_report_rows(date_start, date_end, user, sede_ids=None, turno_ids=None):
@@ -4453,7 +6058,7 @@ def create_app():
 
 	def _report_metrics(arqueo, gastos):
 		total_ingresos = sum(_safe_float(getattr(arqueo, field), 0.0) for field in ('pos_tarjetas', 'yape', 'plin', 'efectivo'))
-		gastos_total = sum(_safe_float(item.get('monto'), 0.0) for item in gastos)
+		gastos_total = sum(_safe_float(item.get('monto'), 0.0) for item in gastos) + _detailed_expenses_total(arqueo.id_arqueo)
 		subtotal = total_ingresos + gastos_total
 		operativo = subtotal - _safe_float(arqueo.monto_inicial, 0.0)
 		diferencia = operativo - _safe_float(arqueo.venta_sistema, 0.0)
@@ -4469,6 +6074,147 @@ def create_app():
 		sede_ids = [int(value) for value in request.args.getlist('sede') if value.isdigit()] if current_user.rol_nombre == 'admin_general' else None
 		turno_ids = request.args.getlist('turno') if current_user.rol_nombre == 'admin_general' else None
 		rows = _arqueo_report_rows(date_start, date_end, current_user, sede_ids, turno_ids)
+		if request.args.get('tipo') == 'comprobantes':
+			wb = Workbook()
+			ws_receipts = wb.active
+			ws_receipts.title = 'Comprobantes'
+			ws_expenses = wb.create_sheet('Detalle de Egresos')
+			ws_closures = wb.create_sheet('Resumen de Arqueos')
+			for sheet in wb.worksheets:
+				sheet.sheet_view.showGridLines = False
+
+			ws_receipts.append(['N°', 'Fecha', 'Tipo de Comprobante', 'Serie-Correlativo', 'Valor del Comprobante (S/)', 'METODO DE PAGO', 'N° de Operación', 'Cajero'])
+			ws_expenses.append(['Fecha', 'Concepto', 'Proveedor', 'RUC/DNI', 'Destino/Área', 'Medio de Pago', 'N° Operación', 'Importe S/', 'Cajero', 'Enlace Foto Comprobante'])
+			ws_closures.append(['Fecha', 'Sede', 'Turno', 'Cajero', 'POS Tarjetas', 'Yape', 'Plin', 'Efectivo', 'Venta sistema POS', 'Efectivo entregado', 'Efectivo dejado en caja'])
+
+			comprobante_query = db.session.query(
+				ArqueoComprobante, ArqueoCaja, Sede, Usuario
+			).join(
+				ArqueoCaja, ArqueoCaja.id_arqueo == ArqueoComprobante.id_arqueo
+			).outerjoin(
+				Sede, Sede.id_sede == ArqueoCaja.id_sede
+			).outerjoin(
+				Usuario, Usuario.id_usuario == ArqueoComprobante.id_usuario
+			).filter(
+				ArqueoComprobante.fecha_operacion >= date_start,
+				ArqueoComprobante.fecha_operacion <= date_end,
+			)
+			if current_user.rol_nombre != 'admin_general':
+				comprobante_query = comprobante_query.filter(
+					ArqueoCaja.id_sede == current_user.id_sede,
+					ArqueoCaja.id_turno == current_user.id_turno,
+				)
+			else:
+				if sede_ids:
+					comprobante_query = comprobante_query.filter(ArqueoCaja.id_sede.in_(sede_ids))
+				if turno_ids:
+					comprobante_query = comprobante_query.filter(ArqueoCaja.id_turno.in_(turno_ids))
+			comprobante_rows = comprobante_query.order_by(
+				ArqueoComprobante.fecha_operacion.asc(),
+				ArqueoComprobante.id_comprobante.asc(),
+			).all()
+
+			payment_labels = {
+				'pos': 'TARJETA',
+				'efectivo': 'EFECTIVO',
+				'yape': 'YAPE',
+				'plin': 'PLIN',
+				'transferencia': 'TRANSFERENCIA',
+			}
+			receipt_number = 0
+			for comprobante, arqueo, sede, usuario in comprobante_rows:
+				cashier = ((usuario.nombre_completo or usuario.username) if usuario else (arqueo.id_usuario or '')).upper()
+				payment_label = payment_labels.get(comprobante.medio_pago, (comprobante.medio_pago or '').upper())
+				if comprobante.tipo_movimiento == 'ingreso':
+					receipt_number += 1
+					ws_receipts.append([
+						receipt_number,
+						comprobante.fecha_operacion,
+						(
+							('ANULADO - ' if comprobante.estado != 'activo' else '')
+							+ (comprobante.tipo_comprobante or '').upper()
+						),
+						comprobante.serie_correlativo or '',
+						float(comprobante.importe or 0),
+						payment_label,
+						comprobante.numero_operacion or '',
+						cashier,
+					])
+					ws_receipts.cell(ws_receipts.max_row, 2).number_format = 'DD/MM/YYYY'
+					ws_receipts.cell(ws_receipts.max_row, 5).number_format = 'S/ #,##0.00'
+				elif comprobante.tipo_movimiento == 'egreso':
+					ws_expenses.append([
+						comprobante.fecha_operacion,
+						('ANULADO - ' if comprobante.estado != 'activo' else '') + comprobante.concepto,
+						comprobante.proveedor_nombre or '',
+						comprobante.proveedor_doc or '',
+						comprobante.destino_nombre or '',
+						payment_label,
+						comprobante.numero_operacion or '',
+						float(comprobante.importe or 0),
+						cashier,
+						comprobante.comprobante_url or '',
+					])
+					ws_expenses.cell(ws_expenses.max_row, 1).number_format = 'DD/MM/YYYY'
+					ws_expenses.cell(ws_expenses.max_row, 8).number_format = 'S/ #,##0.00'
+					legacy_url_cell = ws_expenses.cell(ws_expenses.max_row, 10)
+					if comprobante.comprobante_url:
+						legacy_url_cell.hyperlink = comprobante.comprobante_url
+						legacy_url_cell.style = 'Hyperlink'
+
+			for arqueo, sede, turno, usuario in rows:
+				cashier = ((usuario.nombre_completo or usuario.username) if usuario else (arqueo.id_usuario or '')).upper()
+				for legacy_expense in _safe_json_list(arqueo.gastos_json):
+					ws_expenses.append([
+						arqueo.fecha,
+						legacy_expense.get('nombre') or legacy_expense.get('tipo') or 'Gasto histórico',
+						'',
+						'',
+						legacy_expense.get('tipo') or '',
+						'',
+						'',
+						_safe_float(legacy_expense.get('monto')),
+						cashier,
+						'',
+					])
+					ws_expenses.cell(ws_expenses.max_row, 1).number_format = 'DD/MM/YYYY'
+					ws_expenses.cell(ws_expenses.max_row, 8).number_format = 'S/ #,##0.00'
+				ws_closures.append([
+					arqueo.fecha,
+					sede.nombre_sede if sede else '',
+					turno.nombre_turno if turno else (arqueo.id_turno or ''),
+					cashier,
+					_safe_float(arqueo.pos_tarjetas),
+					_safe_float(arqueo.yape),
+					_safe_float(arqueo.plin),
+					_safe_float(arqueo.efectivo),
+					_safe_float(arqueo.venta_sistema),
+					_safe_float(arqueo.efectivo_entregado),
+					_safe_float(arqueo.efectivo_dejado_caja_real),
+				])
+				ws_closures.cell(ws_closures.max_row, 1).number_format = 'DD/MM/YYYY'
+				for cell in ws_closures[ws_closures.max_row][4:]:
+					cell.number_format = 'S/ #,##0.00'
+
+			dark_fill = PatternFill('solid', fgColor='263238')
+			for sheet in wb.worksheets:
+				sheet.freeze_panes = 'A2'
+				for cell in sheet[1]:
+					cell.font = Font(bold=True, color='FFFFFF')
+					cell.fill = dark_fill
+					cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+					sheet.column_dimensions[cell.column_letter].width = max(14, min(34, len(str(cell.value)) + 3))
+				sheet.auto_filter.ref = f'A1:{sheet.cell(max(sheet.max_row, 1), sheet.max_column).coordinate}'
+			buffer = BytesIO()
+			wb.save(buffer)
+			buffer.seek(0)
+			return send_file(
+				buffer,
+				as_attachment=True,
+				download_name=f'registro_comprobantes_{date_start}_{date_end}.xlsx',
+				mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+			)
+
 		wb = Workbook()
 		ws_summary = wb.active
 		ws_summary.title = 'Resumen Ejecutivo'
@@ -4479,7 +6225,7 @@ def create_app():
 		ws_week = wb.create_sheet('Comparativo Semanal')
 		ws_month = wb.create_sheet('Comparativo Mensual')
 		dark_fill = PatternFill('solid', fgColor='263238')
-		money_fmt = '$ #,##0.00'
+		money_fmt = 'S/ #,##0.00'
 		for sheet in wb.worksheets:
 			sheet.sheet_view.showGridLines = False
 
@@ -4602,9 +6348,7 @@ def create_app():
 
 		month_param = request.args.get('month', '').strip()
 		if not month_param:
-			# por defecto mes actual
-			now = datetime.utcnow()
-			month_param = now.strftime('%Y-%m')
+			month_param = _get_selected_app_date().strftime('%Y-%m')
 
 		try:
 			year_str, mon_str = month_param.split('-')
@@ -4766,10 +6510,19 @@ def create_app():
 				if recordatorio:
 					db.session.delete(recordatorio)
 			elif tipo_form == 'usuario':
+				if current_user.rol_nombre != 'admin_general':
+					return _forbidden_redirect()
 				new_id = request.form.get('id_usuario', '').strip()
 				new_username = request.form.get('username', '').strip()
+				new_password = request.form.get('password', '')
 				if not new_id or not new_username:
 					flash('ID y username son obligatorios.', 'error')
+					return redirect(url_for('ajustes'))
+				if len(new_id) > 50 or len(new_username) > 50:
+					flash('ID y username deben tener como máximo 50 caracteres.', 'error')
+					return redirect(url_for('ajustes'))
+				if len(new_password) < 8:
+					flash('La contraseña inicial debe tener al menos 8 caracteres.', 'error')
 					return redirect(url_for('ajustes'))
 				if Usuario.query.filter_by(id_usuario=new_id).first():
 					flash('El ID de usuario ya existe.', 'error')
@@ -4777,17 +6530,36 @@ def create_app():
 				if Usuario.query.filter(db.func.lower(Usuario.username) == new_username.lower()).first():
 					flash('El username ya existe.', 'error')
 					return redirect(url_for('ajustes'))
+				try:
+					id_rol = int(request.form.get('id_rol', ''))
+					id_sede = int(request.form.get('id_sede', ''))
+				except (TypeError, ValueError):
+					flash('Selecciona un rol y una sede válidos.', 'error')
+					return redirect(url_for('ajustes'))
+				id_turno = request.form.get('id_turno', '').strip()
+				if not db.session.get(Rol, id_rol) or not db.session.get(Sede, id_sede) or not db.session.get(Turno, id_turno):
+					flash('El rol, la sede o el turno seleccionado ya no existe.', 'error')
+					return redirect(url_for('ajustes'))
+				full_name = request.form.get('nombre_completo', '').strip()
+				email = request.form.get('email', '').strip()
+				if len(full_name) > 120 or len(email) > 120:
+					flash('El nombre completo o correo supera el máximo permitido.', 'error')
+					return redirect(url_for('ajustes'))
 				db.session.add(
 					Usuario(
 						id_usuario=new_id,
 						username=new_username,
-						password_hash=generate_password_hash(request.form.get('password', '123456')),
-						id_rol=int(request.form.get('id_rol')),
-						id_sede=int(request.form.get('id_sede')),
-						id_turno=request.form.get('id_turno'),
+						password_hash=generate_password_hash(new_password),
+						nombre_completo=full_name or None,
+						email=email or None,
+						id_rol=id_rol,
+						id_sede=id_sede,
+						id_turno=id_turno,
 					)
 				)
 			elif tipo_form == 'update_usuario':
+				if current_user.rol_nombre != 'admin_general':
+					return _forbidden_redirect()
 				old_id = request.form.get('old_id_usuario', '').strip()
 				new_id = request.form.get('id_usuario', '').strip()
 				new_username = request.form.get('username', '').strip()
@@ -4815,8 +6587,16 @@ def create_app():
 					flash('El username ya esta en uso.', 'error')
 					return redirect(url_for('ajustes'))
 
+				full_name = request.form.get('nombre_completo', '').strip()
+				email = request.form.get('email', '').strip()
 				if len(new_id) > 50 or len(new_username) > 50:
-					flash('ID y username deben tener como maximo 50 caracteres.', 'error')
+					flash('ID y username deben tener como máximo 50 caracteres.', 'error')
+					return redirect(url_for('ajustes'))
+				if len(full_name) > 120 or len(email) > 120:
+					flash('El nombre completo o correo supera el máximo permitido.', 'error')
+					return redirect(url_for('ajustes'))
+				if new_password and len(new_password) < 8:
+					flash('La nueva contraseña debe tener al menos 8 caracteres.', 'error')
 					return redirect(url_for('ajustes'))
 				try:
 					id_rol = int(request.form.get('id_rol', usuario.id_rol))
@@ -4832,6 +6612,10 @@ def create_app():
 				editing_self = current_user.id_usuario == old_id
 				try:
 					usuario.username = new_username
+					if 'nombre_completo' in request.form:
+						usuario.nombre_completo = full_name or None
+					if 'email' in request.form:
+						usuario.email = email or None
 					usuario.id_rol = id_rol
 					usuario.id_sede = id_sede
 					usuario.id_turno = id_turno
@@ -4850,7 +6634,26 @@ def create_app():
 					login_user(usuario, remember=True, fresh=session.get('_fresh', False))
 				flash('Usuario actualizado correctamente.', 'ok')
 				return redirect(url_for('ajustes'))
+			elif tipo_form == 'toggle_usuario_estado':
+				if current_user.rol_nombre != 'admin_general':
+					return _forbidden_redirect()
+				user_id = request.form.get('id_usuario', '').strip()
+				active_value = request.form.get('activo', '').strip().lower()
+				if active_value not in {'0', '1'}:
+					flash('El estado de usuario no es válido.', 'error')
+					return redirect(url_for('ajustes'))
+				usuario = db.session.get(Usuario, user_id) if user_id else None
+				if not usuario:
+					flash('No se encontró el usuario.', 'error')
+					return redirect(url_for('ajustes'))
+				if user_id == current_user.id_usuario and active_value == '0':
+					flash('No puedes desactivar tu propio usuario mientras tienes la sesión abierta.', 'error')
+					return redirect(url_for('ajustes'))
+				usuario.activo = active_value == '1'
+				flash('Estado del usuario actualizado.', 'ok')
 			elif tipo_form == 'delete_usuario':
+				if current_user.rol_nombre != 'admin_general':
+					return _forbidden_redirect()
 				user_id = request.form.get('id_usuario', '').strip()
 				if not user_id:
 					flash('Usuario invalido.', 'error')
@@ -4867,12 +6670,157 @@ def create_app():
 				ChecklistPedido.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
 				MovimientoInventario.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
 				ArqueoCaja.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
+				ArqueoCaja.query.filter_by(cerrado_por=user_id).update({'cerrado_por': None})
+				ArqueoCaja.query.filter_by(apertura_confirmada_por=user_id).update({'apertura_confirmada_por': None})
+				ArqueoComprobante.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
+				ArqueoComprobanteHistorial.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
+				ArqueoCajaHistorial.query.filter_by(usuario_id=user_id).update({'usuario_id': None})
 				PlantillaChecklistItem.query.filter_by(id_usuario=user_id).delete()
 				DetallePedido.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
 				db.session.delete(usuario)
 				db.session.commit()
 				flash('Usuario eliminado correctamente.', 'ok')
 				return redirect(url_for('ajustes'))
+			elif tipo_form in {'proveedor_atajo_add', 'proveedor_atajo_delete'}:
+				if current_user.rol_nombre != 'admin_general':
+					return _forbidden_redirect()
+				if tipo_form == 'proveedor_atajo_add':
+					try:
+						proveedor_id = int(request.form.get('id_proveedor', ''))
+					except (TypeError, ValueError):
+						flash('Selecciona un proveedor válido para el acceso rápido.', 'error')
+						return redirect(url_for('ajustes'))
+					proveedor = db.session.get(Proveedor, proveedor_id)
+					atajo = request.form.get('atajo', '').strip()
+					if not proveedor or not proveedor.activo or not atajo or len(atajo) > 100:
+						flash('El proveedor y un acceso rápido de hasta 100 caracteres son obligatorios.', 'error')
+						return redirect(url_for('ajustes'))
+					normalized, _ = _catalog_keys(atajo)
+					if not normalized:
+						flash('Escribe un acceso rápido válido.', 'error')
+						return redirect(url_for('ajustes'))
+					if ProveedorAccesoRapido.query.filter_by(clave_normalizada=normalized[:100]).first():
+						flash('Ese acceso rápido ya está registrado.', 'error')
+						return redirect(url_for('ajustes'))
+					db.session.add(ProveedorAccesoRapido(
+						id_proveedor=proveedor_id,
+						atajo=atajo,
+						clave_normalizada=normalized[:100],
+					))
+				else:
+					try:
+						shortcut_id = int(request.form.get('id_acceso', ''))
+					except (TypeError, ValueError):
+						flash('El acceso rápido no es válido.', 'error')
+						return redirect(url_for('ajustes'))
+					shortcut = db.session.get(ProveedorAccesoRapido, shortcut_id)
+					if not shortcut:
+						flash('No se encontró el acceso rápido.', 'error')
+						return redirect(url_for('ajustes'))
+					db.session.delete(shortcut)
+			elif tipo_form in {'catalogo_add', 'catalogo_update', 'catalogo_deactivate', 'catalogo_merge'}:
+				if current_user.rol_nombre != 'admin_general':
+					return _forbidden_redirect()
+				catalog_type = request.form.get('catalogo_tipo', '').strip()
+				if catalog_type == 'proveedor':
+					model, id_field = Proveedor, 'id_proveedor'
+					name_field = 'nombre_razon_social'
+				elif catalog_type == 'concepto':
+					model, id_field = CatalogoConceptoEgreso, 'id_concepto'
+					name_field = 'nombre'
+				elif catalog_type == 'concepto_ingreso':
+					model, id_field = CatalogoConceptoIngreso, 'id_concepto_ingreso'
+					name_field = 'nombre'
+				elif catalog_type == 'destino':
+					model, id_field = CatalogoDestinoEgreso, 'id_destino'
+					name_field = 'nombre'
+				else:
+					flash('Catálogo no válido.', 'error')
+					return redirect(url_for('ajustes'))
+
+				if tipo_form == 'catalogo_merge':
+					try:
+						source_id = int(request.form.get('id_origen', ''))
+						target_id = int(request.form.get('id_destino', ''))
+					except ValueError:
+						flash('Selecciona dos registros válidos para fusionar.', 'error')
+						return redirect(url_for('ajustes'))
+					source = db.session.get(model, source_id)
+					target = db.session.get(model, target_id)
+					if not source or not target or source_id == target_id:
+						flash('No se pudo fusionar el catálogo seleccionado.', 'error')
+						return redirect(url_for('ajustes'))
+					if catalog_type == 'proveedor':
+						ArqueoComprobante.query.filter_by(proveedor_id=source_id).update(
+							{ArqueoComprobante.proveedor_id: target_id}, synchronize_session=False,
+						)
+						Producto.query.filter_by(proveedor_id=source_id).update(
+							{Producto.proveedor_id: target_id}, synchronize_session=False,
+						)
+					elif catalog_type == 'concepto':
+						ArqueoComprobante.query.filter_by(id_concepto=source_id).update(
+							{ArqueoComprobante.id_concepto: target_id}, synchronize_session=False,
+						)
+					elif catalog_type == 'concepto_ingreso':
+						ArqueoComprobante.query.filter_by(id_concepto_ingreso=source_id).update(
+							{ArqueoComprobante.id_concepto_ingreso: target_id}, synchronize_session=False,
+						)
+					else:
+						ArqueoComprobante.query.filter_by(destino_id=source_id).update(
+							{ArqueoComprobante.destino_id: target_id}, synchronize_session=False,
+						)
+					source.activo = False
+				else:
+					try:
+						item_id = int(request.form.get('id_registro', '0'))
+					except ValueError:
+						item_id = 0
+					item = db.session.get(model, item_id) if item_id else None
+					if tipo_form != 'catalogo_add' and not item:
+						flash('No se encontró el registro del catálogo.', 'error')
+						return redirect(url_for('ajustes'))
+					if tipo_form == 'catalogo_deactivate':
+						item.activo = False
+					else:
+						name = request.form.get('nombre', '').strip()
+						if not name:
+							flash('El nombre del catálogo es obligatorio.', 'error')
+							return redirect(url_for('ajustes'))
+						if catalog_type == 'proveedor':
+							document = request.form.get('doc_numero', '').strip()
+							if not _valid_peruvian_document(document):
+								flash('El proveedor requiere DNI de 8 dígitos o RUC de 11 dígitos.', 'error')
+								return redirect(url_for('ajustes'))
+							duplicate = Proveedor.query.filter(
+								Proveedor.doc_numero == document,
+								Proveedor.id_proveedor != (item.id_proveedor if item else 0),
+							).first()
+							if duplicate:
+								flash('Ya existe un proveedor con ese documento.', 'error')
+								return redirect(url_for('ajustes'))
+							setattr(item, name_field, name[:160]) if item else db.session.add(
+								Proveedor(nombre_razon_social=name[:160], doc_numero=document)
+							)
+							if item:
+								item.doc_numero = document
+						else:
+							normalized, _ = _catalog_keys(name)
+							duplicate = model.query.filter(
+								model.clave_normalizada == normalized,
+								getattr(model, id_field) != (getattr(item, id_field) if item else 0),
+							).first()
+							if duplicate:
+								flash('Ya existe un registro equivalente en ese catálogo.', 'error')
+								return redirect(url_for('ajustes'))
+							max_length = 160 if catalog_type in {'concepto', 'concepto_ingreso'} else 100
+							if item:
+								setattr(item, name_field, name[:max_length])
+								item.clave_normalizada = normalized[:max_length]
+							else:
+								db.session.add(model(
+									nombre=name[:max_length],
+									clave_normalizada=normalized[:max_length],
+								))
 			elif tipo_form == 'sede_base':
 				# Actualizar monto inicial base esperado para una sede (solo admin_general lo hace)
 				if current_user.rol_nombre != 'admin_general':
@@ -4904,6 +6852,7 @@ def create_app():
 		turnos = Turno.query.order_by(Turno.nombre_turno).all()
 		usuarios = Usuario.query.order_by(Usuario.username).all()
 		recordatorios = RecordatorioCierre.query.order_by(RecordatorioCierre.id_sede, RecordatorioCierre.id_turno).all()
+		proveedores = Proveedor.query.order_by(Proveedor.nombre_razon_social).all()
 		return render_template(
 			'admin/ajustes.html',
 			allowed_views=_allowed_views(current_user),
@@ -4912,6 +6861,11 @@ def create_app():
 			turnos=turnos,
 			usuarios=usuarios,
 			recordatorios=recordatorios,
+			proveedores=proveedores,
+			proveedor_atajos=ProveedorAccesoRapido.query.order_by(ProveedorAccesoRapido.atajo).all(),
+			conceptos=CatalogoConceptoEgreso.query.order_by(CatalogoConceptoEgreso.nombre).all(),
+			conceptos_ingreso=CatalogoConceptoIngreso.query.order_by(CatalogoConceptoIngreso.nombre).all(),
+			destinos_egreso=CatalogoDestinoEgreso.query.order_by(CatalogoDestinoEgreso.nombre).all(),
 			sede_names={s.id_sede: s.nombre_sede for s in sedes},
 			turno_names={t.id_turno: t.nombre_turno for t in turnos},
 		)

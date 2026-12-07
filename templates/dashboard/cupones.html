@@ -6,7 +6,7 @@
 <script defer src="{{ url_for('static', filename='js/cupones.js') }}"></script>
 
 <header class="coupon-heading">
-    <div><p class="eyebrow">🎟️ Operaciones</p><h1>Validador de cupones</h1><p class="muted">Genera, registra, consulta y confirma vales de consumo.</p></div>
+    <div><p class="eyebrow"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-ticket"></use></svg> Operaciones</p><h1>Validador de cupones</h1><p class="muted">Genera, registra, consulta y confirma vales de consumo.</p></div>
     <a class="btn-outline" href="{{ url_for('coupon_export') }}">Exportar CSV</a>
 </header>
 <div class="coupon-stats">
@@ -20,8 +20,8 @@
         <h2>Leer y canjear</h2>
         <p class="muted">Incluye el código de barras completo y enfocado. La lectura es automática.</p>
         <div class="coupon-scan-actions">
-            <button type="button" id="coupon-image-button">Cargar imagen</button>
-            <button type="button" id="coupon-camera-button">Cámara</button>
+            <button type="button" id="coupon-image-button"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-folder"></use></svg><span>Cargar imagen</span></button>
+            <button type="button" id="coupon-camera-button"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-camera"></use></svg><span>Cámara</span></button>
             <input id="coupon-image-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
         </div>
         <div id="coupon-preview" class="coupon-preview">Sin imagen ni cámara activa.</div>
