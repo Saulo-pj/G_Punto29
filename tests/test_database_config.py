@@ -1,4 +1,6 @@
 import unittest
+import os
+from unittest.mock import patch
 
 from database_config import database_uri
 
@@ -25,6 +27,35 @@ class TestDatabaseConfig(unittest.TestCase):
                 engine = create_engine(database_uri(scheme + '://user:pass@localhost/test'))
                 self.assertEqual(engine.dialect.driver, 'psycopg')
                 engine.dispose()
+
+    def test_production_requires_postgres_database_url(self):
+        from app import create_app
+        with patch.dict(os.environ, {
+            'RAILWAY_ENVIRONMENT': 'production',
+            'DATABASE_URL': '',
+            'SECRET_KEY': 'test-production-secret',
+        }):
+            with self.assertRaisesRegex(RuntimeError, 'DATABASE_URL is required'):
+                create_app()
+        with patch.dict(os.environ, {
+            'RAILWAY_ENVIRONMENT': 'production',
+            'DATABASE_URL': 'sqlite:///ephemeral.db',
+            'SECRET_KEY': 'test-production-secret',
+        }):
+            with self.assertRaisesRegex(RuntimeError, 'PostgreSQL DATABASE_URL'):
+                create_app()
+
+    def test_production_requires_private_drive_configuration(self):
+        from app import create_app
+        with patch.dict(os.environ, {
+            'RAILWAY_ENVIRONMENT': 'production',
+            'DATABASE_URL': 'postgresql://user:pass@localhost/punto29',
+            'SECRET_KEY': 'test-production-secret',
+            'GOOGLE_SERVICE_ACCOUNT_JSON': '',
+            'GOOGLE_DRIVE_FOLDER_ID': 'folder_test_29',
+        }):
+            with self.assertRaisesRegex(RuntimeError, 'GOOGLE_SERVICE_ACCOUNT_JSON'):
+                create_app()
 
 
 class TestHealth(unittest.TestCase):

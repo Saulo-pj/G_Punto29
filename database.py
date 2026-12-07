@@ -150,6 +150,7 @@ class Usuario(UserMixin, db.Model):
 	direccion = db.Column(db.String(180))
 	bio = db.Column(db.String(240))
 	foto_perfil_url = db.Column(db.String(500))
+	activo = db.Column(db.Boolean, nullable=False, default=True)
 	id_rol = db.Column(db.Integer, db.ForeignKey('roles.id_rol'))
 	id_sede = db.Column(db.Integer, db.ForeignKey('sedes.id_sede'))
 	id_turno = db.Column(db.String(20), db.ForeignKey('turnos.id_turno'))
@@ -254,6 +255,25 @@ class Proveedor(db.Model):
 	doc_numero = db.Column(db.String(11), unique=True, index=True)
 	activo = db.Column(db.Boolean, nullable=False, default=True)
 	creado_en = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+	accesos_rapidos = db.relationship(
+		'ProveedorAccesoRapido',
+		back_populates='proveedor',
+		cascade='all, delete-orphan',
+	)
+
+
+class ProveedorAccesoRapido(db.Model):
+	__tablename__ = 'proveedores_accesos_rapidos'
+	id_acceso = db.Column(db.Integer, primary_key=True)
+	id_proveedor = db.Column(
+		db.Integer,
+		db.ForeignKey('proveedores.id_proveedor', ondelete='CASCADE'),
+		nullable=False,
+		index=True,
+	)
+	atajo = db.Column(db.String(100), nullable=False)
+	clave_normalizada = db.Column(db.String(100), nullable=False, unique=True, index=True)
+	proveedor = db.relationship('Proveedor', back_populates='accesos_rapidos')
 
 
 class CatalogoConceptoEgreso(db.Model):

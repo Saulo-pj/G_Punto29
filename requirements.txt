@@ -2,8 +2,10 @@ Flask
 Flask-SQLAlchemy
 Flask-Login
 python-dotenv
+tzdata
 psycopg[binary]
 openpyxl
 gunicorn
 Pillow
 zxing-cpp
+google-auth[requests]

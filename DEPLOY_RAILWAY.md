@@ -7,8 +7,11 @@
 
 ## Variables de entorno
 - `SECRET_KEY`: clave larga y privada.
-- `DATABASE_URL`: la entrega Railway Postgres.
+- `DATABASE_URL`: la entrega Railway Postgres. En producción, el proceso falla al iniciar si falta o apunta a SQLite, para evitar guardar datos en el filesystem efímero.
 - `FLASK_DEBUG=0` en produccion.
+- `PORT`: Railway la asigna automáticamente; el `Procfile` enlaza Gunicorn a `0.0.0.0:$PORT`.
+- `GOOGLE_SERVICE_ACCOUNT_JSON`: JSON completo de la cuenta de servicio de Google, almacenado como variable secreta.
+- `GOOGLE_DRIVE_FOLDER_ID`: ID de la carpeta de Drive compartida con la cuenta de servicio.
 
 ## Arranque
 - El proyecto usa `Procfile` con:
@@ -18,6 +21,7 @@
   conservando usuario, clave, servidor y parametros.
 - `railway.json` configura `/health`: comprueba que la app y la base respondan
   antes de considerar saludable un despliegue.
+- `Procfile` inicia Gunicorn con el worker threaded que usa la aplicación.
 - Si aparece `ModuleNotFoundError: No module named 'psycopg'`, comprobar que
   Railway construya el ultimo commit de `main`; repetir el despliegue de una
   version anterior puede reutilizar dependencias que no incluyen ese controlador.
@@ -42,3 +46,9 @@
 4. Copiar `DATABASE_URL` a las variables del servicio web.
 5. Definir `SECRET_KEY`.
 6. Desplegar.
+
+## Archivos e imágenes
+- La integración de Drive usa una cuenta de servicio y cargas reanudables; los archivos no se hacen públicos y se sirven mediante rutas autenticadas de la aplicación.
+- Habilitar Google Drive API y dar permiso de Editor a la cuenta de servicio sobre la carpeta. El arranque de producción falla si falta o es inválida alguna variable de Drive.
+- En producción, si falla la subida de un adjunto de caja, el movimiento no se confirma. En desarrollo local se mantiene el almacenamiento privado de perfil como alternativa; no usar ese fallback local en Railway.
+- Antes de abrir el servicio, hacer una subida y lectura de prueba en una cuenta/carpeta de staging. Los tests locales simulan la API y no verifican las credenciales remotas de Railway.

@@ -22,7 +22,7 @@
 
     document.querySelectorAll('.inline-edit summary').forEach(function (summary) {
         summary.classList.add('edit-pencil');
-        summary.textContent = '✏️';
+        summary.innerHTML = '<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-edit"></use></svg>';
         summary.title = 'Editar registro';
         summary.setAttribute('aria-label', 'Editar registro');
     });

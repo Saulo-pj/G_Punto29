@@ -8,6 +8,7 @@
   const operationalPaths = new Set(['/pedidos', '/checklist', '/arqueo']);
   const channel = 'BroadcastChannel' in window ? new BroadcastChannel('p29-sync') : null;
   let database, running = false, pending = 0, blocked = false, dirty = false;
+  let changeNotice = null, changeNoticeTimer = null;
   const ready = new Promise((resolve, reject) => {
     const request = indexedDB.open('p29-local-v1', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('outbox', { keyPath: 'id' });
@@ -35,6 +36,138 @@
     const item = document.createElement('div');
     item.className = 'app-toast'; item.textContent = text; region.append(item);
     setTimeout(() => item.remove(), 5000);
+  }
+  function describeChange(row) {
+    const path = new URL(row.url, location.href).pathname;
+    const moduleName = path === '/arqueo' ? 'Arqueo' : path === '/pedidos' ? 'Pedidos' : path === '/checklist' ? 'Checklist' : 'Aplicación';
+    const fieldLabels = {
+      monto_inicial: 'Monto de apertura',
+      gastos: 'Gastos',
+      pos_tarjetas: 'POS / tarjetas',
+      yape: 'Yape',
+      plin: 'Plin',
+      efectivo: 'Efectivo',
+      venta_sistema: 'Venta POS',
+      efectivo_entregado: 'Efectivo entregado',
+      efectivo_dejado_caja_real: 'Efectivo dejado en caja',
+      observaciones: 'Observaciones',
+      cantidad_pedida: 'Cantidad pedida',
+      cantidad_entregada: 'Cantidad entregada',
+      enviar_linea: 'Despacho',
+      id_detalle: 'Producto',
+    };
+    const labelField = name => fieldLabels[name] || name.replace(/[_\[\]]+/g, ' ');
+    if (row.json) {
+      let payload;
+      try { payload = JSON.parse(row.body); } catch (_) { return `${moduleName} · Cambio guardado`; }
+      if (path !== '/arqueo') return `${moduleName} · Cambio guardado`;
+      const section = payload.section || 'partial';
+      const fields = payload.fields && typeof payload.fields === 'object' ? Object.keys(payload.fields).map(labelField) : [];
+      if (section === 'partial') {
+        const stage = payload.stage ? ` · Etapa ${payload.stage}` : '';
+        return `${moduleName}${stage}: ${fields.length ? fields.join(', ') : 'cambios guardados'}`;
+      }
+      if (section === 'confirmar_detallado') {
+        return `${moduleName} · Confirmó cierre de ${payload.fields && payload.fields.tipo_movimiento === 'ingreso' ? 'ingresos' : 'egresos'} detallados`;
+      }
+      const sectionLabels = {
+        apertura: 'Confirmó apertura de caja',
+        confirmar_operacion: 'Confirmó operación',
+        confirmar_auditoria: 'Confirmó auditoría',
+        confirmar_cierre: 'Confirmó cierre de caja',
+        editar_etapa: `Abrió etapa ${payload.stage || ''} para edición`,
+        confirmar_edicion_etapa: `Confirmó cambios de etapa ${payload.stage || ''}`,
+      };
+      return `${moduleName} · ${sectionLabels[section] || 'Actualizó el arqueo'}${fields.length ? ` · ${fields.join(', ')}` : ''}`;
+    }
+    const values = new Map(Array.isArray(row.body) ? row.body : []);
+    const actionLabels = {
+      qty_set: 'Actualizó cantidades',
+      save_dispatch_line: 'Actualizó despacho',
+      send_checklist: 'Envió checklist',
+    };
+    const fields = Array.from(values.keys())
+      .filter(name => !['action', 'csrf_token', '_client_id'].includes(name))
+      .map(labelField);
+    const action = actionLabels[values.get('action')] || 'Guardó cambios';
+    return `${moduleName} · ${action}${fields.length ? ` · ${[...new Set(fields)].join(', ')}` : ''}`;
+  }
+  function showChangeDetails(records) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'local-first-details-dialog';
+    const title = document.createElement('h2');
+    title.textContent = 'Detalle de cambios';
+    const list = document.createElement('ul');
+    records.forEach(record => {
+      const item = document.createElement('li');
+      const description = document.createElement('strong');
+      description.textContent = record.description;
+      const details = document.createElement('small');
+      const date = record.date ? `${record.date} · ` : '';
+      details.textContent = `${date}${record.status === 'synced' ? 'Sincronizado' : 'Pendiente de sincronización'}`;
+      item.append(description, details);
+      list.append(item);
+    });
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = 'Cerrar';
+    close.addEventListener('click', () => dialog.close());
+    dialog.append(title, list, close);
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.showModal();
+  }
+  function notifyChangeRecords(records) {
+    if (!records.length) return;
+    const region = document.getElementById('toast-region');
+    if (!region) return;
+    if (!changeNotice) {
+      const item = document.createElement('div');
+      item.className = 'app-toast';
+      item.setAttribute('role', 'status');
+      const message = document.createElement('span');
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'app-toast-more';
+      more.textContent = 'Ver más';
+      item.append(message, more);
+      region.append(item);
+      changeNotice = { item, message, more, records: new Map() };
+      more.addEventListener('click', () => showChangeDetails([...changeNotice.records.values()]));
+    }
+    records.forEach(record => {
+      const previous = changeNotice.records.get(record.id);
+      changeNotice.records.set(record.id, {
+        ...record,
+        status: record.status === 'synced' || (previous && previous.status === 'synced') ? 'synced' : 'pending',
+      });
+    });
+    const allRecords = [...changeNotice.records.values()];
+    const completed = allRecords.filter(record => record.status === 'synced').length;
+    const waiting = allRecords.length - completed;
+    if (!waiting) {
+      changeNotice.message.textContent = allRecords.length === 1 ? 'Se realizó 1 cambio' : `Se realizaron ${allRecords.length} cambios`;
+    } else if (!completed) {
+      changeNotice.message.textContent = allRecords.length === 1
+        ? '1 cambio guardado localmente · pendiente de sincronización'
+        : `${allRecords.length} cambios guardados localmente · pendientes de sincronización`;
+    } else {
+      changeNotice.message.textContent = `${completed} cambios realizados · ${waiting} pendientes de sincronización`;
+    }
+    if (changeNoticeTimer) clearTimeout(changeNoticeTimer);
+    changeNoticeTimer = setTimeout(() => {
+      if (changeNotice) changeNotice.item.remove();
+      changeNotice = null;
+      changeNoticeTimer = null;
+    }, 5000);
+  }
+  function notifyChanges(rows, status) {
+    notifyChangeRecords(rows.map(row => ({
+      id: row.id,
+      date: row.date,
+      description: describeChange(row),
+      status,
+    })));
   }
   async function status() {
     pending = (await rows()).length;
@@ -102,6 +235,7 @@
     if (running || !navigator.onLine || blocked) return;
     running = true;
     let count = 0;
+    const syncedRows = [];
     try {
       const work = async () => {
         let batch = await rows();
@@ -117,12 +251,20 @@
           }
           catch (error) { if (error.response) { blocked = true; toast(error.message); } break; }
           await store('readwrite', s => s.delete(row.id)); count++;
+          syncedRows.push(row);
           batch = await rows();
         }
       };
       try { if (navigator.locks) await navigator.locks.request('p29-outbox', work); else await work(); }
       catch (_) { /* Offline/auth failures leave the durable outbox intact. */ }
-      if (count) { toast('Cambios sincronizados correctamente'); channel?.postMessage({ owner, type: 'synced' }); window.dispatchEvent(new CustomEvent('p29-synced')); }
+      if (count) {
+        notifyChanges(syncedRows, 'synced');
+        const changes = syncedRows.map(row => ({
+          id: row.id, date: row.date, description: describeChange(row), status: 'synced',
+        }));
+        channel?.postMessage({ owner, type: 'synced', changes });
+        window.dispatchEvent(new CustomEvent('p29-synced', { detail: { changes } }));
+      }
     } finally { running = false; await status(); }
   }
   async function save(url, init) {
@@ -135,8 +277,8 @@
     const row = { id: crypto.randomUUID(), owner, source: clientId, url: target.href, date: window.OPERATION_DATE, body, json, created: nextCreated };
     await store('readwrite', s => s.put(row));
     void status();
+    notifyChanges([row], 'pending');
     // Resolve immediately after durable local storage; the server is asynchronous.
-    toast('Guardado en este dispositivo · pendiente de sincronización');
     void drain();
     return { queued: true, ok: true, status: 202 };
   }
@@ -151,7 +293,9 @@
   window.fetch = async (url, init = {}) => {
     const target = new URL(typeof url === 'string' ? url : url.url, location.href);
     const method = (init.method || (url instanceof Request ? url.method : 'GET')).toUpperCase();
-    if (target.origin === location.origin && target.pathname === '/arqueo' && method === 'POST' && typeof init.body === 'string') return save(target.href, init);
+    if (target.origin === location.origin && target.pathname === '/arqueo' && method === 'POST' && typeof init.body === 'string') {
+      if (JSON.parse(init.body).section === 'partial') return save(target.href, init);
+    }
     if (target.origin !== location.origin || !['POST','PUT','PATCH','DELETE'].includes(method)) return nativeFetch(url, init);
     const headers = new Headers(init.headers || {});
     headers.set('X-CSRFToken', window.CSRF_TOKEN);
@@ -177,7 +321,12 @@
   window.addEventListener('online', () => { blocked = false; void drain(); });
   window.addEventListener('offline', () => { void status(); });
   setInterval(() => { if (pending && navigator.onLine && !blocked) void drain(); }, 15000);
-  channel?.addEventListener('message', event => { if (event.data.owner === owner) { void status(); toast('Datos actualizados en otra pestaña'); } });
+  channel?.addEventListener('message', event => {
+    if (event.data.owner !== owner) return;
+    void status();
+    if (Array.isArray(event.data.changes) && event.data.changes.length) notifyChangeRecords(event.data.changes);
+    else toast('Datos actualizados en otra pestaña');
+  });
   document.addEventListener('DOMContentLoaded', async () => {
     window.addEventListener('p29-synced', async () => {
       if (!(await rows()).length && document.querySelector('.send-wrap button[data-queued],.pedidos-send-form button:disabled')) location.reload();

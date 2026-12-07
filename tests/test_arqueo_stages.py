@@ -4,6 +4,7 @@ import unittest
 import subprocess
 import os
 import tempfile
+from io import BytesIO
 from pathlib import Path
 from datetime import date, datetime
 from unittest.mock import patch
@@ -39,32 +40,50 @@ class TestArqueoStages(unittest.TestCase):
 
     def operation(self):
         self.post('apertura', {'monto_inicial': 200})
-        self.post('confirmar_detallado', {'tipo_movimiento': 'egreso'}, stage=2)
-        self.post('confirmar_detallado', {'tipo_movimiento': 'ingreso'}, stage=2)
         self.post(fields={'efectivo': 500, 'venta_sistema': 320, 'observaciones': 'Turno noche'}, stage=2)
 
     def test_opening_empty_zero_and_persisted_readonly(self):
         self.post('apertura', status=400)
         self.post('apertura', {'monto_inicial': 0})
-        self.post(fields={'efectivo': 0, 'venta_sistema': 0}, stage=2, status=409)
-        self.post('confirmar_detallado', {'tipo_movimiento': 'egreso'}, stage=2)
-        self.post('confirmar_detallado', {'tipo_movimiento': 'ingreso'}, stage=2)
+        readiness = self.cash.get('/api/arqueo/comprobantes?sede=2&turno=NOCHE&estado=1').json
+        self.assertTrue(readiness['egresos_detallados_listos'])
+        self.assertTrue(readiness['ingresos_detallados_listos'])
+        self.assertFalse(readiness['egresos_con_registros'])
+        self.assertFalse(readiness['ingresos_con_registros'])
         self.post(fields={'efectivo': 0, 'venta_sistema': 0}, stage=2)
-        self.post(fields={'efectivo': 500}, stage=2)
+        self.post('confirmar_operacion')
         self.post('confirmar_operacion')
         page = self.cash.get(self.url).get_data(as_text=True)
         self.assertIn('var activeStage = 3;', page)
         self.assertIn('var stageConfirmed = [false, true, true, false, false]', page)
+        state = self.cash.get('/api/arqueo/comprobantes?sede=2&turno=NOCHE&estado=1').json
+        self.assertTrue(state['egresos_detallados_confirmados'])
+        self.assertTrue(state['ingresos_detallados_confirmados'])
+        self.assertEqual(state['active_stage'], 3)
         self.post(fields={'efectivo': 999}, stage=2, status=409)
         self.post('editar_etapa', stage=2, status=403)
         self.post('editar_etapa', stage=2, client=self.sala, status=403)
         self.post('apertura', {'monto_inicial': 100}, status=409)
         with self.app.app_context():
             self.assertEqual(ArqueoCaja.query.one().monto_inicial, 0)
-            self.assertEqual(ArqueoCaja.query.one().efectivo, 500)
+            self.assertEqual(ArqueoCaja.query.one().efectivo, 0)
 
     def test_channels_stay_locked_until_both_detail_sections_are_confirmed(self):
         self.post('apertura', {'monto_inicial': 200})
+        with self.app.app_context():
+            closure = ArqueoCaja.query.one()
+            for kind in ('egreso', 'ingreso'):
+                db.session.add(ArqueoComprobante(
+                    id_arqueo=closure.id_arqueo,
+                    tipo_movimiento=kind,
+                    fecha_operacion=closure.fecha,
+                    concepto='Prueba',
+                    medio_pago='efectivo',
+                    importe=10,
+                    estado='activo',
+                    id_usuario='cash',
+                ))
+            db.session.commit()
         self.post(fields={'efectivo': 500}, stage=2, status=409)
         self.post('confirmar_operacion', status=409)
         self.post('confirmar_detallado', {'tipo_movimiento': 'egreso'}, stage=2)
@@ -103,6 +122,20 @@ class TestArqueoStages(unittest.TestCase):
             'accion': 'anular', 'id_comprobante': str(receipt_id),
         }, headers=headers)
         self.assertEqual(rejected_income.status_code, 409)
+
+    def test_receipt_attachment_without_drive_reports_warning(self):
+        self.post('apertura', {'monto_inicial': 200})
+        image_path = Path(__file__).resolve().parents[1] / 'static' / 'img' / 'LogoBlanco.png'
+        response = self.cash.post('/api/arqueo/comprobantes?sede=2&turno=NOCHE', data={
+            'tipo_movimiento': 'ingreso',
+            'concepto': 'Ingreso con adjunto',
+            'tipo_comprobante': 'Boleta',
+            'medio_pago': 'efectivo',
+            'importe': '12.00',
+            'adjunto': (BytesIO(image_path.read_bytes()), 'recibo.png'),
+        }, headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+        self.assertIn('almacenamiento de adjuntos no está disponible', response.json['warning'])
 
     def test_receipt_writes_rejected_after_operation_confirmation(self):
         self.operation()
@@ -279,6 +312,14 @@ class TestArqueoStages(unittest.TestCase):
         page = self.cash.get(self.url).get_data(as_text=True)
         result = subprocess.run(['node', 'tests/arqueo_dom_test.js'],
             input=json.dumps({'html': page, 'mode': 'readonly'}), text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_other_stage_edit_explains_receipt_lock(self):
+        self.operation()
+        self.post('editar_etapa', stage=1, client=self.general)
+        page = self.general.get(self.url + '&etapa=2').get_data(as_text=True)
+        result = subprocess.run(['node', 'tests/arqueo_dom_test.js'],
+            input=json.dumps({'html': page, 'mode': 'locked-other-stage'}), text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 

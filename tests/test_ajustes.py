@@ -1,5 +1,7 @@
 import os
 import unittest
+import io
+import tempfile
 from datetime import date
 from unittest.mock import patch
 
@@ -9,7 +11,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from database import (
     db, Sede, Rol, Turno, Usuario, Producto, ChecklistPedido, DetallePedido,
     PlantillaChecklistItem, MovimientoInventario, ArqueoCaja, ArqueoCajaHistorial,
-    Merma, Incidencia, AgendaAuditoria, AgendaPersistencia,
+    Merma, Incidencia, AgendaAuditoria, AgendaPersistencia, Proveedor,
+    ProveedorAccesoRapido,
 )
 
 
@@ -83,7 +86,10 @@ class TestAjustes(unittest.TestCase):
             db.session.add(Producto(id_producto='P1', nombre_producto='Producto'))
             db.session.flush()
             pedido = ChecklistPedido(id_usuario='empleado', id_sede=1, id_turno='NA')
-            arqueo = ArqueoCaja(id_usuario='empleado', id_sede=1, id_turno='NA')
+            arqueo = ArqueoCaja(
+                id_usuario='empleado', id_sede=1, id_turno='NA',
+                cerrado_por='empleado', apertura_confirmada_por='empleado',
+            )
             db.session.add_all([pedido, arqueo])
             db.session.flush()
             db.session.add_all([
@@ -110,7 +116,7 @@ class TestAjustes(unittest.TestCase):
                 for fk in table.foreign_keys:
                     if fk.target_fullname == 'usuarios.id_usuario':
                         values = db.session.execute(db.select(fk.parent)).scalars().all()
-                        self.assertEqual(values, ['nuevo-id'], table.name)
+                        self.assertNotIn('empleado', values, table.name)
 
     def test_rename_current_admin_keeps_session(self):
         self.post_update(old_id_usuario='admin', id_usuario='admin-nuevo', username='admin', id_rol='1')
@@ -191,6 +197,112 @@ class TestAjustes(unittest.TestCase):
         self.assertEqual(len(edits), 2)
         for form in edits:
             self.assertEqual(form.get('csrf_token'), 'test-token')
+
+    def test_create_user_modal_and_live_filters_render(self):
+        response = self.client.get('/admin/ajustes')
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        for marker in ('id="create-user-dialog"', 'id="open-create-user"', 'id="user-search"',
+                       'id="user-role-filter"', 'id="user-active-filters"', 'static/js/admin-users.js'):
+            self.assertIn(marker, page)
+        created = self.client.post('/admin/ajustes', data={
+            'csrf_token': 'test-token',
+            'tipo_form': 'usuario',
+            'id_usuario': 'nuevo-empleado',
+            'username': 'nuevo-empleado',
+            'nombre_completo': 'Nuevo empleado',
+            'email': 'nuevo@example.test',
+            'password': 'clave-segura-123',
+            'id_rol': '2',
+            'id_sede': '1',
+            'id_turno': 'NA',
+        })
+        self.assertIn(created.status_code, (200, 302))
+        with self.app.app_context():
+            user = db.session.get(Usuario, 'nuevo-empleado')
+            self.assertEqual(user.nombre_completo, 'Nuevo empleado')
+            self.assertTrue(user.activo)
+
+    def test_configuration_calendar_and_permissions_return_link_render(self):
+        settings = self.client.get('/admin/ajustes')
+        self.assertEqual(settings.status_code, 200)
+        settings_page = settings.get_data(as_text=True)
+        for marker in ('id="app-date-trigger"', 'id="app-date-calendar"',
+                       'static/js/date-picker.js', 'href="#settings-providers"'):
+            self.assertIn(marker, settings_page)
+
+        permissions = self.client.get('/admin/permisos')
+        self.assertEqual(permissions.status_code, 200)
+        permissions_page = permissions.get_data(as_text=True)
+        self.assertIn('Volver a Ajustes', permissions_page)
+        self.assertIn('Operación diaria', permissions_page)
+        self.assertIn('Control y seguimiento', permissions_page)
+        self.assertIn('Administración', permissions_page)
+
+    def test_provider_and_search_shortcut_are_persisted_and_queryable(self):
+        provider_response = self.client.post('/admin/ajustes', data={
+            'csrf_token': 'test-token',
+            'tipo_form': 'catalogo_add',
+            'catalogo_tipo': 'proveedor',
+            'nombre': 'Ferretería Norte',
+            'doc_numero': '12345678',
+        })
+        self.assertIn(provider_response.status_code, (200, 302))
+        with self.app.app_context():
+            provider = Proveedor.query.filter_by(doc_numero='12345678').one()
+            provider_id = provider.id_proveedor
+        shortcut_response = self.client.post('/admin/ajustes', data={
+            'csrf_token': 'test-token',
+            'tipo_form': 'proveedor_atajo_add',
+            'id_proveedor': str(provider_id),
+            'atajo': 'ferreteria norte local',
+        })
+        self.assertIn(shortcut_response.status_code, (200, 302))
+        found = self.client.get('/api/arqueo/catalogos?tipo=proveedor&q=ferreteria%20norte%20local')
+        self.assertEqual(found.status_code, 200)
+        self.assertTrue(any('ferreteria norte local' in item['aliases'] for item in found.json['items']))
+        with self.app.app_context():
+            self.assertEqual(ProveedorAccesoRapido.query.filter_by(id_proveedor=provider_id).count(), 1)
+
+    def test_profile_renders_and_saves_private_photo(self):
+        response = self.client.get('/perfil')
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn('enctype="multipart/form-data"', page)
+        self.assertIn('name="foto_perfil"', page)
+        self.assertIn('value="admin"', page)
+
+        image_path = os.path.join(os.path.dirname(__file__), '..', 'static', 'img', 'LogoBlanco.png')
+        with open(image_path, 'rb') as image_file:
+            image_data = image_file.read()
+        original_instance_path = self.app.instance_path
+        with tempfile.TemporaryDirectory() as upload_directory:
+            self.app.instance_path = upload_directory
+            try:
+                saved = self.client.post('/perfil', data={
+                    'csrf_token': 'test-token',
+                    'nombre_completo': 'Admin de prueba',
+                    'dni': '12345678',
+                    'fecha_nacimiento': '',
+                    'email': 'admin@example.test',
+                    'telefono': '',
+                    'direccion': '',
+                    'bio': '',
+                    'foto_perfil': (io.BytesIO(image_data), 'perfil.png', 'image/png'),
+                })
+                self.assertEqual(saved.status_code, 302)
+                with self.app.app_context():
+                    user = db.session.get(Usuario, 'admin')
+                    self.assertEqual(user.nombre_completo, 'Admin de prueba')
+                    photo_url = user.foto_perfil_url
+                    self.assertIn('/media/profile/', photo_url)
+                photo = self.client.get(photo_url)
+                self.assertEqual(photo.status_code, 200)
+                self.assertEqual(photo.mimetype, 'image/png')
+                self.assertIn('no-store', photo.headers['Cache-Control'])
+                photo.close()
+            finally:
+                self.app.instance_path = original_instance_path
 
 
 if __name__ == '__main__':

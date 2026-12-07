@@ -126,10 +126,58 @@ class TestPostgresFormIds(unittest.TestCase):
             self.assertEqual(db.session.get(DetallePedido, 777).estado_sede, 'Recibido')
             self.assertEqual(db.session.get(InventarioSede, (self.sede_id, 'BOLSA')).stock_actual, 20)
 
+    def test_checklist_creates_order_from_template(self):
+        from app import _get_operation_date, db
+        from database import ChecklistPedido, DetallePedido, PlantillaChecklistItem
+        operation_date = _get_operation_date().date()
+        with self.app.app_context():
+            db.session.add(PlantillaChecklistItem(
+                id_usuario='sala',
+                id_sede=self.sede_id,
+                id_turno='MANANA',
+                area='sala',
+                id_producto='BOLSA',
+            ))
+            db.session.commit()
+        with self.client.session_transaction() as session:
+            session['app_date'] = operation_date.isoformat()
+
+        page = self.client.get('/checklist?tab=edit')
+        self.assertEqual(page.status_code, 200)
+        with self.app.app_context():
+            order = ChecklistPedido.query.filter_by(
+                id_sede=self.sede_id,
+                id_turno='MANANA',
+                id_usuario='sala',
+                estado_general='Borrador',
+            ).filter(
+                ChecklistPedido.fecha == datetime.combine(operation_date, datetime.min.time())
+            ).one()
+            detail = DetallePedido.query.filter_by(id_pedido=order.id_pedido).one()
+            detail_id = detail.id_detalle
+            order_id = order.id_pedido
+            self.assertEqual(detail.id_producto, 'BOLSA')
+            self.assertEqual(detail.cantidad_pedida, 0)
+
+        response = self.post(
+            '/checklist', 'qty_set', id_detalle=str(detail_id),
+            pedido_id=str(order_id), cantidad_pedida='3',
+        )
+        self.assertEqual(response.status_code, 204)
+        with self.app.app_context():
+            self.assertEqual(db.session.get(DetallePedido, detail_id).cantidad_pedida, 3)
+
     def test_delete_requested_order_uses_integer_id(self):
-        from app import db
+        from app import _get_operation_date, db
         from database import ChecklistPedido
+        operation_date = _get_operation_date().date()
         self.login('admin')
+        with self.app.app_context():
+            order = db.session.get(ChecklistPedido, 42)
+            order.fecha = datetime.combine(operation_date, datetime.min.time())
+            db.session.commit()
+        with self.client.session_transaction() as session:
+            session['app_date'] = operation_date.isoformat()
         self.assertEqual(self.post('/pedidos', 'delete_requested_order', id_pedido='42').status_code, 204)
         with self.app.app_context():
             self.assertIsNone(db.session.get(ChecklistPedido, 42))

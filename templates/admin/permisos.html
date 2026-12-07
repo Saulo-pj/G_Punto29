@@ -1,36 +1,117 @@
 {% extends 'base.html' %}
 {% block title %}Roles y permisos{% endblock %}
 {% block content %}
-<h1>Roles, áreas y permisos</h1>
-<p class="muted">Organiza cada sede y define el acceso a sus módulos.</p>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
-{% if saved %}<p role="status" class="alert ok">Cambios guardados correctamente.</p>{% endif %}
-<div class="grid-2">
-<section class="card"><h2>Crear rol global</h2><form method="POST" class="inline-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="role">
-<label>Nombre <input name="nombre" required maxlength="50" placeholder="Supervisor"></label><button>Crear rol</button></form></section>
-<section class="card"><h2>Crear área en una sede</h2><form method="POST" class="inline-form">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="area">
-<label>Sede <select name="id_sede">{% for sede in sedes %}<option value="{{ sede.id_sede }}">{{ sede.nombre_sede }}</option>{% endfor %}</select></label>
-<label>Área <input name="nombre" required maxlength="50" placeholder="Cocina"></label><button>Crear área</button></form></section>
+<div class="settings-page permissions-page">
+	<header class="settings-page-heading">
+		<div>
+			<h1>Roles, áreas y permisos</h1>
+			<p class="muted">Administra accesos en tres pasos: crea, asigna y revisa permisos.</p>
+		</div>
+		<a class="btn-outline" href="{{ url_for('ajustes') }}">
+			<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m14 18-6-6 6-6M8 12h13"></path></svg>
+			<span>Volver a Ajustes</span>
+		</a>
+	</header>
+
+	<nav class="settings-page-navigation" aria-label="Secciones de roles y permisos">
+		<a href="#permissions-create">Crear rol o área</a>
+		<a href="#permissions-matrix">Matriz de permisos</a>
+		<a href="#permissions-by-area">Roles por área</a>
+	</nav>
+
+	{% if error %}<p role="alert" class="alert error">{{ error }}</p>{% endif %}
+	{% if saved %}<p role="status" class="alert ok">Cambios guardados correctamente.</p>{% endif %}
+
+	<div id="permissions-create" class="grid-2">
+		<section class="card">
+			<h2>Crear rol global</h2>
+			<form method="POST" class="inline-form">
+				<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+				<input type="hidden" name="action" value="role">
+				<label>Nombre del rol<input name="nombre" required maxlength="50" placeholder="Supervisor"></label>
+				<button type="submit">Crear rol</button>
+			</form>
+		</section>
+		<section class="card">
+			<h2>Crear área en una sede</h2>
+			<form method="POST" class="inline-form">
+				<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+				<input type="hidden" name="action" value="area">
+				<label>Sede<select name="id_sede" required>{% for sede in sedes %}<option value="{{ sede.id_sede }}">{{ sede.nombre_sede }}</option>{% endfor %}</select></label>
+				<label>Área<input name="nombre" required maxlength="50" placeholder="Cocina"></label>
+				<button type="submit">Crear área</button>
+			</form>
+		</section>
+	</div>
+
+	<section id="permissions-matrix" class="card">
+		<div class="permissions-matrix-header">
+			<div>
+				<h2>Matriz de permisos</h2>
+				<p class="muted">Elige un rol y configura sus accesos por grupo.</p>
+			</div>
+			<form method="GET">
+				<label>Rol<select name="id_rol" onchange="this.form.submit()">{% for rol in roles %}<option value="{{ rol.id_rol }}" {% if rol.id_rol == selected.id_rol %}selected{% endif %}>{{ rol.nombre_rol }}</option>{% endfor %}</select></label>
+			</form>
+		</div>
+		<form method="POST">
+			<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+			<input type="hidden" name="action" value="matrix">
+			<input type="hidden" name="id_rol" value="{{ selected.id_rol }}">
+			<div class="inventory-table-wrap">
+				<table class="inventory-table">
+					<thead><tr><th scope="col">Módulo</th><th scope="col">Ver</th><th scope="col">Editar</th></tr></thead>
+					{% for group_title, grouped_modules in [('Operación diaria', modules[:6]), ('Control y seguimiento', modules[6:9]), ('Administración', modules[9:])] %}
+					<tbody>
+						<tr><th scope="rowgroup" colspan="3">{{ group_title }}</th></tr>
+						{% for module in grouped_modules %}
+						<tr>
+							<th scope="row">{{ module|replace('_', ' ')|title }}</th>
+							<td><input type="checkbox" name="{{ module }}_read" aria-label="Ver {{ module }}" {% if sample.can_view(module) %}checked{% endif %} {% if selected.nombre_rol == 'admin_general' %}disabled{% endif %}></td>
+							<td><input type="checkbox" name="{{ module }}_write" aria-label="Editar {{ module }}" {% if sample.can_write(module) %}checked{% endif %} {% if selected.nombre_rol == 'admin_general' %}disabled{% endif %}></td>
+						</tr>
+						{% endfor %}
+					</tbody>
+					{% endfor %}
+				</table>
+			</div>
+			{% if selected.nombre_rol != 'admin_general' %}
+			<div class="permissions-save"><button type="submit">Guardar permisos</button></div>
+			{% else %}
+			<p class="muted">Admin General conserva acceso completo.</p>
+			{% endif %}
+		</form>
+	</section>
+
+	<section id="permissions-by-area" class="card">
+		<h2>Roles por área</h2>
+		<p class="muted">Abre un área para asignar únicamente los roles que necesita.</p>
+		<div class="permissions-area-list">
+			{% for scope, sede, area in scopes %}
+			<details class="permissions-area-card" {% if loop.first %}open{% endif %}>
+				<summary>{{ sede.nombre_sede }} · {{ area.nombre_area|title }}</summary>
+				<form method="POST" class="area-roles-form">
+					<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+					<input type="hidden" name="action" value="area_roles">
+					<input type="hidden" name="id_sede" value="{{ sede.id_sede }}">
+					<input type="hidden" name="id_area" value="{{ area.id_area }}">
+					<div class="role-options">
+						{% for role in roles %}
+						<label><input type="checkbox" name="roles" value="{{ role.id_rol }}" {% if (sede.id_sede, area.id_area, role.id_rol) in assigned %}checked{% endif %}>{{ role.nombre_rol }}</label>
+						{% endfor %}
+					</div>
+					<button type="submit">Guardar roles del área</button>
+				</form>
+			</details>
+			{% else %}
+			<p class="muted">Crea un área para asignar sus roles.</p>
+			{% endfor %}
+		</div>
+	</section>
 </div>
-<section class="card"><h2>Matriz de permisos</h2>
-<form method="GET"><label>Rol <select name="id_rol" onchange="this.form.submit()">{% for rol in roles %}<option value="{{ rol.id_rol }}" {% if rol.id_rol == selected.id_rol %}selected{% endif %}>{{ rol.nombre_rol }}</option>{% endfor %}</select></label></form>
-<form method="POST"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="matrix"><input type="hidden" name="id_rol" value="{{ selected.id_rol }}">
-<div class="inventory-table-wrap"><table class="inventory-table"><thead><tr><th>Módulo</th><th>Ver</th><th>Editar</th></tr></thead><tbody>
-{% for module in modules %}<tr><th>{{ module|replace('_', ' ')|title }}</th>
-<td><input type="checkbox" name="{{ module }}_read" aria-label="Ver {{ module }}" {% if sample.can_view(module) %}checked{% endif %} {% if selected.nombre_rol == 'admin_general' %}disabled{% endif %}></td>
-<td><input type="checkbox" name="{{ module }}_write" aria-label="Editar {{ module }}" {% if sample.can_write(module) %}checked{% endif %} {% if selected.nombre_rol == 'admin_general' %}disabled{% endif %}></td></tr>{% endfor %}
-</tbody></table></div>
-{% if selected.nombre_rol != 'admin_general' %}<button>Guardar permisos</button>{% else %}<p>Admin General conserva acceso completo.</p>{% endif %}</form></section>
-<section class="card"><h2>Roles por área</h2>
-{% for scope, sede, area in scopes %}<form method="POST" class="area-roles-form">
-<h3>{{ sede.nombre_sede }} · {{ area.nombre_area|title }}</h3><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="area_roles"><input type="hidden" name="id_sede" value="{{ sede.id_sede }}"><input type="hidden" name="id_area" value="{{ area.id_area }}">
-<div class="role-options">{% for role in roles %}<label><input type="checkbox" name="roles" value="{{ role.id_rol }}" {% if (sede.id_sede, area.id_area, role.id_rol) in assigned %}checked{% endif %}> {{ role.nombre_rol }}</label>{% endfor %}</div><button>Guardar roles del área</button></form>
-{% else %}<p class="muted">Crea un área para asignar sus roles.</p>{% endfor %}</section>
 <script>
 document.querySelectorAll('[name$="_write"]').forEach(input => input.addEventListener('change', () => {
-  if (input.checked) input.form.elements[input.name.replace('_write', '_read')].checked = true;
+	if (input.checked) input.form.elements[input.name.replace('_write', '_read')].checked = true;
 }));
 </script>
 {% endblock %}

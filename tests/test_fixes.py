@@ -3,7 +3,7 @@ import json
 import re
 import unittest
 import subprocess
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects import postgresql
@@ -40,8 +40,8 @@ class TestDateFiltersUseDateObjects(unittest.TestCase):
         with cls.app.app_context():
             _db.create_all()
 
-    def test_checklist_base_query_binds_postgres_date_param(self):
-        from app import _checklist_base_query
+    def test_checklist_base_query_binds_lima_day_datetime_bounds(self):
+        from app import _checklist_base_query, _lima_utc_day_bounds
         from database import Usuario
 
         with self.app.app_context():
@@ -49,8 +49,11 @@ class TestDateFiltersUseDateObjects(unittest.TestCase):
             selected_date = date(2026, 10, 8)
             query = _checklist_base_query(user, selected_date)
             compiled = query.statement.compile(dialect=postgresql.dialect())
-            date_params = [value for value in compiled.params.values() if isinstance(value, date)]
-            self.assertIn(selected_date, date_params)
+            datetime_params = [value for value in compiled.params.values() if isinstance(value, datetime)]
+            start_utc, end_utc = _lima_utc_day_bounds(selected_date)
+            self.assertIn(start_utc, datetime_params)
+            self.assertIn(end_utc, datetime_params)
+            self.assertIn(datetime.combine(selected_date, datetime.min.time()), datetime_params)
 
     def test_inventory_date_range_binds_postgres_date_params(self):
         from app import db
