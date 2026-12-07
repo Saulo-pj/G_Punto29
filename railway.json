@@ -1,6 +1,7 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
   "deploy": {
+    "startCommand": "gunicorn --bind 0.0.0.0:${PORT:-8000} --worker-class gthread --threads 8 --timeout 60 app:app",
     "healthcheckPath": "/health",
     "healthcheckTimeout": 120
   }
