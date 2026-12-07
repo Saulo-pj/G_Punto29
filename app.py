@@ -1965,18 +1965,6 @@ def _ensure_inventory_schema(app):
 				))
 
 
-def _apply_v108_postgres_migration(app):
-	if db.engine.dialect.name != 'postgresql':
-		return
-	migration_path = Path(app.root_path) / 'migrations' / '001_v108.sql'
-	migration_sql = migration_path.read_text(encoding='utf-8')
-	statements = [statement.strip() for statement in migration_sql.split(';') if statement.strip()]
-	with db.engine.begin() as connection:
-		connection.execute(text("SELECT pg_advisory_xact_lock(hashtext('punto29:migrations:001_v108'))"))
-		for statement in statements:
-			connection.exec_driver_sql(statement)
-
-
 def _rename_usuario_id(usuario, new_id):
 	"""Cambiar el ID y sus referencias dentro de la transaccion del llamador."""
 	db.session.flush()
@@ -2221,7 +2209,6 @@ def create_app():
 
 	with app.app_context():
 		db.create_all()
-		_apply_v108_postgres_migration(app)
 		_ensure_inventory_schema(app)
 		_seed_catalogs()
 		_sync_master_stock_rows()
