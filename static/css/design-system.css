@@ -214,9 +214,11 @@ h3 .ui-icon,
 }
 
 .date-box-form {
-	border-color: var(--p29-border);
-	border-radius: var(--p29-radius-control);
-	background: var(--p29-surface);
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
 	box-shadow: none;
 }
 
@@ -1533,10 +1535,12 @@ body.login-page #toast-region {
 
 /* From Uiverse.io by adamgiebl - https://uiverse.io/adamgiebl/smart-moth-68
 MIT License, Copyright (c) adamgiebl (Adam Giebl) */
-button.p29-send-order-button {
+button.p29-send-order-button,
+a.p29-send-order-button {
 	display: flex;
 	align-items: center;
 	justify-content: center;
+	min-height: 44px;
 	gap: 0;
 	overflow: hidden;
 	border: 0;
@@ -1548,9 +1552,16 @@ button.p29-send-order-button {
 	font-size: 16px;
 	cursor: pointer;
 	transition: all 0.2s;
+	text-decoration: none;
 }
 
-button.p29-send-order-button:hover:not(:disabled) {
+a.p29-send-order-button {
+	width: auto;
+	height: auto;
+}
+
+button.p29-send-order-button:hover:not(:disabled),
+a.p29-send-order-button:hover {
 	background: var(--p29-muted);
 	color: var(--p29-surface);
 }
@@ -1562,6 +1573,14 @@ button.p29-send-order-button:hover:not(:disabled) {
 	white-space: nowrap;
 }
 
+.p29-send-order-button__svg-wrapper-1,
+.p29-send-order-button__svg-wrapper {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+}
+
 .p29-send-order-button__svg-wrapper svg {
 	display: block;
 	width: 24px;
@@ -1570,25 +1589,80 @@ button.p29-send-order-button:hover:not(:disabled) {
 	transition: transform 0.3s ease-in-out;
 }
 
-.p29-send-order-button:hover:not(:disabled) .p29-send-order-button__svg-wrapper {
+.p29-send-order-button__save-icon {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.75;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.p29-send-order-button:hover:not(:disabled) .p29-send-order-button__svg-wrapper,
+a.p29-send-order-button:hover .p29-send-order-button__svg-wrapper {
 	animation: p29-send-fly 0.6s ease-in-out infinite alternate;
 }
 
-.p29-send-order-button:hover:not(:disabled) .p29-send-order-button__svg-wrapper svg {
+.p29-send-order-button:hover:not(:disabled) .p29-send-order-button__svg-wrapper svg,
+a.p29-send-order-button:hover .p29-send-order-button__svg-wrapper svg {
 	transform: translateX(1.2em) rotate(45deg) scale(1.1);
 }
 
-.p29-send-order-button:hover:not(:disabled) .p29-send-order-button__label {
+.p29-send-order-button:hover:not(:disabled) .p29-send-order-button__label,
+a.p29-send-order-button:hover .p29-send-order-button__label {
 	transform: translateX(5em);
 }
 
-.p29-send-order-button:active:not(:disabled) {
+button.p29-send-order-button:active:not(:disabled),
+a.p29-send-order-button:active {
 	transform: scale(0.95);
+}
+
+.p29-send-order-button:focus-visible {
+	outline: 3px solid var(--p29-accent);
+	outline-offset: 3px;
 }
 
 @keyframes p29-send-fly {
 	from { transform: translateY(0.1em); }
 	to { transform: translateY(-0.1em); }
+}
+
+/* From Uiverse.io by ke1221 - https://uiverse.io/ke1221/ancient-walrus-24
+MIT License, Copyright (c) ke1221 */
+.qty-counter-form button.p29-qty-control {
+	padding: 0;
+	border: 1px solid var(--p29-border);
+	border-radius: 0.5em;
+	background: var(--p29-surface-alt);
+	color: var(--p29-ink);
+	font-size: 18px;
+	cursor: pointer;
+	box-shadow: 4px 4px 8px rgba(51, 51, 51, 0.12), -4px -4px 8px rgba(255, 255, 255, 0.9);
+	transition: all 0.3s;
+}
+
+.qty-counter-form button.p29-qty-control:hover:not(:disabled) {
+	border-color: var(--p29-border-muted);
+	background: var(--p29-surface);
+	color: var(--p29-ink);
+}
+
+.qty-counter-form button.p29-qty-control:active:not(:disabled) {
+	color: var(--p29-muted);
+	box-shadow: inset 3px 3px 8px rgba(51, 51, 51, 0.16), inset -3px -3px 8px rgba(255, 255, 255, 0.85);
+}
+
+.qty-counter-form button.p29-qty-control.btn-count-plus.active,
+.qty-counter-form button.p29-qty-control.btn-count-plus.active:hover:not(:disabled) {
+	border-color: #333333;
+	background: #333333;
+	color: var(--p29-surface);
+	box-shadow: inset 2px 2px 6px rgba(0, 0, 0, 0.2), inset -2px -2px 6px rgba(255, 255, 255, 0.08);
+}
+
+.qty-counter-form button.p29-qty-control:focus-visible {
+	outline: 3px solid var(--p29-accent);
+	outline-offset: 2px;
 }
 
 /* From Uiverse.io by barisdogansutcu - https://uiverse.io/barisdogansutcu/little-penguin-13
@@ -1639,7 +1713,7 @@ button.p29-download-button:hover:not(:disabled) {
 		rgba(0, 0, 0, 0.12) 0 3px 6px;
 }
 
-.p29-download-button__docs {
+.p29-download-button .p29-download-button__docs {
 	position: relative;
 	z-index: 1;
 	display: flex;
@@ -1655,7 +1729,7 @@ button.p29-download-button:hover:not(:disabled) {
 	transition: all 0.5s cubic-bezier(0.77, 0, 0.175, 1);
 }
 
-.p29-download-button__file-icon {
+.p29-download-button .p29-download-button__file-icon {
 	display: block;
 	width: 20px;
 	height: 20px;
@@ -1667,7 +1741,7 @@ button.p29-download-button:hover:not(:disabled) {
 	stroke-linejoin: round;
 }
 
-.p29-download-button__download {
+.p29-download-button .p29-download-button__download {
 	position: absolute;
 	z-index: -1;
 	inset: 0;
@@ -1684,7 +1758,7 @@ button.p29-download-button:hover:not(:disabled) {
 	transition: all 0.5s cubic-bezier(0.77, 0, 0.175, 1);
 }
 
-.p29-download-button__download svg {
+.p29-download-button .p29-download-button__download svg {
 	display: block;
 	width: 24px;
 	height: 24px;
@@ -1699,9 +1773,47 @@ button.p29-download-button:hover:not(:disabled) {
 	transform: translateY(100%);
 }
 
-.p29-download-button__download svg polyline,
-.p29-download-button__download svg line {
+.p29-download-button .p29-download-button__download svg polyline,
+.p29-download-button .p29-download-button__download svg line {
 	animation: p29-download-docs 1s infinite;
+}
+
+.arqueo-more-options > button.p29-download-button {
+	display: block;
+	width: 100%;
+	box-sizing: border-box;
+	overflow: hidden;
+}
+
+.arqueo-more-options > button.p29-download-button .p29-download-button__docs {
+	width: 100%;
+	box-sizing: border-box;
+	padding-right: 48px;
+}
+
+.arqueo-more-options > button.p29-download-button .p29-download-button__download {
+	z-index: 2;
+	inset: 0 0 0 auto;
+	width: 38px;
+	max-width: 38px;
+	margin: 0;
+	border-radius: 0 4px 4px 0;
+	opacity: 0;
+	pointer-events: none;
+	transform: translateX(-8px);
+}
+
+.arqueo-more-options > button.p29-download-button:hover .p29-download-button__download {
+	opacity: 1;
+	transform: translateX(0);
+}
+
+.arqueo-export-menu[open] > summary.p29-download-button .p29-download-button__download,
+.arqueo-export-menu.is-open > summary.p29-download-button .p29-download-button__download,
+.arqueo-export-menu > summary.p29-download-button[aria-expanded="true"] .p29-download-button__download {
+	transform: translateY(0);
+	opacity: 0;
+	pointer-events: none;
 }
 
 @keyframes p29-download-docs {
@@ -1868,7 +1980,7 @@ MIT License, Copyright (c) Yaya12085 (Yaya Mohamed) */
 MIT License, Copyright (c) JaydipPrajapati1910 (Jaydip Prajapati) */
 .app-reload-wrap {
 	display: grid;
-	justify-items: end;
+	justify-items: start;
 	gap: 4px;
 }
 
@@ -1876,7 +1988,7 @@ button.p29-refresh-button {
 	display: inline-flex;
 	align-items: center;
 	min-height: 40px;
-	margin-right: 0.5rem;
+	margin-right: 0;
 	padding: 0.7rem 1rem;
 	border: 0;
 	border-radius: 0.5rem;
@@ -1914,10 +2026,19 @@ button.p29-refresh-button:hover:not(:disabled) {
 
 @media (max-width: 640px) {
 	.topbar {
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
+		gap: 8px;
+		padding: 6px 8px;
 	}
 
 	.app-reload-wrap {
+		margin-left: 0;
+		flex: 0 0 auto;
+	}
+
+	.date-box-form {
+		width: min(220px, 52vw);
+		min-width: 145px;
 		margin-left: auto;
 	}
 
@@ -1927,6 +2048,10 @@ button.p29-refresh-button:hover:not(:disabled) {
 		padding: 0.45rem 0.7rem;
 		font-size: 0.9rem;
 		white-space: nowrap;
+	}
+
+	.qty-counter-form button.p29-qty-control {
+		font-size: 15px;
 	}
 
 	.p29-profile-upload {

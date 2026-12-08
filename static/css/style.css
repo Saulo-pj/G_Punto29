@@ -4001,24 +4001,21 @@ input[name="responsable"][type="search"]:focus { border-color: #2563eb; box-shad
 	min-height: 38px;
 }
 
-body.arqueo-page .topbar > .logo-box {
-	display: none;
-}
-
 body.arqueo-page .topbar {
-	justify-content: flex-start;
+	justify-content: space-between;
 	align-items: center;
 	gap: 12px;
 }
 
 body.arqueo-page .topbar > .app-reload-wrap {
-	order: 1;
+	order: 0;
 	justify-items: start;
 }
 
 body.arqueo-page .topbar > .date-box-form {
-	order: 0;
+	order: 1;
 	width: min(280px, 100%);
+	margin-left: auto;
 }
 
 .arqueo-modal-heading,
@@ -4868,12 +4865,12 @@ body.arqueo-page .topbar > .date-box-form {
 	}
 
 	body.arqueo-page .topbar {
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		align-items: center;
 	}
 
 	body.arqueo-page .topbar > .date-box-form {
-		width: min(280px, calc(100% - 64px));
+		width: min(220px, 52vw);
 		min-width: 145px;
 	}
 }

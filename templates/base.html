@@ -119,8 +119,14 @@
 
         <main class="content">
             <header class="topbar">
-                <div class="logo-box">
-                    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="Punto 29 Logo">
+                <!-- From Uiverse.io by JaydipPrajapati1910 - https://uiverse.io/JaydipPrajapati1910/dry-frog-0
+                MIT License, Copyright (c) JaydipPrajapati1910 (Jaydip Prajapati) -->
+                <div class="app-reload-wrap">
+                    <button id="app-reload" class="p29-refresh-button" type="button" aria-label="Recargar toda la página" title="Recargar toda la página">
+                        <svg class="p29-refresh-button__icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#p29-icon-refresh"></use></svg>
+                        <span>Recargar</span>
+                    </button>
+                    <small id="app-reload-status" role="status" aria-live="polite"></small>
                 </div>
                 <form class="date-box-form" method="POST" action="{{ url_for('set_app_date') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -151,15 +157,6 @@
                         </div>
                     </div>
                 </form>
-                <!-- From Uiverse.io by JaydipPrajapati1910 - https://uiverse.io/JaydipPrajapati1910/dry-frog-0
-                MIT License, Copyright (c) JaydipPrajapati1910 (Jaydip Prajapati) -->
-                <div class="app-reload-wrap">
-                    <button id="app-reload" class="p29-refresh-button" type="button" aria-label="Recargar toda la página" title="Recargar toda la página">
-                        <svg class="p29-refresh-button__icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#p29-icon-refresh"></use></svg>
-                        <span>Recargar</span>
-                    </button>
-                    <small id="app-reload-status" role="status" aria-live="polite"></small>
-                </div>
             </header>
 
             {% with messages = get_flashed_messages(with_categories=true) %}

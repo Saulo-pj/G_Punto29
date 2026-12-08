@@ -42,8 +42,14 @@ class OperationalRegression(unittest.TestCase):
 
     def test_final_checklist_admin_edit_and_idempotent_retry(self):
         page = self.general.get('/checklist?pedido_id=1&tab=list').get_data(as_text=True)
+        topbar = page.partition('<header class="topbar">')[2].partition('</header>')[0]
         self.assertIn('qty-counter-form', page)
         self.assertIn('id="app-reload" class="p29-refresh-button"', page)
+        self.assertNotIn('logo-box', topbar)
+        self.assertLess(topbar.index('app-reload-wrap'), topbar.index('date-box-form'))
+        self.assertIn('p29-qty-control', page)
+        self.assertIn('p29-save-list-button', page)
+        self.assertIn('Guardar', page)
         data = dict(action='qty_set', id_detalle='1', pedido_id='1', cantidad_pedida='7', expected_qty='2')
         self.assertEqual(self.post(self.general, '/checklist?pedido_id=1', data, 'one').status_code, 204)
         self.assertEqual(self.post(self.general, '/checklist?pedido_id=1', data, 'one').status_code, 204)

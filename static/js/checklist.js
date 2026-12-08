@@ -128,7 +128,7 @@ function updateQtyVisualInCounterForm(form, qty) {
 		if (safeQty > 1) {
 			nextRightControl = document.createElement('button');
 			nextRightControl.type = 'submit';
-			nextRightControl.className = 'btn-count-minus';
+			nextRightControl.className = 'btn-count-minus p29-qty-control';
 			nextRightControl.name = 'action';
 			nextRightControl.value = 'qty_minus';
 			nextRightControl.textContent = '-';

@@ -2,6 +2,8 @@
 MIT License, Copyright (c) barisdogansutcu (Barış Doğan Sütçü) #}
 {# From Uiverse.io by vinodjangid07 - https://uiverse.io/vinodjangid07/evil-chicken-13
 MIT License, Copyright (c) vinodjangid07 (Vinod Jangid) #}
+{# From Uiverse.io by adamgiebl - https://uiverse.io/adamgiebl/smart-moth-68
+MIT License, Copyright (c) adamgiebl (Adam Giebl) #}
 {% macro download_content(label, icon='file') -%}
 <span class="p29-download-button__docs">
 	<svg class="p29-download-button__file-icon" aria-hidden="true"><use href="#p29-icon-{{ icon }}"></use></svg>
@@ -14,6 +16,25 @@ MIT License, Copyright (c) vinodjangid07 (Vinod Jangid) #}
 		<line x1="12" y1="15" x2="12" y2="3"></line>
 	</svg>
 </span>
+{%- endmacro %}
+
+{% macro send_button_content(label, icon='send') -%}
+<span class="p29-send-order-button__svg-wrapper-1" aria-hidden="true">
+	<span class="p29-send-order-button__svg-wrapper">
+		{% if icon == 'save' %}
+		<svg class="p29-send-order-button__save-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+			<path d="M4 3h13l4 4v14H3V3h1Z"></path>
+			<path d="M7 3v6h10V3M7 21v-8h10v8"></path>
+		</svg>
+		{% else %}
+		<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+			<path fill="none" d="M0 0h24v24H0z"></path>
+			<path fill="currentColor" d="M1.946 9.315c-.522-.174-.527-.455.01-.634l19.087-6.362c.529-.176.832.12.684.638l-5.454 19.086c-.15.529-.455.547-.679.045L12 14l6-8-8 6-8.054-2.685z"></path>
+		</svg>
+		{% endif %}
+	</span>
+</span>
+<span class="p29-send-order-button__label">{{ label }}</span>
 {%- endmacro %}
 
 {% macro upload_picker_content(label, suffix='file') -%}

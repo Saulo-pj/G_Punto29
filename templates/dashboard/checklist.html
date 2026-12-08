@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from 'macros/p29_controls.html' import download_content, upload_picker_content %}
+{% from 'macros/p29_controls.html' import download_content, send_button_content, upload_picker_content %}
 {% block title %}Checklist{% endblock %}
 {% block content %}
 {% set estado = current_checklist.estado_general if current_checklist else 'Vacio' %}
@@ -139,15 +139,7 @@
 				<!-- From Uiverse.io by adamgiebl - https://uiverse.io/adamgiebl/smart-moth-68
 				MIT License, Copyright (c) adamgiebl (Adam Giebl) -->
 				<button type="submit" class="btn-send p29-send-order-button" {% if visible_positive_items|length == 0 %}disabled{% endif %}>
-					<span class="p29-send-order-button__svg-wrapper-1">
-						<span class="p29-send-order-button__svg-wrapper">
-							<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-								<path fill="none" d="M0 0h24v24H0z"></path>
-								<path fill="currentColor" d="M1.946 9.315c-.522-.174-.527-.455.01-.634l19.087-6.362c.529-.176.832.12.684.638l-5.454 19.086c-.15.529-.455.547-.679.045L12 14l6-8-8 6-8.054-2.685z"></path>
-							</svg>
-						</span>
-					</span>
-					<span class="p29-send-order-button__label">Enviar lista</span>
+					{{ send_button_content('Enviar') }}
 				</button>
 			</form>
 			{% elif estado == 'Borrador' %}
@@ -190,7 +182,7 @@
 					<input type="hidden" name="f_area" value="{{ selected_filter_area }}">
 					<input type="hidden" name="f_user" value="{{ selected_filter_user }}">
 					{% endif %}
-					<button type="submit" class="btn-count-plus {% if (item.cantidad_pedida or 0) > 0 %}active{% endif %}" name="action" value="qty_plus">+</button>
+					<button type="submit" class="btn-count-plus p29-qty-control {% if (item.cantidad_pedida or 0) > 0 %}active{% endif %}" name="action" value="qty_plus">+</button>
 					<div class="qty-label-block">
 						<span class="qty-text">
 							<span class="qty-name">{{ producto.nombre_producto }}</span>
@@ -199,7 +191,7 @@
 						<button type="button" class="qty-value-btn" data-qty-target="qty-edit-{{ item.id_detalle }}" aria-label="Editar cantidad">{{ qty_pedida_txt }}</button>
 					</div>
 					{% if (item.cantidad_pedida or 0) > 1 %}
-					<button type="submit" class="btn-count-minus" name="action" value="qty_minus">-</button>
+					<button type="submit" class="btn-count-minus p29-qty-control" name="action" value="qty_minus">-</button>
 					{% elif (item.cantidad_pedida or 0) == 1 %}
 					<button type="submit" class="btn-remove" name="action" value="qty_clear">x</button>
 					{% else %}
@@ -231,7 +223,7 @@
 		{% else %}
 		<p class="muted">La lista se bloquea cuando almacén marca Enviado.</p>
 		{% endif %}
-		<a class="btn-check" href="{{ url_for('checklist', tab='view', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">✓</a>
+		<a class="btn-check p29-send-order-button" href="{{ url_for('checklist', tab='view', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">{{ send_button_content('Enviar') }}</a>
 	</div>
 </section>
 
@@ -321,7 +313,7 @@
 			<p class="muted">Sin resultados.</p>
 			{% endfor %}
 		</div>
-		<a class="btn-check" href="{{ url_for('checklist', tab='list', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">✓</a>
+		<a class="btn-check p29-send-order-button p29-save-list-button" href="{{ url_for('checklist', tab='list', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">{{ send_button_content('Guardar', 'save') }}</a>
 	</div>
 </section>
 

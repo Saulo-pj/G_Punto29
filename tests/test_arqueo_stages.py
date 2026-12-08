@@ -302,6 +302,24 @@ class TestArqueoStages(unittest.TestCase):
                 db.session.remove()
                 db.engine.dispose()
 
+    def test_export_controls_stay_inside_dropdowns(self):
+        css = (Path('static/css/design-system.css')).read_text(encoding='utf-8')
+        dropdown_button = css.split('.arqueo-more-options > button.p29-download-button {', 1)[1].split('}', 1)[0]
+        dropdown_badge = css.split(
+            '.arqueo-more-options > button.p29-download-button .p29-download-button__download {',
+            1,
+        )[1].split('}', 1)[0]
+        open_menu_badge = css.split(
+            '.arqueo-export-menu[open] > summary.p29-download-button .p29-download-button__download,',
+            1,
+        )[1].split('}', 1)[0]
+        self.assertIn('display: block;', dropdown_button)
+        self.assertIn('width: 100%;', dropdown_button)
+        self.assertIn('transform: translateX(-8px);', dropdown_badge)
+        self.assertIn('transform: translateY(0);', open_menu_badge)
+        self.assertIn('opacity: 0;', open_menu_badge)
+        self.assertNotRegex(css, r'(?m)^\s*\.p29-download-button__(docs|download)\b')
+
     def test_rendered_dom_navigation_and_export(self):
         page = self.cash.get(self.url).get_data(as_text=True)
         result = subprocess.run(['node', 'tests/arqueo_dom_test.js'],
