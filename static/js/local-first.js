@@ -7,7 +7,8 @@
   let nextCreated = Date.now() * 1000;
   const operationalPaths = new Set(['/pedidos', '/checklist', '/arqueo']);
   const channel = 'BroadcastChannel' in window ? new BroadcastChannel('p29-sync') : null;
-  let database, running = false, pending = 0, blocked = false, dirty = false;
+  let database, running = false, onlineWrites = 0, pending = 0, blocked = false, blockedNotified = false, dirty = false;
+  let onlineTail = Promise.resolve();
   let changeNotice = null, changeNoticeTimer = null;
   const ready = new Promise((resolve, reject) => {
     const request = indexedDB.open('p29-local-v1', 1);
@@ -30,11 +31,26 @@
   async function rows() {
     return (await store('readonly', s => s.getAll())).filter(r => r.owner === owner).sort((a,b) => a.created - b.created);
   }
-  function toast(text) {
+  function toast(text, action) {
     const region = document.getElementById('toast-region');
     if (!region) return;
     const item = document.createElement('div');
-    item.className = 'app-toast'; item.textContent = text; region.append(item);
+    item.className = 'app-toast';
+    const message = document.createElement('span');
+    message.textContent = text;
+    item.append(message);
+    if (action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'app-toast-more';
+      button.textContent = action.label;
+      button.addEventListener('click', () => {
+        item.remove();
+        action.run();
+      });
+      item.append(button);
+    }
+    region.append(item);
     setTimeout(() => item.remove(), 5000);
   }
   function describeChange(row) {
@@ -92,31 +108,6 @@
     const action = actionLabels[values.get('action')] || 'Guardó cambios';
     return `${moduleName} · ${action}${fields.length ? ` · ${[...new Set(fields)].join(', ')}` : ''}`;
   }
-  function showChangeDetails(records) {
-    const dialog = document.createElement('dialog');
-    dialog.className = 'local-first-details-dialog';
-    const title = document.createElement('h2');
-    title.textContent = 'Detalle de cambios';
-    const list = document.createElement('ul');
-    records.forEach(record => {
-      const item = document.createElement('li');
-      const description = document.createElement('strong');
-      description.textContent = record.description;
-      const details = document.createElement('small');
-      const date = record.date ? `${record.date} · ` : '';
-      details.textContent = `${date}${record.status === 'synced' ? 'Sincronizado' : 'Pendiente de sincronización'}`;
-      item.append(description, details);
-      list.append(item);
-    });
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.textContent = 'Cerrar';
-    close.addEventListener('click', () => dialog.close());
-    dialog.append(title, list, close);
-    document.body.append(dialog);
-    dialog.addEventListener('close', () => dialog.remove(), { once: true });
-    dialog.showModal();
-  }
   function notifyChangeRecords(records) {
     if (!records.length) return;
     const region = document.getElementById('toast-region');
@@ -126,14 +117,9 @@
       item.className = 'app-toast';
       item.setAttribute('role', 'status');
       const message = document.createElement('span');
-      const more = document.createElement('button');
-      more.type = 'button';
-      more.className = 'app-toast-more';
-      more.textContent = 'Ver más';
-      item.append(message, more);
+      item.append(message);
       region.append(item);
-      changeNotice = { item, message, more, records: new Map() };
-      more.addEventListener('click', () => showChangeDetails([...changeNotice.records.values()]));
+      changeNotice = { item, message, records: new Map() };
     }
     records.forEach(record => {
       const previous = changeNotice.records.get(record.id);
@@ -146,13 +132,13 @@
     const completed = allRecords.filter(record => record.status === 'synced').length;
     const waiting = allRecords.length - completed;
     if (!waiting) {
-      changeNotice.message.textContent = allRecords.length === 1 ? 'Se realizó 1 cambio' : `Se realizaron ${allRecords.length} cambios`;
+      changeNotice.message.textContent = completed === 1 ? 'Cambio subido al servidor.' : `${completed} cambios sincronizados.`;
     } else if (!completed) {
       changeNotice.message.textContent = allRecords.length === 1
-        ? '1 cambio guardado localmente · pendiente de sincronización'
-        : `${allRecords.length} cambios guardados localmente · pendientes de sincronización`;
+        ? 'Cambio guardado localmente; se sincronizará automáticamente.'
+        : `${allRecords.length} cambios guardados localmente; se sincronizarán automáticamente.`;
     } else {
-      changeNotice.message.textContent = `${completed} cambios realizados · ${waiting} pendientes de sincronización`;
+      changeNotice.message.textContent = `${completed} sincronizados · ${waiting} pendientes.`;
     }
     if (changeNoticeTimer) clearTimeout(changeNoticeTimer);
     changeNoticeTimer = setTimeout(() => {
@@ -171,21 +157,14 @@
   }
   async function status() {
     pending = (await rows()).length;
-    const el = document.getElementById('sync-status');
-    if (el) {
-      el.replaceChildren();
-      const label = document.createElement('span');
-      label.textContent = blocked ? 'Sincronización detenida · revisa los cambios ' : pending ? `${pending} cambio(s) pendiente(s)${navigator.onLine ? '' : ' · sin conexión'} ` : navigator.onLine ? '' : 'Sin conexión · guardado local';
-      el.append(label);
-      if (pending) { const review = document.createElement('button'); review.textContent = 'Revisar'; review.onclick = reviewPending; el.append(review); }
-    }
   }
   async function reviewPending() {
     const dialog = document.createElement('dialog');
     const title = document.createElement('h2'); title.textContent = 'Cambios pendientes'; dialog.append(title);
     for (const row of await rows()) {
       const line = document.createElement('p');
-      line.textContent = `${row.date} · ${new URL(row.url).pathname} · ${row.json ? 'Arqueo' : new Map(row.body).get('action')} `;
+      const details = row.blockedMessage ? ` · ${row.blockedMessage}` : '';
+      line.textContent = `${row.date} · ${new URL(row.url).pathname} · ${row.json ? 'Arqueo' : new Map(row.body).get('action')}${details}`;
       const discard = document.createElement('button'); discard.textContent = 'Descartar cambio local';
       discard.onclick = async () => {
         if (running) return;
@@ -195,7 +174,19 @@
       line.append(discard); dialog.append(line);
     }
     const retry = document.createElement('button'); retry.textContent = 'Reintentar sincronización';
-    retry.onclick = () => { blocked = false; dialog.close(); void drain(); };
+    retry.onclick = async () => {
+      blocked = false;
+      blockedNotified = false;
+      for (const row of await rows()) {
+        if (row.blocked) {
+          delete row.blocked;
+          delete row.blockedMessage;
+          await store('readwrite', s => s.put(row));
+        }
+      }
+      dialog.close();
+      void drain();
+    };
     const close = document.createElement('button'); close.textContent = 'Cerrar'; close.onclick = () => dialog.close();
     dialog.append(retry, close); document.body.append(dialog); dialog.addEventListener('close', () => dialog.remove()); dialog.showModal();
   }
@@ -208,31 +199,67 @@
     document.querySelectorAll('[name="csrf_token"]').forEach(el => { el.value = data.token; });
     return data.token;
   }
-  async function replay(row, token) {
+  async function send(row, token) {
     const headers = { 'X-CSRFToken': token, 'X-Requested-With': 'XMLHttpRequest', 'X-Operation-ID': row.id, 'X-Operation-Date': row.date, 'X-Client-ID': row.source || clientId };
     let body;
     if (row.json) { headers['Content-Type'] = 'application/json'; body = row.body; }
     else { body = new FormData(); row.body.forEach(([k,v]) => body.append(k,v)); body.set('csrf_token', token); }
-    const send = () => nativeFetch(row.url, { method: 'POST', headers, body, credentials: 'same-origin' });
-    let response = await send();
+    const sendRequest = () => nativeFetch(row.url, { method: 'POST', headers, body, credentials: 'same-origin' });
+    let response = await sendRequest();
     if (response.status === 403) {
       let rejection; try { rejection = await response.clone().json(); } catch (_) {}
       if (rejection?.error === 'csrf_error') {
         headers['X-CSRFToken'] = await freshToken();
         if (!row.json) body.set('csrf_token', headers['X-CSRFToken']);
-        response = await send();
+        response = await sendRequest();
       }
     }
+    return response;
+  }
+  async function validateResponse(response, row) {
     if (response.redirected || !response.ok || (!row.json && response.status !== 204)) {
       let message = 'No se pudo confirmar el guardado. Revisa los cambios pendientes.';
       try { const data = await response.json(); message = data.message || message; } catch (_) {}
-      const error = new Error(message); error.response = response.status < 500; throw error;
+      const error = new Error(message);
+      error.response = response.status < 500;
+      error.status = response.status;
+      throw error;
     }
-    if (row.json) { const data = await response.clone().json(); if (data.ok === false) { const error = new Error(data.message); error.response = true; throw error; } }
+    if (row.json) {
+      const data = await response.clone().json();
+      if (data.ok === false) {
+        const error = new Error(data.message || 'El servidor no pudo guardar los cambios.');
+        error.response = true;
+        error.status = response.status;
+        throw error;
+      }
+    }
+  }
+  async function replay(row, token) {
+    const response = await send(row, token);
+    await validateResponse(response, row);
     return response;
   }
+  function correctKnownArqueoStage(row) {
+    if (!row.json || new URL(row.url).pathname !== '/arqueo') return false;
+    let payload;
+    try { payload = JSON.parse(row.body); } catch (_) { return false; }
+    const fields = payload.fields && typeof payload.fields === 'object' ? Object.keys(payload.fields) : [];
+    const stageTwoFields = new Set(['pos_tarjetas', 'yape', 'plin', 'efectivo', 'venta_sistema', 'observaciones', 'gastos']);
+    if (payload.section !== 'partial' || payload.stage !== 4 || !fields.length || !fields.every(field => stageTwoFields.has(field))) return false;
+    payload.stage = 2;
+    row.body = JSON.stringify(payload);
+    return true;
+  }
+  async function queue(row) {
+    await store('readwrite', s => s.put(row));
+    void status();
+    notifyChanges([row], 'pending');
+    void drain();
+    return { queued: true, ok: true, status: 202 };
+  }
   async function drain() {
-    if (running || !navigator.onLine || blocked) return;
+    if (running || onlineWrites || !navigator.onLine || blocked) return;
     running = true;
     let count = 0;
     const syncedRows = [];
@@ -241,22 +268,68 @@
         let batch = await rows();
         if (!batch.length) return;
         // Revalidate once per drain, rather than adding a round trip per tap.
-        const token = await freshToken();
+        let token;
+        try {
+          token = await freshToken();
+        } catch (error) {
+          if (error instanceof TypeError || error.name === 'TypeError') return;
+          blocked = true;
+          toast(error.message || 'Inicia sesión para sincronizar los cambios.');
+          return;
+        }
         while (batch.length) {
           const row = batch[0];
           if (!navigator.onLine) break;
+          if (row.blocked) {
+            blocked = true;
+            if (!blockedNotified) {
+              blockedNotified = true;
+              toast(row.blockedMessage || 'Hay un cambio que requiere revisión.', { label: 'Revisar', run: reviewPending });
+            }
+            break;
+          }
           try {
-            const response = await replay(row, token);
+            let response;
+            try {
+              response = await replay(row, token);
+            } catch (error) {
+              if (error.status === 409 &&
+                  error.message === 'La etapa confirmada está en solo lectura o no es la etapa habilitada.' &&
+                  correctKnownArqueoStage(row)) {
+                await store('readwrite', s => s.put(row));
+                response = await replay(row, token);
+              } else {
+                throw error;
+              }
+            }
             if (row.json) window.dispatchEvent(new CustomEvent('p29-arqueo-confirmed', { detail: { row, data: await response.json() } }));
           }
-          catch (error) { if (error.response) { blocked = true; toast(error.message); } break; }
+          catch (error) {
+            if (error.response) {
+              row.blocked = true;
+              row.blockedMessage = error.message;
+              await store('readwrite', s => s.put(row));
+              blocked = true;
+              blockedNotified = true;
+              toast(error.message, { label: 'Revisar', run: reviewPending });
+            } else if (error.status >= 500) {
+              if (!row.serverErrorNotified) {
+                row.serverErrorNotified = true;
+                await store('readwrite', s => s.put(row));
+                toast('No se pudo sincronizar; se volverá a intentar automáticamente.');
+              }
+            } else if (!(error instanceof TypeError) && error.name !== 'TypeError') {
+              blocked = true;
+              toast(error.message || 'No se pudieron sincronizar los cambios.');
+            }
+            break;
+          }
           await store('readwrite', s => s.delete(row.id)); count++;
           syncedRows.push(row);
           batch = await rows();
         }
       };
-      try { if (navigator.locks) await navigator.locks.request('p29-outbox', work); else await work(); }
-      catch (_) { /* Offline/auth failures leave the durable outbox intact. */ }
+      if (navigator.locks) await navigator.locks.request('p29-outbox', work); else await work();
       if (count) {
         notifyChanges(syncedRows, 'synced');
         const changes = syncedRows.map(row => ({
@@ -267,6 +340,31 @@
       }
     } finally { running = false; await status(); }
   }
+  async function saveOnline(row) {
+    if (!navigator.onLine) return queue(row);
+    if ((await rows()).length) {
+      await drain();
+      if ((await rows()).length) return queue(row);
+    }
+    if (!navigator.onLine) return queue(row);
+    onlineWrites++;
+    try {
+      const token = window.CSRF_TOKEN || await freshToken();
+      const response = await send(row, token);
+      await validateResponse(response, row);
+      notifyChanges([row], 'synced');
+      if (row.json) {
+        window.dispatchEvent(new CustomEvent('p29-arqueo-confirmed', { detail: { row, data: await response.clone().json() } }));
+      }
+      return response;
+    } catch (error) {
+      if (error instanceof TypeError || error.name === 'TypeError') return queue(row);
+      throw error;
+    } finally {
+      onlineWrites--;
+      if (navigator.onLine) void drain();
+    }
+  }
   async function save(url, init) {
     const target = new URL(url, location.href);
     if (target.origin !== location.origin || !operationalPaths.has(target.pathname)) throw new Error('Ruta de guardado no válida.');
@@ -275,20 +373,39 @@
     if (!json && body.some(([,v]) => typeof v !== 'string')) throw new Error('Las importaciones requieren conexión.');
     nextCreated = Math.max(nextCreated + 1, Date.now() * 1000);
     const row = { id: crypto.randomUUID(), owner, source: clientId, url: target.href, date: window.OPERATION_DATE, body, json, created: nextCreated };
-    await store('readwrite', s => s.put(row));
-    void status();
-    notifyChanges([row], 'pending');
-    // Resolve immediately after durable local storage; the server is asynchronous.
-    void drain();
-    return { queued: true, ok: true, status: 202 };
+    if (!navigator.onLine) return queue(row);
+    const operation = onlineTail.then(() => saveOnline(row));
+    onlineTail = operation.catch(() => {});
+    return operation;
   }
   async function flush() {
     const until = Date.now() + 15000;
-    while (running && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 100));
+    while ((running || onlineWrites) && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 100));
+    if (running || onlineWrites) throw new Error('Espera a que termine el guardado antes de imprimir.');
+    let onlineSavesFinished = false;
+    await Promise.race([
+      onlineTail.then(() => { onlineSavesFinished = true; }),
+      new Promise(resolve => setTimeout(resolve, Math.max(until - Date.now(), 0))),
+    ]);
+    if (!onlineSavesFinished) throw new Error('Espera a que termine el guardado antes de imprimir.');
     await drain();
     if ((await rows()).length) throw new Error('Sincroniza los cambios pendientes antes de imprimir.');
   }
-  window.LocalFirst = { save, drain, rows, toast, status, flush, refreshToken: freshToken, retry: () => { blocked = false; return drain(); } };
+  window.LocalFirst = {
+    save, drain, rows, toast, status, flush, refreshToken: freshToken,
+    retry: async () => {
+      blocked = false;
+      blockedNotified = false;
+      for (const row of await rows()) {
+        if (row.blocked) {
+          delete row.blocked;
+          delete row.blockedMessage;
+          await store('readwrite', s => s.put(row));
+        }
+      }
+      return drain();
+    }
+  };
   // Ordinary uploads refresh the session token and retry only an explicit CSRF rejection.
   window.fetch = async (url, init = {}) => {
     const target = new URL(typeof url === 'string' ? url : url.url, location.href);
@@ -337,8 +454,10 @@
       navigator.serviceWorker.ready.then(registration => registration.active?.postMessage({ type: 'OWNER', owner }));
     }
     await status();
+    const savedRows = await rows();
+    if (savedRows.length && !navigator.onLine) notifyChanges(savedRows, 'pending');
     // Restore queued quantities/dispatch after reload, before sending new changes.
-    for (const row of await rows()) {
+    for (const row of savedRows) {
       if (row.date !== window.OPERATION_DATE) continue;
       if (row.json) {
         window.dispatchEvent(new CustomEvent('p29-restore-arqueo', { detail: row }));

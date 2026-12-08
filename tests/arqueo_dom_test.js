@@ -29,9 +29,23 @@ assert(style.textContent.includes('position: sticky'), 'Movement actions should 
 assert(style.textContent.includes('border: 1px dashed'), 'Attachment drop zone should have a dashed border');
 assert(style.textContent.includes('--p29-canvas: #f4eee1'), 'Shared design tokens should use the Punto 29 canvas color');
 const errors = [], requests = [], downloads = [], captures = [];
+let receiptPosts = 0;
 w.addEventListener('error', e => errors.push(e.error));
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+w.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+w.HTMLMediaElement.prototype.pause = function () {};
+const cameraTracks = [];
+let cameraRequests = 0;
+Object.defineProperty(w.navigator, 'mediaDevices', {value: {
+  getUserMedia: async constraints => {
+    assert.equal(constraints.video.facingMode.ideal, 'environment');
+    cameraRequests += 1;
+    const track = {stopped: false, stop() { this.stopped = true; }};
+    cameraTracks.push(track);
+    return {getTracks: () => [track]};
+  }
+}, configurable: true});
 w.HTMLAnchorElement.prototype.click = function () { downloads.push({name: this.download, href: this.href}); };
 w.CSRF_TOKEN = 'test-token';
 w.OPERATION_DATE = '2026-09-16';
@@ -70,6 +84,11 @@ w.fetch = async (url, init = {}) => {
       id: 2, label: body.nombre, doc_numero: body.doc_numero
     }})};
   }
+  if (String(url).includes('/api/arqueo/comprobantes') && init.method === 'POST') {
+    receiptPosts += 1;
+    assert(init.body.get('adjunto'), 'Captured photo must be included in the background upload');
+    return {ok: true, json: async () => ({ok: true, channels: {}})};
+  }
   const body = JSON.parse(init.body); requests.push(body);
   if (body.section === 'partial') {
     if ('venta_sistema' in body.fields) saved.venta_sistema_guardada = true;
@@ -99,6 +118,23 @@ function visible(stage) {
 (async () => {
   await tick();
   assert.notEqual(d.querySelector('textarea[name="observaciones"]').value, 'None');
+  assert(d.querySelector('#receipt-camera-dialog'));
+  assert.equal(d.querySelector('#receipt-camera-input'), null, 'Camera capture must not open the file picker');
+  assert(d.querySelector('#receipt-file-select.p29-upload-picker'));
+  assert(d.querySelector('#arqueo-image-btn.p29-download-button'));
+  Object.defineProperty(d.querySelector('#receipt-camera-video'), 'videoWidth', {value: 640});
+  Object.defineProperty(d.querySelector('#receipt-camera-video'), 'videoHeight', {value: 480});
+  w.HTMLCanvasElement.prototype.getContext = function () { return {drawImage() {}}; };
+  w.HTMLCanvasElement.prototype.toBlob = function (callback, type) {
+    callback(new w.Blob(['photo'], {type}));
+  };
+  await click('#receipt-camera-select');
+  assert.equal(cameraRequests, 1, 'Taking a photo should request camera access');
+  assert(d.querySelector('#receipt-camera-dialog').open);
+  await click('#receipt-camera-capture');
+  assert.equal(cameraTracks[0].stopped, true, 'Capturing a photo should release the camera');
+  assert.match(d.querySelector('#receipt-file-name').textContent, /^comprobante-/);
+  await click('#receipt-file-remove');
   if (input.mode === 'locked-other-stage') {
     visible(2);
     assert(!d.querySelector('#add-detailed-expense').disabled);
@@ -192,7 +228,27 @@ function visible(stage) {
   const enterOnSubmit = new w.KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true});
   d.querySelector('#arqueo-comprobante-form [type="submit"]').dispatchEvent(enterOnSubmit);
   assert(!enterOnSubmit.defaultPrevented, 'Enter on the final action should remain available');
-  await click('[data-close-comprobante-modal]');
+  amountInput.value = '25';
+  amountInput.dispatchEvent(new w.Event('input', {bubbles: true}));
+  fill('concepto', 'Foto recibo');
+  await click('#receipt-camera-select');
+  await click('#receipt-camera-capture');
+  let finishCompression;
+  w.comprimirImagen = file => new Promise(resolve => { finishCompression = () => resolve(file); });
+  d.querySelector('#arqueo-comprobante-form').dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
+  assert.equal(d.getElementById('arqueo-comprobante-modal').open, false,
+    'The form should close while image optimization runs');
+  assert.match(d.getElementById('arqueo-save-status').textContent, /segundo plano/);
+  assert.equal(receiptPosts, 0, 'Upload should wait for background optimization');
+  await tick();
+  assert.equal(typeof finishCompression, 'function', 'Image optimization should start asynchronously');
+  assert(d.querySelector('[data-confirm-detail="ingreso"]').disabled,
+    'Detailed closure must wait until the background upload finishes');
+  finishCompression();
+  for (let attempt = 0; attempt < 8 && d.getElementById('arqueo-save-status').textContent !== 'Movimiento guardado.'; attempt += 1) await tick();
+  assert.equal(receiptPosts, 1);
+  assert.equal(d.getElementById('arqueo-save-status').textContent, 'Movimiento guardado.');
+  assert.deepEqual(errors, []);
   await click('#new-detailed-expense');
   assert.equal(d.getElementById('detailed-expense-panel').hidden, false);
   const expenseTable = d.querySelector('#detailed-expense-panel .arqueo-detail-table-wrap');

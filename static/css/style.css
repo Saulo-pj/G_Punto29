@@ -1795,6 +1795,41 @@ form button {
 	cursor: pointer;
 }
 
+.quick-add-form button.btn-add,
+.quick-add-form button.btn-selected {
+	width: 44px;
+	height: 44px;
+	min-height: 44px;
+	border-radius: 12px;
+}
+
+.quick-add-form button.btn-add {
+	border-color: #333333;
+	background: #fff;
+	color: #333333;
+}
+
+.quick-add-form button.btn-selected,
+.quick-add-form button.btn-selected:hover:not(:disabled),
+.quick-add-form button.btn-selected:disabled {
+	border-color: #333333;
+	background: #333333;
+	color: #fff;
+	opacity: 1;
+}
+
+.quick-add-form button.jelly-wobble {
+	animation: jellyWobble 560ms both;
+}
+
+@keyframes jellyWobble {
+	0%, 100% { transform: scale(1) rotate(0); }
+	22% { transform: scale(.88, 1.12) rotate(-5deg); }
+	44% { transform: scale(1.12, .88) rotate(4deg); }
+	66% { transform: scale(.95, 1.05) rotate(-2deg); }
+	84% { transform: scale(1.04, .96) rotate(1deg); }
+}
+
 .pedidos-layout {
 	display: grid;
 	grid-template-columns: 320px 1fr;
@@ -2190,7 +2225,7 @@ form button {
 	}
 
 	.quick-add-form {
-		grid-template-columns: 34px 1fr;
+		grid-template-columns: 44px 1fr;
 		gap: 6px;
 		padding: 6px;
 		border-radius: 10px;
@@ -3639,6 +3674,20 @@ input[name="responsable"][type="search"]:focus { border-color: #2563eb; box-shad
 	border-radius: 18px;
 	background: #fff;
 	box-shadow: 0 24px 64px rgba(16, 24, 40, .24);
+}
+
+.receipt-camera-panel {
+	width: min(680px, 100%);
+}
+
+.receipt-camera-video {
+	display: block;
+	width: 100%;
+	max-height: min(65vh, 600px);
+	aspect-ratio: 4 / 3;
+	border-radius: 12px;
+	background: #101828;
+	object-fit: contain;
 }
 
 .arqueo-export-menu {

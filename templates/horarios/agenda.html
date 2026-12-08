@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'macros/p29_controls.html' import download_content, upload_picker_content %}
 {% block title %}Gestión de Personal y Horarios{% endblock %}
 {% block content %}
 <style>
@@ -1401,10 +1402,10 @@
                         <i class="fa-solid fa-user-plus"></i>
                         Agregar trabajador
                     </button>
-                    <button class="btn btn-secondary admin-general-only" type="button" id="btnWorkerTemplate" title="Descargar molde Excel"><i class="fa-solid fa-table-list"></i> Molde</button>
-                    <button class="btn btn-secondary admin-general-only" type="button" id="btnImportWorkers" title="Importar trabajadores desde Excel"><i class="fa-solid fa-file-arrow-up"></i> Importar</button>
+                    <button class="p29-download-button admin-general-only" type="button" id="btnWorkerTemplate" title="Descargar molde Excel">{{ download_content('Molde Excel', 'table') }}</button>
+                    <button class="p29-upload-picker admin-general-only" type="button" id="btnImportWorkers" title="Importar trabajadores desde Excel">{{ upload_picker_content('Importar Excel', 'horarios') }}</button>
                     <input type="file" id="workerImportFile" accept=".xlsx,.xls" hidden>
-                    <button class="btn btn-secondary admin-general-only" type="button" id="btnExportWorkers" title="Exportar trabajadores para Excel"><i class="fa-solid fa-file-excel"></i> Exportar Excel</button>
+                    <button class="p29-download-button admin-general-only" type="button" id="btnExportWorkers" title="Exportar trabajadores para Excel">{{ download_content('Exportar Excel', 'table') }}</button>
 
                 </div>
 
@@ -2066,7 +2067,7 @@
                         <input type="date" id="attendanceDate">
                         <select id="attendanceSedeFilter" required aria-label="Sede de asistencia"></select>
                         <select id="attendanceTurnoFilter" required aria-label="Turno de asistencia"></select>
-                        <button class="btn btn-secondary" id="exportAttendance"><i class="fa-solid fa-file-csv"></i> Exportar CSV</button>
+                        <button class="p29-download-button" id="exportAttendance">{{ download_content('Exportar CSV', 'table') }}</button>
                     </div>
                 </div>
                 <div class="attendance-summary" id="attendanceSummary"></div>
@@ -2113,9 +2114,7 @@
                                 Exportar programación mensual.
                             </p>
 
-                            <button class="btn btn-secondary">
-                                Exportar
-                            </button>
+                            <button class="p29-download-button">{{ download_content('Exportar', 'table') }}</button>
 
                         </div>
 
@@ -2138,9 +2137,7 @@
                                 Generar horario semanal.
                             </p>
 
-                            <button class="btn btn-secondary">
-                                Exportar
-                            </button>
+                            <button class="p29-download-button">{{ download_content('Exportar', 'file') }}</button>
 
                         </div>
 
@@ -2163,9 +2160,7 @@
                                 Lista completa de trabajadores.
                             </p>
 
-                            <button class="btn btn-secondary">
-                                Exportar
-                            </button>
+                            <button class="p29-download-button">{{ download_content('Exportar', 'table') }}</button>
 
                         </div>
 

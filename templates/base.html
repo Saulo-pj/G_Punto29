@@ -44,6 +44,10 @@
         <symbol id="p29-icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2Z" transform="translate(-1 -1)"></path></symbol>
         <symbol id="p29-icon-log-out" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3"></path><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"></path></symbol>
         <symbol id="p29-icon-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"></path><path d="M4 16v4h16v-4"></path></symbol>
+        <symbol id="p29-icon-refresh" viewBox="0 0 16 16"><path d="M11.534 7h3.932a.25.25 0 0 1 .192.41l-1.966 2.36a.25.25 0 0 1-.384 0l-1.966-2.36a.25.25 0 0 1 .192-.41zm-11 2h3.932a.25.25 0 0 0 .192-.41L2.692 6.23a.25.25 0 0 0-.384 0L.342 8.59A.25.25 0 0 0 .534 9z"></path><path fill-rule="evenodd" d="M8 3c-1.552 0-2.94.707-3.857 1.818a.5.5 0 1 1-.771-.636A6.002 6.002 0 0 1 13.917 7H12.9A5.002 5.002 0 0 0 8 3zM3.1 9a5.002 5.002 0 0 0 8.757 2.182.5.5 0 1 1 .771.636A6.002 6.002 0 0 1 2.083 9H3.1z"></path></symbol>
+        <symbol id="p29-icon-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M8 13h8M8 17h8"></path></symbol>
+        <symbol id="p29-icon-table" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M8 12h8M8 15h8M8 18h8M12 12v6M16 12v6"></path></symbol>
+        <symbol id="p29-icon-code" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="m10 13-2 2 2 2m4-4 2 2-2 2m-1-5-2 6"></path></symbol>
         <symbol id="p29-icon-printer" viewBox="0 0 24 24"><path d="M7 8V3h10v5M6 17H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><path d="M7 14h10v7H7zM18 11h.01"></path></symbol>
         <symbol id="p29-icon-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m21 15-5-5L5 20"></path></symbol>
         <symbol id="p29-icon-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"></path></symbol>
@@ -59,7 +63,6 @@
         <symbol id="p29-icon-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"></path><circle cx="12" cy="12" r="2.5"></circle></symbol>
         <symbol id="p29-icon-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18M10.6 6.2A10 10 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.1 3.8M6.2 6.9C3.5 8.5 2 12 2 12s3.5 6 10 6a10 10 0 0 0 3-.5"></path></symbol>
     </svg>
-    <div id="sync-status" role="status" aria-live="polite"></div>
     <div id="toast-region" role="status" aria-live="polite"></div>
     <div class="app-shell">
         <aside class="sidebar">
@@ -148,6 +151,15 @@
                         </div>
                     </div>
                 </form>
+                <!-- From Uiverse.io by JaydipPrajapati1910 - https://uiverse.io/JaydipPrajapati1910/dry-frog-0
+                MIT License, Copyright (c) JaydipPrajapati1910 (Jaydip Prajapati) -->
+                <div class="app-reload-wrap">
+                    <button id="app-reload" class="p29-refresh-button" type="button" aria-label="Recargar toda la página" title="Recargar toda la página">
+                        <svg class="p29-refresh-button__icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#p29-icon-refresh"></use></svg>
+                        <span>Recargar</span>
+                    </button>
+                    <small id="app-reload-status" role="status" aria-live="polite"></small>
+                </div>
             </header>
 
             {% with messages = get_flashed_messages(with_categories=true) %}
@@ -165,6 +177,17 @@
             </section>
         </main>
     </div>
+    <script>
+        (function () {
+            var reloadButton = document.getElementById('app-reload');
+            var reloadStatus = document.getElementById('app-reload-status');
+            if (!reloadButton) return;
+            reloadButton.addEventListener('click', function () {
+                if (reloadStatus) reloadStatus.textContent = 'Recargando...';
+                window.location.reload();
+            });
+        })();
+    </script>
     <script>
         (function () {
             var sidebar = document.querySelector('.sidebar');

@@ -46,6 +46,17 @@
                 displayCoupon(response.body.coupon); showMessage('Cupón consultado.', 'success');
             }).catch(function () { showMessage('Conexión interrumpida. Inténtalo nuevamente.', 'error'); });
     }
+    // From Uiverse.io by barisdogansutcu - https://uiverse.io/barisdogansutcu/little-penguin-13
+    // MIT License, Copyright (c) barisdogansutcu (Barış Doğan Sütçü)
+    function makeDownloadButton(label, icon) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'p29-download-button';
+        button.innerHTML = '<span class="p29-download-button__docs"><svg class="p29-download-button__file-icon" aria-hidden="true"><use></use></svg><span data-download-label></span></span><span class="p29-download-button__download" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></span>';
+        button.querySelector('use').setAttribute('href', '#p29-icon-' + icon);
+        button.querySelector('[data-download-label]').textContent = label;
+        return button;
+    }
     function scanImage(file) {
         if (!file) return;
         stopCamera(); setControls(true); showMessage('Analizando imagen…', 'loading');
@@ -118,8 +129,40 @@
                     showMessage('Operación completada.', 'success');
                     if (response.body.cupones) {
                         var output = document.getElementById('coupon-generated'); output.innerHTML = '';
-                        response.body.cupones.forEach(function (item) { var row = document.createElement('div'); row.className = 'generated-coupon'; row.innerHTML = '<strong></strong><svg></svg><button type="button">Descargar PNG</button>'; row.querySelector('strong').textContent = item.codigo; output.appendChild(row); if (window.JsBarcode) window.JsBarcode(row.querySelector('svg'), item.codigo, { format: 'CODE128', width: 2, height: 64, margin: 10, displayValue: true }); row.querySelector('button').addEventListener('click', function () { var svg = row.querySelector('svg'); var data = new XMLSerializer().serializeToString(svg); var svgBlob = new Blob([data], { type: 'image/svg+xml' }); var url = URL.createObjectURL(svgBlob); var image = new Image(); image.onload = function () { var canvas = document.createElement('canvas'); canvas.width = image.width * 3; canvas.height = image.height * 3; var context = canvas.getContext('2d'); context.scale(3, 3); context.drawImage(image, 0, 0); URL.revokeObjectURL(url); var link = document.createElement('a'); link.href = canvas.toDataURL('image/png'); link.download = item.codigo + '.png'; link.click(); }; image.src = url; }); });
-                        var downloadAll = document.createElement('button'); downloadAll.type = 'button'; downloadAll.textContent = 'Descargar todos PNG'; downloadAll.addEventListener('click', function () { output.querySelectorAll('.generated-coupon button').forEach(function (button, index) { window.setTimeout(function () { button.click(); }, index * 250); }); }); output.appendChild(downloadAll);
+                        response.body.cupones.forEach(function (item) {
+                            var row = document.createElement('div');
+                            row.className = 'generated-coupon';
+                            row.innerHTML = '<strong></strong><svg class="coupon-barcode"></svg>';
+                            row.querySelector('strong').textContent = item.codigo;
+                            var barcode = row.querySelector('.coupon-barcode');
+                            var downloadButton = makeDownloadButton('Descargar PNG', 'image');
+                            output.appendChild(row);
+                            if (window.JsBarcode) window.JsBarcode(barcode, item.codigo, { format: 'CODE128', width: 2, height: 64, margin: 10, displayValue: true });
+                            downloadButton.addEventListener('click', function () {
+                                var data = new XMLSerializer().serializeToString(barcode);
+                                var svgBlob = new Blob([data], { type: 'image/svg+xml' });
+                                var url = URL.createObjectURL(svgBlob);
+                                var image = new Image();
+                                image.onload = function () {
+                                    var canvas = document.createElement('canvas');
+                                    canvas.width = image.width * 3;
+                                    canvas.height = image.height * 3;
+                                    var context = canvas.getContext('2d');
+                                    context.scale(3, 3);
+                                    context.drawImage(image, 0, 0);
+                                    URL.revokeObjectURL(url);
+                                    var link = document.createElement('a');
+                                    link.href = canvas.toDataURL('image/png');
+                                    link.download = item.codigo + '.png';
+                                    link.click();
+                                };
+                                image.src = url;
+                            });
+                            row.appendChild(downloadButton);
+                        });
+                        var downloadAll = makeDownloadButton('Descargar todos PNG', 'image');
+                        downloadAll.addEventListener('click', function () { output.querySelectorAll('.generated-coupon button').forEach(function (button, index) { window.setTimeout(function () { button.click(); }, index * 250); }); });
+                        output.appendChild(downloadAll);
                         var printButton = document.createElement('button'); printButton.type = 'button'; printButton.textContent = 'Imprimir códigos'; printButton.addEventListener('click', function () { window.print(); }); output.appendChild(printButton);
                     }
                     form.reset();

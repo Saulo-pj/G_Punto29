@@ -270,6 +270,8 @@ class TestAjustes(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertIn('enctype="multipart/form-data"', page)
         self.assertIn('name="foto_perfil"', page)
+        self.assertIn('class="p29-profile-upload"', page)
+        self.assertIn('class="p29-visually-hidden" type="file"', page)
         self.assertIn('value="admin"', page)
 
         image_path = os.path.join(os.path.dirname(__file__), '..', 'static', 'img', 'LogoBlanco.png')

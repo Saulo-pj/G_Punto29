@@ -314,6 +314,11 @@ class TestArqueoStages(unittest.TestCase):
             input=json.dumps({'html': page, 'mode': 'readonly'}), text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_receipt_image_optimization_uses_background_worker(self):
+        result = subprocess.run(['node', 'tests/image_compression_test.js'],
+            text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_other_stage_edit_explains_receipt_lock(self):
         self.operation()
         self.post('editar_etapa', stage=1, client=self.general)

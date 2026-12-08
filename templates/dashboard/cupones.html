@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'macros/p29_controls.html' import download_content, upload_picker_content %}
 {% block title %}Validador de cupones{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/cupones.css') }}">
@@ -7,7 +8,7 @@
 
 <header class="coupon-heading">
     <div><p class="eyebrow"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-ticket"></use></svg> Operaciones</p><h1>Validador de cupones</h1><p class="muted">Genera, registra, consulta y confirma vales de consumo.</p></div>
-    <a class="btn-outline" href="{{ url_for('coupon_export') }}">Exportar CSV</a>
+    <a class="p29-download-button" href="{{ url_for('coupon_export') }}">{{ download_content('Exportar CSV', 'table') }}</a>
 </header>
 <div class="coupon-stats">
     <div class="card coupon-stat"><strong>{{ counts.disponibles }}</strong><span>Registrados disponibles</span><small>Algunos pueden estar vencidos o fuera del horario permitido.</small></div>
@@ -20,7 +21,7 @@
         <h2>Leer y canjear</h2>
         <p class="muted">Incluye el código de barras completo y enfocado. La lectura es automática.</p>
         <div class="coupon-scan-actions">
-            <button type="button" id="coupon-image-button"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-folder"></use></svg><span>Cargar imagen</span></button>
+            <button type="button" id="coupon-image-button" class="p29-upload-picker">{{ upload_picker_content('Cargar imagen', 'coupon') }}</button>
             <button type="button" id="coupon-camera-button"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-camera"></use></svg><span>Cámara</span></button>
             <input id="coupon-image-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
         </div>

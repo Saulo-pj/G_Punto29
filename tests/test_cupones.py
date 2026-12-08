@@ -50,4 +50,8 @@ class TestCupones(unittest.TestCase):
             session['_user_id'] = 'sala'
         response = self.client.post('/api/crear', json={'monto': 10, 'cantidad': 1, 'fecha_vencimiento': date.today().isoformat()}, headers={'X-CSRFToken': 'test-token'})
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(self.client.get('/cupones').status_code, 200)
+        page = self.client.get('/cupones')
+        self.assertEqual(page.status_code, 200)
+        html = page.get_data(as_text=True)
+        self.assertIn('class="p29-download-button"', html)
+        self.assertIn('id="coupon-image-button" class="p29-upload-picker"', html)

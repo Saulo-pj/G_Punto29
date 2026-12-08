@@ -13,9 +13,19 @@
 			<span id="profile-photo-placeholder" {% if current_user.foto_perfil_url %}hidden{% endif %}>{{ (current_user.nombre_completo or current_user.username or 'U')[:1]|upper }}</span>
 		</div>
 		<div>
-			<label for="foto_perfil">Foto de perfil</label>
-			<input id="foto_perfil" type="file" name="foto_perfil" accept="image/jpeg,image/png,image/webp">
-			<p class="muted">JPG, PNG o WEBP · máximo 8 MB. La imagen se guarda de forma privada.</p>
+			<!-- From Uiverse.io by Yaya12085 - https://uiverse.io/Yaya12085/tender-moose-95
+			MIT License, Copyright (c) Yaya12085 (Yaya Mohamed) -->
+			<label class="p29-profile-upload" for="foto_perfil">
+				<span class="p29-profile-upload__icon" aria-hidden="true">
+					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+						<path d="M10 1a1 1 0 0 0-.707.293l-6 6A1 1 0 0 0 3 8v12a3 3 0 0 0 3 3h1a1 1 0 0 0 0-2H6a1 1 0 0 1-1-1V9h5a1 1 0 0 0 1-1V3h7a1 1 0 0 1 1 1v5a1 1 0 0 0 2 0V4a3 3 0 0 0-3-3h-8ZM9 7H6.414L9 4.414V7Zm5 8.5a2.5 2.5 0 0 1 5 0V17h1a2 2 0 0 1 0 4h-7a2 2 0 0 1 0-4h1v-1.5ZM16.5 11a4.5 4.5 0 0 0-4.485 4.106A4.001 4.001 0 0 0 13 23h7a4 4 0 0 0 .985-7.878A4.5 4.5 0 0 0 16.5 11Z"></path>
+					</svg>
+				</span>
+				<span class="p29-profile-upload__text">Haz clic para seleccionar una foto</span>
+				<span class="p29-profile-upload__hint">JPG, PNG o WEBP · máximo 8 MB</span>
+				<input id="foto_perfil" class="p29-visually-hidden" type="file" name="foto_perfil" accept="image/jpeg,image/png,image/webp" aria-describedby="profile-photo-help profile-photo-status">
+			</label>
+			<p id="profile-photo-help" class="muted">La imagen se guarda de forma privada.</p>
 			<p id="profile-photo-status" class="muted" role="status" aria-live="polite"></p>
 		</div>
 	</div>

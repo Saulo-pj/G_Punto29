@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'macros/p29_controls.html' import download_content, upload_picker_content %}
 {% block title %}Inventario{% endblock %}
 {% block content %}
 <h1>Inventario</h1>
@@ -47,7 +48,7 @@
 	</div>
 	<div class="inventory-actions-top">
 		<button type="submit">Filtrar</button>
-		<a class="btn-outline" href="{{ url_for('inventario_export', q=selected_q, categoria=selected_categoria, area=selected_area, subarea=selected_subarea, unidad=selected_unidad, id_sede=selected_stock_sede) }}">Exportar</a>
+		<a class="p29-download-button" href="{{ url_for('inventario_export', q=selected_q, categoria=selected_categoria, area=selected_area, subarea=selected_subarea, unidad=selected_unidad, id_sede=selected_stock_sede) }}">{{ download_content('Exportar Excel', 'table') }}</a>
 	</div>
 </form>
 
@@ -332,7 +333,9 @@
 	</div>
 
 	<form method="POST" action="{{ url_for('inventario_import') }}" enctype="multipart/form-data" class="import-form">
-		<input type="file" name="excel_file" accept=".xlsx" required>
+		<label class="p29-upload-picker" for="inventory-excel-file">{{ upload_picker_content('Seleccionar archivo Excel', 'inventory') }}</label>
+		<input id="inventory-excel-file" class="p29-visually-hidden" type="file" name="excel_file" accept=".xlsx" aria-describedby="inventory-excel-file-status" required>
+		<output id="inventory-excel-file-status" class="p29-file-selection-status" aria-live="polite">Ningún archivo seleccionado</output>
 		<button type="submit">Importar Excel</button>
 	</form>
 

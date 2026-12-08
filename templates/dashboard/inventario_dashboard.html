@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'macros/p29_controls.html' import download_content %}
 {% block title %}Dashboard Inventario{% endblock %}
 {% block content %}
 <h1>Dashboard de inventario</h1>
@@ -65,7 +66,7 @@
 </div>
 
 <div class="inventory-dashboard-actions">
-	<a class="btn-outline" href="{{ url_for('inventario_dashboard_export') }}">Exportar alertas</a>
+	<a class="p29-download-button" href="{{ url_for('inventario_dashboard_export') }}">{{ download_content('Exportar alertas', 'table') }}</a>
 </div>
 
 <div class="grid-2 mt-3">

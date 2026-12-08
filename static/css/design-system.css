@@ -1211,8 +1211,7 @@ body.login-page::after {
 	height: 18px;
 }
 
-.app-toast,
-#sync-status:not(:empty) {
+.app-toast {
 	border: 1px solid var(--p29-border);
 	border-radius: var(--p29-radius-control);
 	background: var(--p29-ink);
@@ -1223,11 +1222,6 @@ body.login-page::after {
 	border-color: rgba(244, 238, 225, 0.4);
 	background: transparent;
 	color: inherit;
-}
-
-.local-first-details-dialog {
-	border-radius: var(--p29-radius-card);
-	background: var(--p29-surface);
 }
 
 .avatar img {
@@ -1425,8 +1419,7 @@ body.login-page::after {
 	margin: 8px 0 0;
 }
 
-body.login-page #toast-region,
-body.login-page #sync-status {
+body.login-page #toast-region {
 	display: none;
 }
 
@@ -1535,5 +1528,409 @@ body.login-page #sync-status {
 		border: 0;
 		background: #fff;
 		box-shadow: none;
+	}
+}
+
+/* From Uiverse.io by adamgiebl - https://uiverse.io/adamgiebl/smart-moth-68
+MIT License, Copyright (c) adamgiebl (Adam Giebl) */
+button.p29-send-order-button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0;
+	overflow: hidden;
+	border: 0;
+	border-radius: 16px;
+	padding: 0.7em 1em 0.7em 0.9em;
+	background: var(--p29-ink);
+	color: var(--p29-surface);
+	font-family: inherit;
+	font-size: 16px;
+	cursor: pointer;
+	transition: all 0.2s;
+}
+
+button.p29-send-order-button:hover:not(:disabled) {
+	background: var(--p29-muted);
+	color: var(--p29-surface);
+}
+
+.p29-send-order-button__label {
+	display: block;
+	margin-left: 0.3em;
+	transition: all 0.3s ease-in-out;
+	white-space: nowrap;
+}
+
+.p29-send-order-button__svg-wrapper svg {
+	display: block;
+	width: 24px;
+	height: 24px;
+	transform-origin: center center;
+	transition: transform 0.3s ease-in-out;
+}
+
+.p29-send-order-button:hover:not(:disabled) .p29-send-order-button__svg-wrapper {
+	animation: p29-send-fly 0.6s ease-in-out infinite alternate;
+}
+
+.p29-send-order-button:hover:not(:disabled) .p29-send-order-button__svg-wrapper svg {
+	transform: translateX(1.2em) rotate(45deg) scale(1.1);
+}
+
+.p29-send-order-button:hover:not(:disabled) .p29-send-order-button__label {
+	transform: translateX(5em);
+}
+
+.p29-send-order-button:active:not(:disabled) {
+	transform: scale(0.95);
+}
+
+@keyframes p29-send-fly {
+	from { transform: translateY(0.1em); }
+	to { transform: translateY(-0.1em); }
+}
+
+/* From Uiverse.io by barisdogansutcu - https://uiverse.io/barisdogansutcu/little-penguin-13
+MIT License, Copyright (c) barisdogansutcu (Barış Doğan Sütçü) */
+.p29-download-button,
+button.p29-download-button,
+summary.p29-download-button {
+	position: relative;
+	isolation: isolate;
+	display: inline-flex;
+	align-items: stretch;
+	justify-content: flex-start;
+	min-height: 40px;
+	padding: 0;
+	overflow: visible;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--p29-canvas);
+	font-family: inherit;
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.25;
+	text-decoration: none;
+	vertical-align: middle;
+	cursor: pointer;
+	box-shadow: none;
+	transition: box-shadow 0.2s;
+}
+
+button.p29-download-button,
+summary.p29-download-button {
+	list-style: none;
+}
+
+summary.p29-download-button::-webkit-details-marker {
+	display: none;
+}
+
+.p29-download-button:hover:not(:disabled),
+button.p29-download-button:hover:not(:disabled) {
+	background: transparent;
+	color: var(--p29-canvas);
+	text-decoration: none;
+	box-shadow:
+		rgba(0, 0, 0, 0.18) 0 18px 22px,
+		rgba(0, 0, 0, 0.1) 0 -6px 18px,
+		rgba(0, 0, 0, 0.12) 0 3px 6px;
+}
+
+.p29-download-button__docs {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	min-height: 40px;
+	padding: 0 10px;
+	border: 1px solid var(--p29-border);
+	border-radius: 4px;
+	background: var(--p29-ink);
+	color: var(--p29-canvas);
+	transition: all 0.5s cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+.p29-download-button__file-icon {
+	display: block;
+	width: 20px;
+	height: 20px;
+	flex: 0 0 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.p29-download-button__download {
+	position: absolute;
+	z-index: -1;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	max-width: 90%;
+	margin: 0 auto;
+	border: 1px solid var(--p29-border);
+	border-radius: 4px;
+	background: var(--p29-accent);
+	color: var(--p29-ink);
+	transform: translateY(0);
+	transition: all 0.5s cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+.p29-download-button__download svg {
+	display: block;
+	width: 24px;
+	height: 24px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.p29-download-button:hover:not(:disabled) .p29-download-button__download {
+	transform: translateY(100%);
+}
+
+.p29-download-button__download svg polyline,
+.p29-download-button__download svg line {
+	animation: p29-download-docs 1s infinite;
+}
+
+@keyframes p29-download-docs {
+	0% { transform: translateY(0); }
+	50% { transform: translateY(-15%); }
+	100% { transform: translateY(0); }
+}
+
+/* From Uiverse.io by vinodjangid07 - https://uiverse.io/vinodjangid07/evil-chicken-13
+MIT License, Copyright (c) vinodjangid07 (Vinod Jangid) */
+.p29-upload-picker,
+button.p29-upload-picker {
+	display: inline-flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 10px;
+	width: fit-content;
+	height: 45px;
+	min-height: 45px;
+	padding: 0 15px;
+	border: 1px solid var(--p29-border);
+	border-radius: 5px;
+	background: var(--p29-ink);
+	color: var(--p29-canvas);
+	font-family: inherit;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1.25;
+	text-decoration: none;
+	cursor: pointer;
+	transition: all 0.3s;
+}
+
+.p29-upload-picker:hover:not(:disabled),
+.p29-upload-picker:focus-visible {
+	border-color: var(--p29-accent);
+	background: var(--p29-surface-alt);
+	color: var(--p29-ink);
+}
+
+.p29-upload-picker__folder {
+	position: relative;
+	display: flex;
+	width: 40px;
+	height: 40px;
+	flex: 0 0 40px;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-end;
+}
+
+.p29-upload-picker__folder svg {
+	position: absolute;
+	height: auto;
+}
+
+.p29-upload-picker__back {
+	z-index: 1;
+	width: 80%;
+}
+
+.p29-upload-picker__page {
+	z-index: 2;
+	width: 50%;
+	transition: all 0.3s ease-out;
+}
+
+.p29-upload-picker__front {
+	z-index: 3;
+	width: 85%;
+	opacity: 0.95;
+	transform-origin: bottom;
+	transition: all 0.3s ease-out;
+}
+
+.p29-upload-picker:hover .p29-upload-picker__page {
+	transform: translateY(-5px);
+}
+
+.p29-upload-picker:hover .p29-upload-picker__front {
+	transform: rotateX(30deg);
+}
+
+.p29-upload-picker__label {
+	white-space: nowrap;
+}
+
+/* From Uiverse.io by Yaya12085 - https://uiverse.io/Yaya12085/tender-moose-95
+MIT License, Copyright (c) Yaya12085 (Yaya Mohamed) */
+.p29-profile-upload {
+	box-sizing: border-box;
+	position: relative;
+	display: flex;
+	width: min(300px, 100%);
+	min-height: 200px;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 14px;
+	padding: 24px;
+	border: 2px dashed var(--p29-border-muted);
+	border-radius: 10px;
+	background: var(--p29-surface);
+	color: var(--p29-ink);
+	box-shadow: 0 48px 35px -48px rgba(51, 51, 51, 0.1);
+	cursor: pointer;
+	transition: border-color 0.2s, background-color 0.2s;
+}
+
+.p29-profile-upload:hover {
+	border-color: var(--p29-accent);
+	background: var(--p29-surface-alt);
+}
+
+.p29-profile-upload:focus-within {
+	outline: 3px solid var(--p29-accent);
+	outline-offset: 3px;
+}
+
+.p29-profile-upload__icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.p29-profile-upload__icon svg {
+	display: block;
+	width: 80px;
+	height: 80px;
+	fill: var(--p29-muted);
+}
+
+.p29-profile-upload__text {
+	color: var(--p29-ink);
+	font-weight: 600;
+	text-align: center;
+}
+
+.p29-profile-upload__hint {
+	color: var(--p29-muted);
+	font-size: 0.85rem;
+	text-align: center;
+}
+
+.p29-visually-hidden,
+.p29-profile-upload__input {
+	position: absolute !important;
+	width: 1px !important;
+	height: 1px !important;
+	overflow: hidden !important;
+	clip: rect(0, 0, 0, 0) !important;
+	clip-path: inset(50%) !important;
+	white-space: nowrap !important;
+}
+
+.p29-file-selection-status {
+	min-width: 0;
+	color: var(--p29-muted);
+	font-size: 0.85rem;
+	overflow-wrap: anywhere;
+}
+
+/* From Uiverse.io by JaydipPrajapati1910 - https://uiverse.io/JaydipPrajapati1910/dry-frog-0
+MIT License, Copyright (c) JaydipPrajapati1910 (Jaydip Prajapati) */
+.app-reload-wrap {
+	display: grid;
+	justify-items: end;
+	gap: 4px;
+}
+
+button.p29-refresh-button {
+	display: inline-flex;
+	align-items: center;
+	min-height: 40px;
+	margin-right: 0.5rem;
+	padding: 0.7rem 1rem;
+	border: 0;
+	border-radius: 0.5rem;
+	background: var(--p29-ink);
+	color: var(--p29-surface);
+	font-size: 1rem;
+	font-weight: 500;
+	line-height: 2rem;
+	text-align: center;
+	cursor: pointer;
+}
+
+button.p29-refresh-button:hover:not(:disabled) {
+	background: var(--p29-muted);
+	color: var(--p29-surface);
+}
+
+.p29-refresh-button__icon {
+	display: inline;
+	width: 1.3rem;
+	height: 1.3rem;
+	margin-right: 0.75rem;
+	color: currentColor;
+	fill: currentColor;
+}
+
+.p29-refresh-button:focus .p29-refresh-button__icon {
+	animation: p29-refresh-spin 0.5s linear;
+}
+
+@keyframes p29-refresh-spin {
+	from { transform: rotate(0); }
+	to { transform: rotate(360deg); }
+}
+
+@media (max-width: 640px) {
+	.topbar {
+		flex-wrap: wrap;
+	}
+
+	.app-reload-wrap {
+		margin-left: auto;
+	}
+
+	button.p29-refresh-button {
+		min-height: 40px;
+		margin-right: 0;
+		padding: 0.45rem 0.7rem;
+		font-size: 0.9rem;
+		white-space: nowrap;
+	}
+
+	.p29-profile-upload {
+		min-height: 180px;
+		padding: 20px;
 	}
 }

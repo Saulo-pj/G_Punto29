@@ -14,6 +14,20 @@ document.addEventListener('change', (event) => {
 	}
 });
 
+document.addEventListener('click', event => {
+	const button = event.target.closest('.quick-add-form button[type="submit"]');
+	if (!button) return;
+	button.classList.remove('jelly-wobble');
+	void button.offsetWidth;
+	button.classList.add('jelly-wobble');
+});
+
+document.addEventListener('animationend', event => {
+	if (event.animationName === 'jellyWobble' && event.target.matches('.quick-add-form button.jelly-wobble')) {
+		event.target.classList.remove('jelly-wobble');
+	}
+});
+
 async function submitFormAsync(form, formData) {
 	const targetUrl = form.getAttribute('action') || window.location.href;
 	const targetMethod = (form.getAttribute('method') || 'POST').toUpperCase();
@@ -30,6 +44,28 @@ async function submitFormAsync(form, formData) {
 	if (!response.ok || response.redirected || response.status !== 204) {
 		throw new Error('No se pudo confirmar el guardado. Recarga la pagina para comprobar la cantidad antes de volver a intentarlo.');
 	}
+}
+
+function showChecklistSaveError(form, text) {
+	if (typeof window.LocalFirst?.toast === 'function') {
+		window.LocalFirst.toast(text);
+		return;
+	}
+	const region = document.getElementById?.('toast-region');
+	if (region) {
+		const toast = document.createElement('div');
+		toast.className = 'app-toast';
+		toast.setAttribute('role', 'alert');
+		toast.textContent = text;
+		region.append(toast);
+		window.setTimeout(() => toast.remove(), 5000);
+		return;
+	}
+	const message = document.createElement('p');
+	message.setAttribute('data-checklist-save-error', '');
+	message.setAttribute('role', 'alert');
+	message.textContent = text;
+	form.insertAdjacentElement('afterend', message);
 }
 
 function setFormBusy(form, busy) {
@@ -144,11 +180,12 @@ function bindChecklistAsyncForms() {
 			if (event.submitter && event.submitter.name) {
 				formData.set(event.submitter.name, event.submitter.value || '');
 			}
+			const previousError = form.parentElement.querySelector('[data-checklist-save-error]');
+			if (previousError) previousError.remove();
 			let rollback = null;
 			let postSuccess = null;
 			let saveFailed = false;
-			const previousError = form.parentElement.querySelector('[data-checklist-save-error]');
-			if (previousError) previousError.remove();
+			let queued = false;
 
 			if (form.classList.contains('qty-counter-form')) {
 				const action = formData.get('action') || '';
@@ -198,19 +235,31 @@ function bindChecklistAsyncForms() {
 					postSuccess = () => {
 						if (sentAction === 'add_item') {
 							actionInput.value = 'remove_selected';
-							button.className = 'btn-selected';
+							button.classList.remove('btn-add', 'btn-selected');
+							button.classList.add('btn-selected');
 							button.textContent = 'ok';
+							button.setAttribute('aria-pressed', 'true');
 						} else if (sentAction === 'remove_selected') {
 							actionInput.value = 'add_item';
-							button.className = 'btn-add';
+							button.classList.remove('btn-add', 'btn-selected');
+							button.classList.add('btn-add');
 							button.textContent = '+';
+							button.setAttribute('aria-pressed', 'false');
 						}
 					};
-					if (window.LocalFirst) {
-						const previousClass = button.className, previousText = button.textContent, previousAction = actionInput.value;
-						postSuccess(); postSuccess = null;
-						rollback = () => { button.className = previousClass; button.textContent = previousText; actionInput.value = previousAction; };
-					}
+					const previousClass = [...button.classList].filter(className => className !== 'jelly-wobble').join(' ');
+					const previousText = button.textContent;
+					const previousAction = actionInput.value, previousPressed = button.getAttribute('aria-pressed');
+					postSuccess(); postSuccess = null;
+					rollback = () => {
+						const isAnimating = button.classList.contains('jelly-wobble');
+						button.className = previousClass;
+						if (isAnimating) button.classList.add('jelly-wobble');
+						button.textContent = previousText;
+						actionInput.value = previousAction;
+						if (previousPressed === null) button.removeAttribute('aria-pressed');
+						else button.setAttribute('aria-pressed', previousPressed);
+					};
 				}
 			}
 
@@ -235,17 +284,14 @@ function bindChecklistAsyncForms() {
 			const localTap = window.LocalFirst && form.classList.contains('qty-counter-form');
 			if (!localTap) setFormBusy(form, true);
 			try {
-				await submitFormAsync(form, formData);
+				const result = await submitFormAsync(form, formData);
+				queued = Boolean(result && result.queued);
 			} catch (error) {
 				if (rollback) {
 					rollback();
 				}
 				saveFailed = true;
-				const message = document.createElement('p');
-				message.setAttribute('data-checklist-save-error', '');
-				message.setAttribute('role', 'alert');
-				message.textContent = error.message || 'No se pudo confirmar el guardado. Recarga la pagina.';
-				form.insertAdjacentElement('afterend', message);
+				showChecklistSaveError(form, error.message || 'No se pudo confirmar el guardado.');
 			} finally {
 				if (!localTap) setFormBusy(form, false);
 			}
@@ -260,9 +306,15 @@ function bindChecklistAsyncForms() {
 
 			// Si se envió la lista, mostrar modal con resumen de productos enviados
 			if (form.classList.contains('send-wrap')) {
-				if (window.LocalFirst) {
+				if (queued) {
 					const button = form.querySelector('button');
-					if (button) { button.dataset.queued = '1'; button.disabled = true; button.textContent = 'Envío pendiente de sincronización'; }
+					if (button) {
+						button.dataset.queued = '1';
+						button.disabled = true;
+						const label = button.querySelector('.p29-send-order-button__label');
+						if (label) label.textContent = 'Envío pendiente de sincronización';
+						else button.textContent = 'Envío pendiente de sincronización';
+					}
 					return;
 				}
 				try {

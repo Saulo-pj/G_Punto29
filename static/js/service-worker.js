@@ -1,7 +1,7 @@
-const VERSION = 'p29-v8';
+const VERSION = 'p29-v10';
 const STATIC = `${VERSION}-static`;
 const owners = new Map();
-const CORE = ['/static/css/style.css', '/static/css/operational.css', '/static/css/design-system.css', '/static/js/local-first.js', '/static/js/inventario.js', '/static/js/checklist.js', '/static/js/pedidos.js', '/static/img/icono.png', '/static/img/logo.png'];
+const CORE = ['/static/css/style.css', '/static/css/operational.css', '/static/css/design-system.css', '/static/js/local-first.js', '/static/js/image-compression.js', '/static/js/image-compression-worker.js', '/static/js/inventario.js', '/static/js/checklist.js', '/static/js/pedidos.js', '/static/img/icono.png', '/static/img/logo.png'];
 self.addEventListener('install', event => { event.waitUntil(caches.open(STATIC).then(cache => cache.addAll(CORE))); self.skipWaiting(); });
 self.addEventListener('activate', event => { event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => !key.startsWith(VERSION)).map(key => caches.delete(key))))); self.clients.claim(); });
 self.addEventListener('message', event => {

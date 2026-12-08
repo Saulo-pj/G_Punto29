@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from 'macros/p29_controls.html' import download_content, upload_picker_content %}
 {% block title %}Arqueo Caja{% endblock %}
 {% block body_class %}arqueo-page{% endblock %}
 {% block content %}
@@ -8,7 +9,7 @@
 <div class="inventory-actions-top arqueo-actions">
 	<a class="btn-outline" href="{{ url_for('arqueo_dashboard') }}"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-chart"></use></svg><span>Ver dashboard de arqueo</span></a>
 	<details class="arqueo-export-menu">
-		<summary class="btn-outline"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-download"></use></svg><span>Descargar reporte Excel</span></summary>
+		<summary class="p29-download-button">{{ download_content('Descargar reporte Excel', 'table') }}</summary>
 		<div class="arqueo-export-options" role="menu" aria-label="Tipo de reporte">
 			<button type="button" role="menuitem" data-report-type="arqueos">Reporte de arqueos</button>
 			<button type="button" role="menuitem" data-report-type="comprobantes">Registro de comprobantes</button>
@@ -20,8 +21,8 @@
 		<div class="arqueo-more-options" role="group" aria-label="Acciones adicionales del arqueo">
 			<button type="button" id="arqueo-print-btn" class="btn-outline"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-printer"></use></svg><span>Imprimir arqueo</span></button>
 			<button type="button" id="arqueo-print-settings-open" class="btn-outline arqueo-settings-button" aria-label="Configurar impresión del arqueo" title="Configuración de impresión"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-settings"></use></svg><span>Configurar impresión</span></button>
-			<button type="button" id="arqueo-image-btn" class="btn-outline"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-image"></use></svg><span>Descargar PNG</span></button>
-			<button type="button" id="arqueo-jpg-btn" class="btn-outline"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-image"></use></svg><span>Descargar JPG</span></button>
+			<button type="button" id="arqueo-image-btn" class="p29-download-button">{{ download_content('Descargar PNG', 'image') }}</button>
+			<button type="button" id="arqueo-jpg-btn" class="p29-download-button">{{ download_content('Descargar JPG', 'image') }}</button>
 			<button type="button" id="arqueo-copy-image-btn" class="btn-outline"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-copy"></use></svg><span>Copiar imagen</span></button>
 		</div>
 	</details>
@@ -115,7 +116,7 @@
 			{% endif %}
 			<div class="arqueo-modal-actions">
 				<button type="button" class="btn-outline" data-close-arqueo-modal>Cancelar</button>
-				<button type="submit">Descargar Excel</button>
+				<button type="submit" class="p29-download-button">{{ download_content('Descargar Excel', 'table') }}</button>
 			</div>
 		</form>
 	</section>
@@ -579,13 +580,12 @@
 				<span class="comprobante-upload-label">Adjunto · máx. 8 MB</span>
 				<div class="comprobante-upload-buttons">
 					<button type="button" id="receipt-camera-select" class="btn-outline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Tomar foto</span></button>
-					<button type="button" id="receipt-file-select" class="btn-outline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg><span>Elegir archivo</span></button>
+					<button type="button" id="receipt-file-select" class="p29-upload-picker">{{ upload_picker_content('Elegir archivo', 'arqueo') }}</button>
 				</div>
 				<div id="receipt-drop-zone" class="comprobante-drop-zone" role="button" tabindex="0" aria-label="Pega aquí con Ctrl más V o arrastra una imagen">
 					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/></svg>
 					<span>Pega aquí con Ctrl + V o arrastra una imagen</span>
 				</div>
-				<input id="receipt-camera-input" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" capture="environment" hidden>
 				<input id="receipt-file-input" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" hidden>
 				<div id="receipt-file-preview" class="comprobante-file-preview" hidden>
 					<img id="receipt-file-thumbnail" alt="Vista previa del adjunto" hidden>
@@ -611,6 +611,22 @@
 			<label>RUC / DNI<input id="new-provider-doc" inputmode="numeric" pattern="([0-9]{8}|[0-9]{11})" title="Ingresa solo 8 dígitos para DNI o 11 para RUC." maxlength="11" required></label>
 			<p id="new-provider-status" role="status" aria-live="polite"></p>
 			<div class="arqueo-modal-actions"><button type="button" class="btn-outline" data-close-provider>Cancelar</button><button type="button" id="save-new-provider">Guardar proveedor</button></div>
+		</div>
+	</section>
+</dialog>
+
+<dialog id="receipt-camera-dialog" class="arqueo-modal" aria-labelledby="receipt-camera-title">
+	<div class="arqueo-modal-backdrop" data-close-receipt-camera></div>
+	<section class="arqueo-modal-panel receipt-camera-panel" role="dialog" aria-modal="true" aria-labelledby="receipt-camera-title">
+		<div class="arqueo-modal-heading">
+			<h2 id="receipt-camera-title">Tomar foto del comprobante</h2>
+			<button type="button" class="btn-outline" data-close-receipt-camera aria-label="Cerrar">×</button>
+		</div>
+		<video id="receipt-camera-video" class="receipt-camera-video" autoplay muted playsinline></video>
+		<p id="receipt-camera-status" class="muted" role="status" aria-live="polite">Solicitando acceso a la cámara…</p>
+		<div class="arqueo-modal-actions">
+			<button type="button" class="btn-outline" data-close-receipt-camera>Cancelar</button>
+			<button type="button" id="receipt-camera-capture" disabled>Capturar foto</button>
 		</div>
 	</section>
 </dialog>
@@ -712,6 +728,7 @@
 		var captureTarget = document.getElementById('arqueo-capture');
 		var saveBtn = document.getElementById('arqueo-save-btn');
 		var saveStatus = document.getElementById('arqueo-save-status');
+		var receiptSaveState = 'idle';
 		var detailedReceipts = {{ initial_receipts|tojson }};
 		var detailedExpensesTotal = detailedReceipts.reduce(function (sum, item) {
 			return sum + (item.tipo_movimiento === 'egreso' && item.estado === 'activo' ? Number(item.importe) : 0);
@@ -726,11 +743,23 @@
 		var receiptApiUrl = {{ url_for('arqueo_comprobantes_api', sede=target_sede_id, turno=target_turno_id)|tojson }};
 		var catalogsApiUrl = {{ url_for('arqueo_catalogos_api')|tojson }};
 		var dirtyFields = new Set({{ draft_fields|tojson }});
-		window.P29ArqueoHasUnsavedChanges = function () { return dirtyFields.size > 0 || saveInProgress; };
+		window.P29ArqueoHasUnsavedChanges = function () {
+			return dirtyFields.size > 0 || saveInProgress || receiptSaveState !== 'idle';
+		};
 		var scopeForm = document.querySelector('[data-arqueo-scope-form]');
 		if (scopeForm) {
 			var originalScope = Array.from(scopeForm.querySelectorAll('select')).map(function (select) { return select.value; });
 			scopeForm.addEventListener('submit', function (event) {
+				if (receiptSaveState !== 'idle') {
+					event.preventDefault();
+					scopeForm.querySelectorAll('select').forEach(function (select, index) {
+						select.value = originalScope[index];
+					});
+					setStatus(receiptSaveState === 'pending'
+						? 'Espera a que se confirme el movimiento antes de cambiar de sede o turno.'
+						: 'Reintenta guardar el movimiento antes de cambiar de sede o turno.');
+					return;
+				}
 				if (!window.P29ArqueoHasUnsavedChanges()) return;
 				if (window.confirm('Hay cambios de arqueo sin guardar. ¿Deseas descartarlos y cambiar de sede o turno?')) return;
 				event.preventDefault();
@@ -739,6 +768,11 @@
 				});
 			});
 		}
+		window.addEventListener('beforeunload', function (event) {
+			if (receiptSaveState === 'idle') return;
+			event.preventDefault();
+			event.returnValue = '';
+		});
 		var dirtyRevision = 0;
 		var saveInProgress = false;
 		var lockedFields = new Set({{ locked_fields_json|safe }});
@@ -887,8 +921,11 @@
 			var destinationInput = document.getElementById('comprobante-destination');
 			var paymentMethods = document.querySelector('.comprobante-payment-methods');
 			var status = document.getElementById('comprobante-form-status');
-			var cameraInput = document.getElementById('receipt-camera-input');
 			var fileInput = document.getElementById('receipt-file-input');
+			var cameraDialog = document.getElementById('receipt-camera-dialog');
+			var cameraVideo = document.getElementById('receipt-camera-video');
+			var cameraStatus = document.getElementById('receipt-camera-status');
+			var cameraCaptureButton = document.getElementById('receipt-camera-capture');
 			var fileName = document.getElementById('receipt-file-name');
 			var filePreview = document.getElementById('receipt-file-preview');
 			var fileThumbnail = document.getElementById('receipt-file-thumbnail');
@@ -911,6 +948,9 @@
 			var newProviderDocInput = document.getElementById('new-provider-doc');
 			var pastedReceiptFile = null;
 			var receiptPreviewUrl = null;
+			var receiptCameraStream = null;
+			var receiptCameraSession = 0;
+			var receiptCameraRequestPending = false;
 			var providerRequestController = null;
 			var providerRequestNumber = 0;
 			if (!receiptList) return;
@@ -954,7 +994,6 @@
 			}
 
 			function clearReceiptAttachment() {
-				if (cameraInput) cameraInput.value = '';
 				if (fileInput) fileInput.value = '';
 				pastedReceiptFile = null;
 				if (receiptPreviewUrl && window.URL.revokeObjectURL) {
@@ -967,6 +1006,117 @@
 				}
 				if (filePreview) filePreview.hidden = true;
 				if (fileName) fileName.textContent = '';
+			}
+
+			function releaseReceiptCamera() {
+				receiptCameraSession += 1;
+				receiptCameraRequestPending = false;
+				if (receiptCameraStream) {
+					receiptCameraStream.getTracks().forEach(function (track) { track.stop(); });
+					receiptCameraStream = null;
+				}
+				if (cameraVideo) {
+					cameraVideo.pause();
+					cameraVideo.srcObject = null;
+				}
+				if (cameraCaptureButton) cameraCaptureButton.disabled = true;
+			}
+
+			function closeReceiptCamera() {
+				if (cameraDialog && cameraDialog.open) cameraDialog.close();
+				releaseReceiptCamera();
+			}
+
+			function openReceiptCamera() {
+				if (receiptCameraRequestPending || receiptCameraStream) return;
+				if (!cameraDialog || !cameraVideo || !navigator.mediaDevices ||
+					typeof navigator.mediaDevices.getUserMedia !== 'function') {
+					showErrorToast('Este navegador no permite abrir la cámara. Usa «Elegir archivo» para adjuntar una foto.');
+					return;
+				}
+				try {
+					if (!cameraDialog.open) cameraDialog.showModal();
+				} catch (error) {
+					console.error('No se pudo abrir la ventana de cámara.', error);
+					showErrorToast('No se pudo abrir la ventana de cámara.');
+					return;
+				}
+				var session = ++receiptCameraSession;
+				receiptCameraRequestPending = true;
+				cameraStatus.textContent = 'Solicitando permiso para usar la cámara…';
+				cameraCaptureButton.disabled = true;
+				navigator.mediaDevices.getUserMedia({
+					audio: false,
+					video: {
+						facingMode: {ideal: 'environment'},
+						width: {ideal: 1600},
+						height: {ideal: 1200}
+					}
+				}).then(function (stream) {
+					if (session !== receiptCameraSession) {
+						stream.getTracks().forEach(function (track) { track.stop(); });
+						return null;
+					}
+					receiptCameraRequestPending = false;
+					receiptCameraStream = stream;
+					cameraVideo.srcObject = stream;
+					return cameraVideo.play();
+				}).then(function () {
+					if (session !== receiptCameraSession || !receiptCameraStream) return;
+					cameraCaptureButton.disabled = false;
+					cameraStatus.textContent = 'Cámara lista. Centra el comprobante y toma la foto.';
+				}).catch(function (error) {
+					if (session !== receiptCameraSession) return;
+					receiptCameraRequestPending = false;
+					releaseReceiptCamera();
+					cameraStatus.textContent = 'No se pudo acceder a la cámara. Revisa los permisos del navegador.';
+					console.error('No se pudo acceder a la cámara del dispositivo.', error);
+					showErrorToast('No se pudo acceder a la cámara. Revisa los permisos del navegador o usa «Elegir archivo».');
+				});
+			}
+
+			function captureReceiptPhoto() {
+				if (!receiptCameraStream || !cameraVideo.videoWidth || !cameraVideo.videoHeight) {
+					cameraStatus.textContent = 'Espera a que la cámara termine de iniciar.';
+					return;
+				}
+				var session = receiptCameraSession;
+				var scale = Math.min(1, 1600 / Math.max(cameraVideo.videoWidth, cameraVideo.videoHeight));
+				var canvas = document.createElement('canvas');
+				canvas.width = Math.max(1, Math.round(cameraVideo.videoWidth * scale));
+				canvas.height = Math.max(1, Math.round(cameraVideo.videoHeight * scale));
+				var context = canvas.getContext('2d');
+				if (!context) {
+					cameraStatus.textContent = 'No se pudo preparar la foto. Inténtalo nuevamente.';
+					showErrorToast(cameraStatus.textContent);
+					return;
+				}
+				cameraCaptureButton.disabled = true;
+				cameraStatus.textContent = 'Capturando foto…';
+				try {
+					context.drawImage(cameraVideo, 0, 0, canvas.width, canvas.height);
+					canvas.toBlob(function (blob) {
+						if (session !== receiptCameraSession) return;
+						if (!blob) {
+							cameraCaptureButton.disabled = false;
+							cameraStatus.textContent = 'No se pudo capturar la foto. Inténtalo nuevamente.';
+							showErrorToast(cameraStatus.textContent);
+							return;
+						}
+						var photo = new File([blob], 'comprobante-' + Date.now() + '.jpg', {
+							type: 'image/jpeg',
+							lastModified: Date.now()
+						});
+						closeReceiptCamera();
+						acceptReceiptAttachment(photo, null);
+						setReceiptStatus('Foto lista. Se optimizará y subirá en segundo plano al guardar.', false);
+					}, 'image/jpeg', 0.92);
+				} catch (error) {
+					cameraCaptureButton.disabled = false;
+					cameraStatus.textContent = 'No se pudo capturar la foto. Inténtalo nuevamente.';
+					console.error('No se pudo capturar una imagen de la cámara.', error);
+					showErrorToast(cameraStatus.textContent);
+				}
 			}
 
 			function showReceiptAttachment(file) {
@@ -1001,13 +1151,7 @@
 					return;
 				}
 				pastedReceiptFile = sourceInput ? null : file;
-				if (sourceInput) {
-					var otherInput = sourceInput === cameraInput ? fileInput : cameraInput;
-					if (otherInput) otherInput.value = '';
-				} else {
-					if (cameraInput) cameraInput.value = '';
-					if (fileInput) fileInput.value = '';
-				}
+				if (!sourceInput && fileInput) fileInput.value = '';
 				showReceiptAttachment(file);
 				setReceiptStatus('', false);
 			}
@@ -1276,6 +1420,29 @@
 				}
 				if (!modal || !form) {
 					showReceiptActionHelp('No se encontró el formulario de comprobantes. Recarga la página y vuelve a intentarlo.');
+					return;
+				}
+				if (receiptSaveState === 'pending') {
+					showReceiptActionHelp('El movimiento anterior se está guardando en segundo plano. Puedes continuar usando la pantalla.');
+					return;
+				}
+				if (receiptSaveState === 'failed') {
+					if (kind !== movementType.value) {
+						showReceiptActionHelp('Reintenta primero el movimiento que no se pudo guardar.');
+						return;
+					}
+					clearReceiptActionHelp();
+					setReceiptStatus('El guardado anterior no se completó. Revisa los datos y vuelve a guardar.', true);
+					if (!modal.open) {
+						try {
+							modal.showModal();
+						} catch (error) {
+							console.error('No se pudo reabrir el movimiento pendiente.', error);
+							showReceiptActionHelp('No se pudo reabrir el movimiento pendiente. Recarga la página y vuelve a intentarlo.');
+							return;
+						}
+					}
+					conceptInput.focus();
 					return;
 				}
 				clearReceiptActionHelp();
@@ -1656,6 +1823,12 @@
 			});
 			document.querySelectorAll('[data-confirm-detail]').forEach(function (button) {
 				button.addEventListener('click', function () {
+					if (receiptSaveState !== 'idle') {
+						showErrorToast(receiptSaveState === 'pending'
+							? 'Espera a que termine el guardado del movimiento antes de confirmar.'
+							: 'Reintenta guardar el movimiento antes de confirmar.');
+						return;
+					}
 					var kind = button.dataset.confirmDetail;
 					button.disabled = true;
 					postArqueoAction('confirmar_detallado', 2, {tipo_movimiento: kind}).then(function (result) {
@@ -1674,16 +1847,19 @@
 			modal.querySelectorAll('[data-close-comprobante-modal]').forEach(function (button) {
 				button.addEventListener('click', function () { modal.close(); });
 			});
-			document.getElementById('receipt-camera-select').addEventListener('click', function () { cameraInput.click(); });
+			document.getElementById('receipt-camera-select').addEventListener('click', openReceiptCamera);
 			document.getElementById('receipt-file-select').addEventListener('click', function () { fileInput.click(); });
 			document.getElementById('receipt-file-remove').addEventListener('click', function () {
 				clearReceiptAttachment();
 				setReceiptStatus('', false);
 			});
-			[cameraInput, fileInput].forEach(function (input) {
-				input.addEventListener('change', function () {
-					if (input.files && input.files[0]) acceptReceiptAttachment(input.files[0], input);
-				});
+			cameraDialog.querySelectorAll('[data-close-receipt-camera]').forEach(function (button) {
+				button.addEventListener('click', closeReceiptCamera);
+			});
+			cameraDialog.addEventListener('close', releaseReceiptCamera);
+			cameraCaptureButton.addEventListener('click', captureReceiptPhoto);
+			fileInput.addEventListener('change', function () {
+				if (fileInput.files && fileInput.files[0]) acceptReceiptAttachment(fileInput.files[0], fileInput);
 			});
 			if (dropZone) {
 				['dragenter', 'dragover'].forEach(function (eventName) {
@@ -1786,11 +1962,12 @@
 					return;
 				}
 				var data = new FormData(form);
-				var upload = pastedReceiptFile || (cameraInput.files && cameraInput.files[0]) || (fileInput.files && fileInput.files[0]);
+				var upload = pastedReceiptFile || (fileInput.files && fileInput.files[0]);
 				var saveButton = form.querySelector('[type="submit"]');
 				saveButton.disabled = true;
 				var isImage = upload && ['image/jpeg', 'image/png', 'image/webp'].indexOf(upload.type) !== -1;
-				if (isImage) setReceiptStatus('Optimizando imagen...', false);
+				receiptSaveState = 'pending';
+				if (isImage) setReceiptStatus('Optimizando imagen en segundo plano...', false);
 				else setReceiptStatus('Guardando...', false);
 				var previousReceipts = detailedReceipts.slice();
 				var movementKind = String(data.get('tipo_movimiento') || '');
@@ -1812,17 +1989,21 @@
 					comprobante_url: ''
 				};
 				renderReceipts(previousReceipts.concat([optimisticReceipt]));
-				var preparedUpload = upload
-					? window.comprimirImagen(upload, {maxSide: 1600, quality: 0.8})
-					: Promise.resolve(null);
+				setStatus('Guardando en segundo plano. Puedes continuar usando la pantalla; no cierres la página hasta que se confirme.');
+				modal.close();
+				var preparedUpload = Promise.resolve().then(function () {
+					return isImage
+						? window.comprimirImagen(upload, {maxSide: 1600, quality: 0.8})
+						: upload || null;
+				});
 				preparedUpload.then(function (optimizedUpload) {
 					if (optimizedUpload) {
 						data.append('adjunto', optimizedUpload);
 						if (isImage) {
 							fileName.textContent = optimizedUpload.name + ' · ' + Math.max(1, Math.round(optimizedUpload.size / 1024)) + ' KB';
-							setReceiptStatus('Imagen optimizada. Subiendo...', false);
+							setStatus('Imagen lista. Subiendo el movimiento en segundo plano…');
 						} else {
-							setReceiptStatus('Subiendo archivo...', false);
+							setStatus('Subiendo el movimiento en segundo plano…');
 						}
 					}
 					return fetch(receiptApiUrl, {
@@ -1836,7 +2017,6 @@
 						return result;
 					});
 				}).then(function (result) {
-					modal.close();
 					if (result.channels) {
 						Object.keys(result.channels).forEach(function (name) {
 							var channel = document.querySelector('[name="' + name + '"]');
@@ -1844,11 +2024,24 @@
 						});
 					}
 					return loadReceipts().then(function () {
-						if (result.warning) setStatus(result.warning);
+						receiptSaveState = 'idle';
+						form.reset();
+						clearReceiptAttachment();
+						setReceiptStatus('', false);
+						updateStagePanels(false);
+						if (result.warning) {
+							setStatus(result.warning);
+							showErrorToast(result.warning);
+						} else {
+							setStatus('Movimiento guardado.');
+							showSuccessToast('Movimiento guardado.');
+						}
 					});
 				}).catch(function (error) {
+					receiptSaveState = 'failed';
 					renderReceipts(previousReceipts);
 					setReceiptStatus(error.message, true);
+					setStatus('No se guardó el movimiento. Revisa el aviso y vuelve a intentarlo.');
 					showErrorToast(error.message || 'No se pudo guardar el movimiento.');
 				}).finally(function () { saveButton.disabled = false; });
 			});
@@ -1947,6 +2140,10 @@
 		}
 
 		function showSuccessToast(message) {
+			if (window.LocalFirst) {
+				window.LocalFirst.toast(message || '¡Se guardó la caja con éxito!');
+				return;
+			}
 			var toast = document.getElementById('cierre-success-toast');
 			if (!toast) return;
 			var defaultMessage = '¡Se guardó la caja con éxito!';
@@ -2058,7 +2255,7 @@
 				var ready = kind === 'egreso' ? detailedExpensesReady : detailedIncomeReady;
 				var hasActive = kind === 'egreso' ? detailedExpensesHaveActive : detailedIncomeHasActive;
 				button.hidden = confirmed || ready || !canEditStage(2) || !hasActive;
-				button.disabled = confirmed || ready || !canEditStage(2) || !hasActive;
+				button.disabled = confirmed || ready || !canEditStage(2) || !hasActive || receiptSaveState !== 'idle';
 			});
 			var expenseConfirmationStatus = document.getElementById('expense-confirmation-status');
 			if (expenseConfirmationStatus) {
@@ -2082,14 +2279,18 @@
 			var hasSavedChannel = ['pos_tarjetas', 'yape', 'plin', 'efectivo'].some(function (field) {
 				return lockedFields.has(field);
 			});
-			var operationReady = detailClosuresComplete && ventaSistemaGuardada && hasSavedChannel;
+			var operationReady = receiptSaveState === 'idle' && detailClosuresComplete && ventaSistemaGuardada && hasSavedChannel;
 			if (operationButton) operationButton.disabled = !canEditCurrent || !operationReady;
 			var operationHelp = document.getElementById('operation-continue-help');
 			if (operationHelp) {
 				operationHelp.hidden = !canEditCurrent || operationReady;
-				operationHelp.textContent = !detailClosuresComplete
-					? 'Confirma los comprobantes registrados; los tipos sin movimientos quedan listos automáticamente.'
-					: 'Guarda la venta del sistema POS y al menos un canal de ingreso para continuar.';
+				operationHelp.textContent = receiptSaveState === 'pending'
+					? 'Espera a que termine el guardado del comprobante para continuar.'
+					: receiptSaveState === 'failed'
+						? 'Reintenta guardar el comprobante antes de continuar.'
+						: !detailClosuresComplete
+							? 'Confirma los comprobantes registrados; los tipos sin movimientos quedan listos automáticamente.'
+							: 'Guarda la venta del sistema POS y al menos un canal de ingreso para continuar.';
 			}
 			document.querySelectorAll('[data-edit-stage]').forEach(function (button) {
                 button.hidden = !canUpdate || !stageConfirmed[Number(button.dataset.editStage)] || editingStage !== null;
@@ -2396,7 +2597,7 @@
 					return data;
 				});
 			}).then(function (data) {
-				if (data && data.queued) { setStatus('Guardado en este dispositivo · pendiente de sincronización'); return; }
+				if (data && data.queued) { setStatus(''); return; }
 				if (!data || data.ok === false) {
 					throw new Error((data && data.message) || 'No se pudo confirmar el guardado.');
 				}
@@ -2411,10 +2612,9 @@
 				updateSummary();
 				renderProgress();
 				if (dirtyRevision === sentRevision) dirtyFields.clear();
-				setStatus(isAutosave ? 'Autoguardado completado. La etapa sigue editable hasta confirmarla.' : (data.message || 'Guardado correctamente.'));
-				if (Object.prototype.hasOwnProperty.call(fields, 'efectivo_dejado_caja_real') || data.closure_complete) showSuccessToast();
+				setStatus('');
 			}).catch(function (error) {
-				setStatus((error && error.message) || 'No se pudo guardar. Revisa la conexión e inténtalo nuevamente.');
+				setStatus('');
 				throw error;
 			}).finally(function () {
 				saveInProgress = false;
@@ -2427,7 +2627,11 @@
 			dirtyFields.add(name);
 			dirtyRevision += 1;
 			clearTimeout(autosaveTimer);
-			autosaveTimer = setTimeout(function () { saveChanged('AUTOGUARDADO_5MIN').catch(function () {}); }, 5 * 60 * 1000);
+			autosaveTimer = setTimeout(function () {
+				saveChanged('AUTOGUARDADO_5MIN').catch(function (error) {
+					showErrorToast(error.message || 'No se pudieron guardar los cambios.');
+				});
+			}, 5 * 60 * 1000);
 		}
 
 		document.querySelectorAll('input, select, textarea').forEach(function (element) {
@@ -2451,7 +2655,9 @@
 		document.querySelectorAll('form[data-stage-form]').forEach(function (form) {
 			form.addEventListener('submit', function (e) {
 				e.preventDefault();
-				saveChanged('GUARDADO_MANUAL').catch(function () {});
+				saveChanged('GUARDADO_MANUAL').catch(function (error) {
+					showErrorToast(error.message || 'No se pudieron guardar los cambios.');
+				});
 			});
 			form.addEventListener('keydown', function (e) {
 				if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' &&
@@ -2464,12 +2670,18 @@
 					var next = controls[controls.indexOf(e.target) + 1];
 					saveChanged('GUARDADO_MANUAL').then(function () {
 						if (next) next.focus();
-					}).catch(function () {});
+					}).catch(function (error) {
+						showErrorToast(error.message || 'No se pudieron guardar los cambios.');
+					});
 				}
 			});
 		});
 
-		if (saveBtn) saveBtn.addEventListener('click', function () { saveChanged('GUARDADO_MANUAL').catch(function () {}); });
+		if (saveBtn) saveBtn.addEventListener('click', function () {
+			saveChanged('GUARDADO_MANUAL').catch(function (error) {
+				showErrorToast(error.message || 'No se pudieron guardar los cambios.');
+			});
+		});
 		lockSavedFields(Array.from(lockedFields));
 
 		function buildExportName(format) {
@@ -2811,7 +3023,7 @@
 			updateGastosState(data.gastos);
 			renderHistorial(data.logs);
 			updateSummary();
-			setStatus(data.message || 'Cambios sincronizados correctamente.');
+			setStatus('');
 			if (!dirtyFields.size) window.dispatchEvent(new CustomEvent('p29-cash-clean'));
 		});
 		window.addEventListener('p29-restore-arqueo', function (event) {
@@ -2841,7 +3053,7 @@
 				});
 			}
 			updateSummary();
-			setStatus('Cambios locales pendientes de sincronización.');
+			setStatus('');
 		});
 	})();
 </script>

@@ -43,6 +43,7 @@ class OperationalRegression(unittest.TestCase):
     def test_final_checklist_admin_edit_and_idempotent_retry(self):
         page = self.general.get('/checklist?pedido_id=1&tab=list').get_data(as_text=True)
         self.assertIn('qty-counter-form', page)
+        self.assertIn('id="app-reload" class="p29-refresh-button"', page)
         data = dict(action='qty_set', id_detalle='1', pedido_id='1', cantidad_pedida='7', expected_qty='2')
         self.assertEqual(self.post(self.general, '/checklist?pedido_id=1', data, 'one').status_code, 204)
         self.assertEqual(self.post(self.general, '/checklist?pedido_id=1', data, 'one').status_code, 204)
@@ -67,6 +68,9 @@ class OperationalRegression(unittest.TestCase):
         self.assertIn('name="csrf_token"',self.chef.get('/checklist?tab=edit').get_data(as_text=True))
 
     def test_inventory_rows_are_scoped_and_catalog_keeps_site_stock(self):
+        inventory_page = self.general.get('/inventario').get_data(as_text=True)
+        self.assertIn('class="p29-download-button"', inventory_page)
+        self.assertIn('class="p29-upload-picker"', inventory_page)
         from app import _inventory_query_for_user, _get_checklist_catalog
         with self.app.test_request_context('/inventario'):
             user = db.session.get(Usuario,'warehouse')

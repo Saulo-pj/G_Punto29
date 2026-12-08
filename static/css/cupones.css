@@ -166,6 +166,18 @@
 	height: auto;
 }
 
+.generated-coupon .p29-download-button__file-icon {
+	width: 20px;
+	height: 20px;
+	max-width: none;
+}
+
+.generated-coupon .p29-download-button__download svg {
+	width: 24px;
+	height: 24px;
+	max-width: none;
+}
+
 .coupon-status {
 	display: inline-block;
 	padding: 4px 8px;

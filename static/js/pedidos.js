@@ -161,13 +161,17 @@ function bindPedidosAsyncForms() {
 				formData.set(event.submitter.name, event.submitter.value || '');
 			}
 			let shouldFallbackSyncSubmit = false;
+			let saveSucceeded = false;
+			let queued = false;
 			const lineSnapshot = form.classList.contains('pedido-line-form') ? snapshotLineState(form) : null;
 			if (lineSnapshot) {
 				applyLineOptimisticState(form);
 			}
 			setBusy(form, true);
 			try {
-				await submitAsync(form, formData);
+				const result = await submitAsync(form, formData);
+				queued = Boolean(result && result.queued);
+				saveSucceeded = true;
 			} catch (error) {
 				if (lineSnapshot) {
 					restoreLineState(form, lineSnapshot);
@@ -176,6 +180,8 @@ function bindPedidosAsyncForms() {
 			} finally {
 				setBusy(form, false);
 			}
+
+			if (!saveSucceeded) return;
 
 			if (shouldFallbackSyncSubmit) {
 				form.dataset.forceSyncSubmit = '1';
@@ -188,7 +194,7 @@ function bindPedidosAsyncForms() {
 			}
 
 			if (form.classList.contains('pedidos-send-form')) {
-				if (window.LocalFirst) {
+				if (queued) {
 					const button = form.querySelector('button');
 					if (button) { button.disabled = true; button.textContent = 'Envío pendiente de sincronización'; }
 					return;

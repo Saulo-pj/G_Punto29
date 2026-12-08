@@ -26,6 +26,18 @@ class TestJsSyntax(unittest.TestCase):
         self.assertEqual(failed, [], "Archivos JS con error de sintaxis:\n" + "\n---\n".join(failed))
 
 
+class TestChecklistQuickAddUi(unittest.TestCase):
+    def test_selected_state_animation_and_failure_rollback(self):
+        project_root = Path(__file__).resolve().parents[1]
+        result = subprocess.run(
+            ['node', 'tests/checklist_quick_add_test.js'],
+            cwd=project_root,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 class TestDateFiltersUseDateObjects(unittest.TestCase):
     """Evita comparaciones date = varchar en filtros SQLAlchemy."""
 

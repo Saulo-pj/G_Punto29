@@ -4,7 +4,8 @@ const vm = require('node:vm');
 const { randomUUID } = require('node:crypto');
 
 const records = new Map(), applied = new Set();
-let changes = 0, loseAcknowledgment = false, conflict = false;
+let changes = 0, loseAcknowledgment = false, conflict = false, badArqueoStage = false;
+const arqueoStages = [];
 const database = {
   transaction() {
     const tx = { objectStore: () => ({
@@ -57,15 +58,27 @@ function browser(owner) {
     fetch: async (url, init) => {
       const pathname = new URL(url, 'https://example.test').pathname;
       if (pathname === '/api/session/csrf') return { ok: true, redirected: false, json: async () => ({ token: 'fresh', user: owner }) };
-      if (pathname === '/arqueo') return new Response(JSON.stringify({ ok: true, active_stage: 2 }), {
-        status: 200, headers: { 'Content-Type': 'application/json' },
-      });
+      if (pathname === '/arqueo') {
+        const payload = JSON.parse(init.body);
+        arqueoStages.push(payload.stage);
+        if (badArqueoStage && payload.stage === 4) {
+          return new Response(JSON.stringify({ message: 'La etapa confirmada está en solo lectura o no es la etapa habilitada.' }), { status: 409 });
+        }
+        return new Response(JSON.stringify({ ok: true, active_stage: 2 }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        });
+      }
       if (conflict) return new Response(JSON.stringify({ message: 'Conflicto' }), { status: 409 });
-      assert.equal(init.headers['X-CSRFToken'], 'fresh');
+      assert(['fresh', 'old'].includes(init.headers['X-CSRFToken']));
       assert.equal(init.headers['X-Operation-Date'], '2026-10-15');
+      assert(init.headers['X-Operation-ID']);
       const id = init.headers['X-Operation-ID'];
       if (!applied.has(id)) { applied.add(id); changes++; }
-      if (loseAcknowledgment) { loseAcknowledgment = false; throw new TypeError('Connection lost after commit'); }
+      if (loseAcknowledgment) {
+        loseAcknowledgment = false;
+        navigator.onLine = false;
+        throw new TypeError('Connection lost after commit');
+      }
       return new Response(null, { status: 204 });
     },
   };
@@ -103,23 +116,14 @@ function quantity(value) { const form = new FormData(); form.set('action','qty_s
   assert.equal((await cashier.local.rows()).length, 2);
   assert.equal(cashier.toastRegion.children.length, 1, 'Queued changes should share one notification');
   const pendingNotice = cashier.toastRegion.children[0];
-  assert.equal(pendingNotice.children[0].textContent, '2 cambios guardados localmente · pendientes de sincronización');
-  assert.equal(pendingNotice.children[1].textContent, 'Ver más');
-  pendingNotice.children[1].click();
-  const detailsDialog = cashier.document.body.children[0];
-  assert.equal(detailsDialog.tagName, 'DIALOG');
-  assert.equal(detailsDialog.children[1].children.length, 2, 'Details should list each queued change');
-  assert.match(detailsDialog.children[1].children[0].children[0].textContent, /Monto de apertura/);
-  detailsDialog.children[2].click();
+  assert.equal(pendingNotice.children[0].textContent, '2 cambios guardados localmente; se sincronizarán automáticamente.');
+  assert.equal(pendingNotice.children.length, 1, 'Normal sync notices should not open a review dialog');
+  assert.equal(cashier.document.body.children.length, 0);
   assert(cashier.timeoutDelays.length > 0 && cashier.timeoutDelays.every(delay => delay === 5000));
   cashier.navigator.onLine = true;
   await cashier.local.drain();
-  assert.equal(pendingNotice.children[0].textContent, 'Se realizaron 2 cambios');
-  pendingNotice.children[1].click();
-  const syncedDetails = cashier.document.body.children[0];
-  assert.equal(syncedDetails.children[1].children.length, 2);
-  assert(syncedDetails.children[1].children.every(item => item.children[1].textContent.endsWith('Sincronizado')));
-  syncedDetails.children[2].click();
+  assert.equal(pendingNotice.children[0].textContent, '2 cambios sincronizados.');
+  assert.equal(cashier.document.body.children.length, 0);
 
   const first = browser('chef');
   const result = await first.local.save('/checklist', { body: quantity('3') });
@@ -135,14 +139,66 @@ function quantity(value) { const form = new FormData(); form.set('action','qty_s
   await reopened.local.drain();
   assert.equal(changes, 1);
   assert.equal((await reopened.local.rows()).length, 1, 'Lost acknowledgment stays queued');
+  reopened.navigator.onLine = true;
   await reopened.local.drain();
   assert.equal(changes, 1, 'Replay carries the same operation ID');
   assert.equal((await reopened.local.rows()).length, 0);
+
+  const online = browser('online-cashier');
+  online.navigator.onLine = true;
+  const onlineResponse = await online.local.save('/checklist', { body: quantity('7') });
+  assert.equal(onlineResponse.status, 204, 'Online saves should return the server response');
+  assert.equal((await online.local.rows()).length, 0, 'Online saves should not enter the offline outbox');
+  assert.equal(changes, 2, 'Online saves should reach the server immediately');
+
+  const rejected = browser('rejected-cashier');
+  rejected.navigator.onLine = true;
+  conflict = true;
+  await assert.rejects(rejected.local.save('/checklist', { body: quantity('8') }), /Conflicto/);
+  assert.equal((await rejected.local.rows()).length, 0, 'HTTP errors must not be mislabeled as offline saves');
+  conflict = false;
+
+  const fallback = browser('fallback-cashier');
+  fallback.navigator.onLine = true;
+  loseAcknowledgment = true;
+  const fallbackResult = await fallback.local.save('/checklist', { body: quantity('9') });
+  assert.equal(fallbackResult.queued, true, 'A lost network acknowledgment should be saved locally');
+  assert.equal((await fallback.local.rows()).length, 1);
+  assert.equal(changes, 3, 'The server may have applied the write before the connection failed');
+  fallback.navigator.onLine = true;
+  await fallback.local.drain();
+  assert.equal(changes, 3, 'Retry must use the same operation ID and not duplicate the write');
+  assert.equal((await fallback.local.rows()).length, 0);
+
+  const staleStage = browser('stale-stage-cashier');
+  await staleStage.fetch('/arqueo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ section: 'partial', stage: 4, fields: { gastos: [{ id: 'gasto-1', monto: '20' }] } }),
+  });
+  badArqueoStage = true;
+  staleStage.navigator.onLine = true;
+  await staleStage.local.drain();
+  assert.deepEqual(arqueoStages.slice(-2), [4, 2], 'A known gastos stage mismatch should retry using the server-defined stage');
+  assert.equal((await staleStage.local.rows()).length, 0, 'The corrected queued expense should sync without discarding it');
+  badArqueoStage = false;
+
   reopened.navigator.onLine = false;
   await reopened.local.save('/checklist', { body: quantity('5') });
   conflict = true; reopened.navigator.onLine = true;
   await reopened.local.drain();
   assert.equal((await reopened.local.rows()).length, 1, 'Conflicting changes stay reviewable');
-  assert.equal(changes, 1);
+  assert.equal((await reopened.local.rows())[0].blocked, true, 'A permanent server rejection should not retry noisily after reload');
+  const reviewNotice = reopened.toastRegion.children.find(item => item.children.length > 1);
+  assert(reviewNotice, 'A conflict should offer a temporary review action');
+  reviewNotice.children[1].click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reopened.document.body.children[0].tagName, 'DIALOG', 'Review is shown only after an explicit click');
+  const reopenedConflict = browser('chef');
+  reopenedConflict.navigator.onLine = true;
+  await reopenedConflict.local.drain();
+  assert.equal((await reopenedConflict.local.rows())[0].blocked, true);
+  assert(reopenedConflict.toastRegion.children.some(item => item.children.length > 1), 'A blocked change should show one temporary review notice after reload');
+  assert.equal(changes, 3);
   console.log('Local-first: persistence, user isolation, reconnection, lost acknowledgments and conflicts passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

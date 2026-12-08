@@ -17,6 +17,14 @@ document.addEventListener('click', (event) => {
 	}
 });
 
+const inventoryImportInput = document.getElementById('inventory-excel-file');
+const inventoryImportStatus = document.getElementById('inventory-excel-file-status');
+if (inventoryImportInput && inventoryImportStatus) {
+	inventoryImportInput.addEventListener('change', () => {
+		inventoryImportStatus.textContent = inventoryImportInput.files?.[0]?.name || 'Ningún archivo seleccionado';
+	});
+}
+
 const inventoryEditRowKey = 'inventory.editRowId';
 
 function restoreInventoryScrollPosition() {
