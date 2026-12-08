@@ -364,8 +364,8 @@
 		<input type="hidden" name="section" value="efectivo_entregado">
 		<fieldset>
 			<div class="grid-2 audit-fields">
-				<div class="recommendation-box"><label>Recomendación - Efectivo a entregar</label><strong id="recomendado-efectivo">{{ '%.2f'|format((efectivo|default(0)) - (expected_base|default(0))) }}</strong><small>Efectivo - Monto Inicial Base Esperado</small></div>
-				<div class="field-with-icon"><label for="efectivo_entregado">Efectivo entregado</label><div class="canal-control"><img class="canal-icon" src="{{ url_for('static', filename='img/efectivo_entregado.png') }}" alt="Efectivo entregado"><input id="efectivo_entregado" type="number" step="0.01" name="efectivo_entregado" value="{% if cierre and ('efectivo_entregado' in locked_fields or 'efectivo_entregado' in draft_fields or cierre.efectivo_entregado_guardado or is_admin_general or is_historical) and cierre.efectivo_entregado is not none %}{{ '%.2f'|format(cierre.efectivo_entregado) }}{% endif %}" placeholder="0.00"></div></div>
+				<div class="recommendation-box"><label>Efectivo a entregar (recomendado)</label><strong id="recomendado-efectivo">{{ '%.2f'|format((efectivo|default(0)) - (expected_base|default(0))) }}</strong><small>Efectivo - Monto Inicial Base Esperado</small></div>
+				<div class="field-with-icon"><label for="efectivo_entregado">Efectivo entregado (real)</label><div class="canal-control"><img class="canal-icon" src="{{ url_for('static', filename='img/efectivo_entregado.png') }}" alt="Efectivo entregado"><input id="efectivo_entregado" type="number" step="0.01" name="efectivo_entregado" value="{% if cierre and ('efectivo_entregado' in locked_fields or 'efectivo_entregado' in draft_fields or cierre.efectivo_entregado_guardado or is_admin_general or is_historical) and cierre.efectivo_entregado is not none %}{{ '%.2f'|format(cierre.efectivo_entregado) }}{% endif %}" placeholder="0.00"></div></div>
 			</div>
 		</fieldset>
 		<button type="button" class="section-save-hint" disabled>Se guarda con el botón Guardar</button>
@@ -378,7 +378,7 @@
 		<input type="hidden" name="section" value="efectivo_dejado">
 		<fieldset>
 			<div class="grid-2 left-cash-fields">
-				<div class="recommendation-box"><label>Efectivo dejado en caja (Recomendado)</label><strong id="efectivo-dejado-recomendado">{{ '%.2f'|format(cierre.efectivo_dejado_caja_recomendado if cierre else ((efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0))) }}</strong></div>
+				<div class="recommendation-box"><label>Efectivo dejado en caja (recomendado)</label><strong id="efectivo-dejado-recomendado">{{ '%.2f'|format(cierre.efectivo_dejado_caja_recomendado if cierre else ((efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0))) }}</strong></div>
 				<div class="field-with-icon"><label for="efectivo_dejado_caja_real">Efectivo dejado en caja (Real)</label><div class="canal-control"><img class="canal-icon" src="{{ url_for('static', filename='img/efectivo_dejado_caja.png') }}" alt="Efectivo dejado en caja"><input id="efectivo_dejado_caja_real" type="number" step="0.01" name="efectivo_dejado_caja_real" value="{% if cierre and ('efectivo_dejado_caja_real' in locked_fields or 'efectivo_dejado_caja_real' in draft_fields or cierre.efectivo_dejado_guardado or is_admin_general or is_historical) and cierre.efectivo_dejado_caja_real is not none %}{{ '%.2f'|format(cierre.efectivo_dejado_caja_real) }}{% endif %}" placeholder="0.00"></div></div>
 			</div>
 			<div id="diferencia-efectivo-dejado" class="status-pill">Diferencia: {{ '%.2f'|format(cierre.diferencia_efectivo_dejado if cierre else 0) }}</div>
@@ -407,7 +407,7 @@
 	<div class="grid-2 arqueo-summary-grid">
 		<div><strong>Total efectivo contado:</strong> <span id="sum-total-ingresos">{{ '%.2f'|format(resumen.total_ingresos) }}</span></div>
 		<div><strong>Gastos totales:</strong> <span id="sum-gastos">{{ '%.2f'|format(resumen.gastos_totales) }}</span></div>
-		<div><strong>Subtotal (Total de ingresos + Gastos totales):</strong> <span id="sum-subtotal">{{ '%.2f'|format(resumen.subtotal) }}</span></div>
+		<div><strong>Subtotal (Total efectivo contado + Gastos totales):</strong> <span id="sum-subtotal">{{ '%.2f'|format(resumen.subtotal) }}</span></div>
 		<div><strong>Monto de apertura:</strong> <span id="sum-monto-apertura">{{ '%.2f'|format(cierre.monto_inicial if cierre else 0) }}</span></div>
 		<div><strong>Total del arqueo con gastos:</strong> <span id="sum-total-operativo">{{ '%.2f'|format(resumen.subtotal - (cierre.monto_inicial if cierre else 0)) }}</span></div>
 	</div>
@@ -623,8 +623,9 @@
 	<div class="cash-label-meta"><strong>Fecha:</strong> {{ selected_date.strftime('%d/%m/%Y') if selected_date else '' }}</div>
 	<div class="cash-label-meta"><strong>Hora exacta de cierre:</strong> {{ cash_close_timestamp }}</div>
 	<div class="cash-label-meta"><strong>Entregado por:</strong> {{ cash_closer_name }} ({{ cierre.cerrado_por if cierre and cierre.cerrado_por else current_user.username }})</div>
-	<div class="cash-label-amount cash-label-left">Efectivo dejado en caja<strong id="cash-label-left-amount">S/ {{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</strong></div>
-	<div class="cash-label-amount cash-label-delivered">MONTO DE EFECTIVO ENTREGADO<strong id="cash-label-delivered-amount">S/ {{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</strong></div>
+	<div class="cash-label-meta"><strong>Total efectivo contado:</strong> S/ <span id="cash-label-total-counted">{{ '%.2f'|format(resumen.total_ingresos if resumen else 0) }}</span></div>
+	<div class="cash-label-amount cash-label-delivered">Efectivo entregado (real)<strong id="cash-label-delivered-amount">S/ {{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</strong><small>Efectivo a entregar (recomendado): S/ <span id="cash-label-delivered-recommended">{{ '%.2f'|format((efectivo|default(0)) - (expected_base|default(0))) }}</span></small></div>
+	<div class="cash-label-amount cash-label-left">Efectivo dejado en caja (real)<strong id="cash-label-left-amount">S/ {{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</strong><small>Efectivo dejado en caja (recomendado): S/ <span id="cash-label-left-recommended">{{ '%.2f'|format(cierre.efectivo_dejado_caja_recomendado if cierre else ((efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0))) }}</span></small></div>
 	<div class="cash-label-signature"><span>Firma de conformidad de quien entrega</span><strong>{{ cash_closer_name }}</strong></div>
 	<div class="cash-label-signature cash-label-receiver"><span>Firma y V°B° de Gerencia / Quien recoge</span></div>
 </article>
@@ -653,9 +654,9 @@
 		</div>
 	</div>
 	<div style="margin-top:14px;border-top:1px solid #e5e7eb;padding-top:10px;font-size:12px;">
-		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Total Ingresos</span><strong id="ticket-total-ingresos">{{ '%.2f'|format(resumen.total_ingresos if resumen else 0) }}</strong></div>
+		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Total efectivo contado</span><strong id="ticket-total-ingresos">{{ '%.2f'|format(resumen.total_ingresos if resumen else 0) }}</strong></div>
 		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Gastos Totales</span><strong id="ticket-gastos">{{ '%.2f'|format(resumen.gastos_totales if resumen else 0) }}</strong></div>
-		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Subtotal (Total de ingresos + Gastos totales)</span><strong id="ticket-subtotal">{{ '%.2f'|format(resumen.subtotal if resumen else 0) }}</strong></div>
+		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Subtotal (Total efectivo contado + Gastos totales)</span><strong id="ticket-subtotal">{{ '%.2f'|format(resumen.subtotal if resumen else 0) }}</strong></div>
 		<div class="ticket-comparison ticket-comparison-operational" style="margin-top:10px;padding-top:8px;border-top:1px solid #111;">
 			<strong>Diferencia con gastos vs. POS</strong>
 			<div><span>Total del arqueo con gastos</span><strong id="ticket-comparison-operational-total">S/ {{ '%.2f'|format((resumen.subtotal if resumen else 0) - (cierre.monto_inicial if cierre else 0)) }}</strong></div>
@@ -670,12 +671,12 @@
 			<div><span>Diferencia</span><strong id="ticket-comparison-receipts-difference">S/ {{ '+' if diferencia_comprobantes_pos > 0 else '' }}{{ '%.2f'|format(diferencia_comprobantes_pos) }}</strong></div>
 			<div id="ticket-comparison-receipts-status">{% if not (cierre and cierre.venta_sistema_guardada) %}Pendiente · falta registrar la venta POS{% elif ingresos_comprobantes <= 0 %}No hay comprobantes de ingreso registrados para este turno{% elif diferencia_comprobantes_pos > 0 %}Sobrante{% elif diferencia_comprobantes_pos < 0 %}Faltante{% else %}Cuadrado{% endif %}</div>
 		</div>
-		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Efectivo entregado</span><strong id="ticket-efectivo-entregado">{{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</strong></div>
-		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Efectivo dejado</span><strong id="ticket-efectivo-dejado">{{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</strong></div>
+		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Efectivo a entregar (recomendado)</span><strong id="ticket-efectivo-entregado-recomendado">{{ '%.2f'|format((efectivo|default(0)) - (expected_base|default(0))) }}</strong></div>
+		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span>Efectivo dejado en caja (recomendado)</span><strong id="ticket-efectivo-dejado-recomendado">{{ '%.2f'|format(cierre.efectivo_dejado_caja_recomendado if cierre else ((efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0))) }}</strong></div>
 	</div>
 	<div style="margin-top:12px;padding-top:10px;border-top:1px solid #e5e7eb;font-size:12px;">
-		<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;"><img src="{{ url_for('static', filename='img/efectivo_entregado.png') }}" style="width:18px;height:18px;">Entregado real: <strong>{{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</strong></div>
-		<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;"><img src="{{ url_for('static', filename='img/efectivo_dejado_caja.png') }}" style="width:18px;height:18px;">Dejado real: <strong>{{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</strong></div>
+		<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;"><img src="{{ url_for('static', filename='img/efectivo_entregado.png') }}" style="width:18px;height:18px;">Efectivo entregado (real): <strong id="ticket-efectivo-entregado">{{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</strong></div>
+		<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;"><img src="{{ url_for('static', filename='img/efectivo_dejado_caja.png') }}" style="width:18px;height:18px;">Efectivo dejado en caja (real): <strong id="ticket-efectivo-dejado">{{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</strong></div>
 		<div id="ticket-observaciones" style="white-space:pre-wrap; word-break:break-word; margin-top:10px; background:#f9fafb; padding:10px; border-radius:10px; min-height:50px;">{{ cierre.observaciones if cierre and cierre.observaciones else 'Sin observaciones.' }}</div>
 	</div>
 	<div style="margin-top:14px;text-align:center;font-size:11px;color:#6b7280;">Usuario responsable: {{ current_user.username }}</div>
@@ -1893,11 +1894,14 @@
 				console.error(error);
 			}
 		});
-		function updateCashLabelAmounts() {
+		function updateCashLabelAmounts(totalCounted, deliveredRecommended, leftRecommended) {
 			var delivered = document.querySelector('[name="efectivo_entregado"]');
 			var left = document.querySelector('[name="efectivo_dejado_caja_real"]');
 			document.getElementById('cash-label-delivered-amount').textContent = 'S/ ' + toNum(delivered && delivered.value).toFixed(2);
 			document.getElementById('cash-label-left-amount').textContent = 'S/ ' + toNum(left && left.value).toFixed(2);
+			document.getElementById('cash-label-total-counted').textContent = totalCounted.toFixed(2);
+			document.getElementById('cash-label-delivered-recommended').textContent = deliveredRecommended.toFixed(2);
+			document.getElementById('cash-label-left-recommended').textContent = leftRecommended.toFixed(2);
 		}
 		function setPrintPage(paper) {
 			var style = document.getElementById('arqueo-print-page-style');
@@ -1930,7 +1934,7 @@
 			startPrint('print-arqueo', printPreferences.paper);
 		});
 		if (labelPrintBtn) labelPrintBtn.addEventListener('click', function () {
-			updateCashLabelAmounts();
+			updateSummary();
 			startPrint('print-cash-label', labelPreferences.paper);
 		});
 		if (exportBtn) exportBtn.addEventListener('click', function () { exportArqueoImage(false); });
@@ -2704,8 +2708,6 @@
 			var observations = document.querySelector('textarea[name="observaciones"]');
 			var ticketObservations = document.getElementById('ticket-observaciones');
 			if (ticketObservations) ticketObservations.textContent = observations && observations.value.trim() ? observations.value.trim() : 'Sin observaciones.';
-			updateCashLabelAmounts();
-
 			var recomendado = efectivo - Number(expected_base || 0);
 			var recEl = document.getElementById('recomendado-efectivo');
 			if (recEl) recEl.textContent = recomendado.toFixed(2);
@@ -2713,6 +2715,11 @@
 			var dejadoRecomendado = efectivo - efectivoEntregado;
 			var dejadoEl = document.getElementById('efectivo-dejado-recomendado');
 			if (dejadoEl) dejadoEl.textContent = dejadoRecomendado.toFixed(2);
+			var ticketEntregadoRecomendado = document.getElementById('ticket-efectivo-entregado-recomendado');
+			var ticketDejadoRecomendado = document.getElementById('ticket-efectivo-dejado-recomendado');
+			if (ticketEntregadoRecomendado) ticketEntregadoRecomendado.textContent = recomendado.toFixed(2);
+			if (ticketDejadoRecomendado) ticketDejadoRecomendado.textContent = dejadoRecomendado.toFixed(2);
+			updateCashLabelAmounts(totalIngresos, recomendado, dejadoRecomendado);
 			if (efectivoDejadoReal && diferenciaEfectivoDejado) {
 				var diferenciaDejado = toNum(efectivoDejadoReal.value) - dejadoRecomendado;
 				diferenciaEfectivoDejado.textContent = 'Diferencia: ' + diferenciaDejado.toFixed(2);

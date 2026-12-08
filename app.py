@@ -6053,6 +6053,18 @@ def create_app():
 		return total_ingresos, gastos_total, subtotal, operativo, diferencia
 
 
+	def _cash_delivery_metrics(arqueo, sede):
+		efectivo = _safe_float(arqueo.efectivo, 0.0)
+		efectivo_entregado_real = _safe_float(arqueo.efectivo_entregado, 0.0)
+		efectivo_base = _safe_float(sede.monto_inicial_base_esperado if sede else 0.0, 0.0)
+		return (
+			efectivo - efectivo_base,
+			efectivo_entregado_real,
+			efectivo - efectivo_entregado_real,
+			_safe_float(arqueo.efectivo_dejado_caja_real, 0.0),
+		)
+
+
 	@app.route('/arqueo/export_report', methods=['GET'])
 	@login_required
 	def arqueo_export_report():
@@ -6068,12 +6080,18 @@ def create_app():
 			ws_receipts.title = 'Comprobantes'
 			ws_expenses = wb.create_sheet('Detalle de Egresos')
 			ws_closures = wb.create_sheet('Resumen de Arqueos')
+			money_fmt = '"S/" #,##0.00'
 			for sheet in wb.worksheets:
 				sheet.sheet_view.showGridLines = False
 
 			ws_receipts.append(['N°', 'Fecha', 'Tipo de Comprobante', 'Serie-Correlativo', 'Valor del Comprobante (S/)', 'METODO DE PAGO', 'N° de Operación', 'Cajero'])
 			ws_expenses.append(['Fecha', 'Concepto', 'Proveedor', 'RUC/DNI', 'Destino/Área', 'Medio de Pago', 'N° Operación', 'Importe S/', 'Cajero', 'Enlace Foto Comprobante'])
-			ws_closures.append(['Fecha', 'Sede', 'Turno', 'Cajero', 'POS Tarjetas', 'Yape', 'Plin', 'Efectivo', 'Venta sistema POS', 'Efectivo entregado', 'Efectivo dejado en caja'])
+			ws_closures.append([
+				'Fecha', 'Sede', 'Turno', 'Cajero', 'POS Tarjetas', 'Yape', 'Plin', 'Efectivo',
+				'Total efectivo contado', 'Venta sistema POS', 'Efectivo a entregar (recomendado)',
+				'Efectivo entregado (real)', 'Efectivo dejado en caja (recomendado)',
+				'Efectivo dejado en caja (real)',
+			])
 
 			comprobante_query = db.session.query(
 				ArqueoComprobante, ArqueoCaja, Sede, Usuario
@@ -6129,7 +6147,7 @@ def create_app():
 						cashier,
 					])
 					ws_receipts.cell(ws_receipts.max_row, 2).number_format = 'DD/MM/YYYY'
-					ws_receipts.cell(ws_receipts.max_row, 5).number_format = 'S/ #,##0.00'
+					ws_receipts.cell(ws_receipts.max_row, 5).number_format = money_fmt
 				elif comprobante.tipo_movimiento == 'egreso':
 					ws_expenses.append([
 						comprobante.fecha_operacion,
@@ -6144,7 +6162,7 @@ def create_app():
 						comprobante.comprobante_url or '',
 					])
 					ws_expenses.cell(ws_expenses.max_row, 1).number_format = 'DD/MM/YYYY'
-					ws_expenses.cell(ws_expenses.max_row, 8).number_format = 'S/ #,##0.00'
+					ws_expenses.cell(ws_expenses.max_row, 8).number_format = money_fmt
 					legacy_url_cell = ws_expenses.cell(ws_expenses.max_row, 10)
 					if comprobante.comprobante_url:
 						legacy_url_cell.hyperlink = comprobante.comprobante_url
@@ -6152,6 +6170,7 @@ def create_app():
 
 			for arqueo, sede, turno, usuario in rows:
 				cashier = ((usuario.nombre_completo or usuario.username) if usuario else (arqueo.id_usuario or '')).upper()
+				efectivo_entregado_recomendado, efectivo_entregado_real, efectivo_dejado_recomendado, efectivo_dejado_real = _cash_delivery_metrics(arqueo, sede)
 				for legacy_expense in _safe_json_list(arqueo.gastos_json):
 					ws_expenses.append([
 						arqueo.fecha,
@@ -6166,7 +6185,7 @@ def create_app():
 						'',
 					])
 					ws_expenses.cell(ws_expenses.max_row, 1).number_format = 'DD/MM/YYYY'
-					ws_expenses.cell(ws_expenses.max_row, 8).number_format = 'S/ #,##0.00'
+					ws_expenses.cell(ws_expenses.max_row, 8).number_format = money_fmt
 				ws_closures.append([
 					arqueo.fecha,
 					sede.nombre_sede if sede else '',
@@ -6176,13 +6195,16 @@ def create_app():
 					_safe_float(arqueo.yape),
 					_safe_float(arqueo.plin),
 					_safe_float(arqueo.efectivo),
+					sum(_safe_float(getattr(arqueo, field), 0.0) for field in ('pos_tarjetas', 'yape', 'plin', 'efectivo')),
 					_safe_float(arqueo.venta_sistema),
-					_safe_float(arqueo.efectivo_entregado),
-					_safe_float(arqueo.efectivo_dejado_caja_real),
+					efectivo_entregado_recomendado,
+					efectivo_entregado_real,
+					efectivo_dejado_recomendado,
+					efectivo_dejado_real,
 				])
 				ws_closures.cell(ws_closures.max_row, 1).number_format = 'DD/MM/YYYY'
 				for cell in ws_closures[ws_closures.max_row][4:]:
-					cell.number_format = 'S/ #,##0.00'
+					cell.number_format = money_fmt
 
 			dark_fill = PatternFill('solid', fgColor='263238')
 			for sheet in wb.worksheets:
@@ -6213,7 +6235,7 @@ def create_app():
 		ws_week = wb.create_sheet('Comparativo Semanal')
 		ws_month = wb.create_sheet('Comparativo Mensual')
 		dark_fill = PatternFill('solid', fgColor='263238')
-		money_fmt = 'S/ #,##0.00'
+		money_fmt = '"S/" #,##0.00'
 		for sheet in wb.worksheets:
 			sheet.sheet_view.showGridLines = False
 
@@ -6236,11 +6258,28 @@ def create_app():
 		total_operativo = sum(item[3] for item in values)
 		total_venta = sum(_safe_float(item[0].venta_sistema, 0.0) for item in prepared)
 		total_diferencia = sum(item[4] for item in values)
-		total_entregado = sum(_safe_float(item[0].efectivo_entregado, 0.0) for item in prepared)
-		total_dejado = sum(_safe_float(item[0].efectivo_dejado_caja_real, 0.0) for item in prepared)
+		cash_delivery_values = [_cash_delivery_metrics(item[0], item[1]) for item in prepared]
+		total_entregado_recomendado = sum(item[0] for item in cash_delivery_values)
+		total_entregado_real = sum(item[1] for item in cash_delivery_values)
+		total_dejado_recomendado = sum(item[2] for item in cash_delivery_values)
+		total_dejado_real = sum(item[3] for item in cash_delivery_values)
 		ws_summary.append([f'Arqueo de Caja - Reporte Periodo {date_start} a {date_end}'])
 		ws_summary.append([])
-		for label, value in [('Total Ingresos', total_ingresos), ('Total Gastos', total_gastos), ('Subtotal', total_subtotal), ('Total Operativo', total_operativo), ('Venta Sistema total', total_venta), ('Diferencia vs Sistema', total_diferencia), ('Porcentaje de descuadre', total_diferencia / total_venta if total_venta else 0), ('Efectivo Entregado total', total_entregado), ('Efectivo Dejado en Caja total', total_dejado), ('Diferencia promedio efectivo dejado', sum(_safe_float(item[0].diferencia_efectivo_dejado, 0.0) for item in prepared) / len(prepared) if prepared else 0), ('N de cierres', len(prepared))]:
+		for label, value in [
+			('Total efectivo contado', total_ingresos),
+			('Total Gastos', total_gastos),
+			('Subtotal', total_subtotal),
+			('Total Operativo', total_operativo),
+			('Venta Sistema total', total_venta),
+			('Diferencia vs Sistema', total_diferencia),
+			('Porcentaje de descuadre', total_diferencia / total_venta if total_venta else 0),
+			('Efectivo a entregar (recomendado) total', total_entregado_recomendado),
+			('Efectivo entregado (real) total', total_entregado_real),
+			('Efectivo dejado en caja (recomendado) total', total_dejado_recomendado),
+			('Efectivo dejado en caja (real) total', total_dejado_real),
+			('Diferencia promedio efectivo dejado', sum(_safe_float(item[0].diferencia_efectivo_dejado, 0.0) for item in prepared) / len(prepared) if prepared else 0),
+			('N de cierres', len(prepared)),
+		]:
 			ws_summary.append([label, value])
 		ws_summary.column_dimensions['A'].width = 38
 		ws_summary.column_dimensions['B'].width = 22
@@ -6251,16 +6290,31 @@ def create_app():
 				row[1].number_format = '0.00% ' if row[0].value == 'Porcentaje de descuadre' else money_fmt
 		ws_summary.conditional_formatting.add('B8', CellIsRule(operator='greaterThan', formula=['0.02'], fill=PatternFill('solid', fgColor='FFC7CE')))
 
-		detail_headers = ['ID Arqueo', 'Fecha', 'Sede', 'Turno', 'Monto Inicial', 'Venta Sistema', 'POS', 'Yape', 'Plin', 'Efectivo', 'Total Ingresos', 'Gastos Totales', 'Subtotal', 'Total Operativo', 'Efectivo Entregado', 'Efectivo Dejado Real', 'Diferencia Efectivo Dejado', 'Diferencia vs Sistema', 'Observaciones']
+		detail_headers = [
+			'ID Arqueo', 'Fecha', 'Sede', 'Turno', 'Monto Inicial', 'Venta Sistema', 'POS',
+			'Yape', 'Plin', 'Efectivo', 'Total efectivo contado', 'Gastos Totales', 'Subtotal',
+			'Total Operativo', 'Efectivo a entregar (recomendado)', 'Efectivo entregado (real)',
+			'Efectivo dejado en caja (recomendado)', 'Efectivo dejado en caja (real)',
+			'Diferencia Efectivo Dejado', 'Diferencia vs Sistema', 'Observaciones',
+		]
 		ws_detail.append(detail_headers)
 		for index, (arqueo, sede, turno, usuario, gastos, metrics) in enumerate(prepared, 2):
 			total_ingresos_item, gastos_totales_item, subtotal_item, total_operativo_item, diferencia_item = metrics
-			efectivo_dejado_real = _safe_float(getattr(arqueo, 'efectivo_dejado_caja_real', 0.0), 0.0)
+			efectivo_entregado_recomendado, efectivo_entregado_real, efectivo_dejado_recomendado, efectivo_dejado_real = _cash_delivery_metrics(arqueo, sede)
 			diferencia_efectivo_dejado = _safe_float(getattr(arqueo, 'diferencia_efectivo_dejado', 0.0), 0.0)
-			ws_detail.append([arqueo.id_arqueo, arqueo.fecha, sede.nombre_sede if sede else '', turno.nombre_turno if turno else arqueo.id_turno, _safe_float(arqueo.monto_inicial), _safe_float(arqueo.venta_sistema), _safe_float(arqueo.pos_tarjetas), _safe_float(arqueo.yape), _safe_float(arqueo.plin), _safe_float(arqueo.efectivo), total_ingresos_item, gastos_totales_item, subtotal_item, total_operativo_item, _safe_float(arqueo.efectivo_entregado), efectivo_dejado_real, diferencia_efectivo_dejado, diferencia_item, arqueo.observaciones or ''])
+			ws_detail.append([
+				arqueo.id_arqueo, arqueo.fecha, sede.nombre_sede if sede else '',
+				turno.nombre_turno if turno else arqueo.id_turno, _safe_float(arqueo.monto_inicial),
+				_safe_float(arqueo.venta_sistema), _safe_float(arqueo.pos_tarjetas),
+				_safe_float(arqueo.yape), _safe_float(arqueo.plin), _safe_float(arqueo.efectivo),
+				total_ingresos_item, gastos_totales_item, subtotal_item, total_operativo_item,
+				efectivo_entregado_recomendado, efectivo_entregado_real, efectivo_dejado_recomendado,
+				efectivo_dejado_real, diferencia_efectivo_dejado, diferencia_item,
+				arqueo.observaciones or '',
+			])
 		ws_detail.freeze_panes = 'A2'
-		ws_detail.auto_filter.ref = f'A1:S{max(ws_detail.max_row, 2)}'
-		for column in range(5, 19):
+		ws_detail.auto_filter.ref = f'A1:U{max(ws_detail.max_row, 2)}'
+		for column in range(5, 21):
 			for cell in ws_detail.iter_cols(min_col=column, max_col=column, min_row=2):
 				for value in cell: value.number_format = money_fmt
 
@@ -6280,18 +6334,41 @@ def create_app():
 		for sheet in (ws_detail, ws_expenses, ws_channels, ws_audit):
 			for cell in sheet[1]: cell.font = Font(bold=True, color='FFFFFF'); cell.fill = dark_fill
 			for cell in sheet[1]: sheet.column_dimensions[cell.column_letter].width = max(14, min(34, len(str(cell.value)) + 3))
-		ws_week.append(['Semana', 'Fecha Inicio', 'Fecha Fin', 'Total Ingresos', 'Total Gastos', 'Subtotal', 'Venta Sistema', 'Diferencia', '% Descuadre', 'Efectivo Entregado', 'Efectivo Dejado'])
-		weekly = defaultdict(lambda: [0.0] * 7)
+		ws_week.append([
+			'Semana', 'Fecha Inicio', 'Fecha Fin', 'Total efectivo contado', 'Total Gastos',
+			'Subtotal', 'Venta Sistema', 'Diferencia', '% Descuadre',
+			'Efectivo a entregar (recomendado)', 'Efectivo entregado (real)',
+			'Efectivo dejado en caja (recomendado)', 'Efectivo dejado en caja (real)',
+		])
+		weekly = defaultdict(lambda: [0.0] * 9)
 		for arqueo, sede, turno, usuario, gastos, metrics in prepared:
 			key = arqueo.fecha.isocalendar().week
-			weekly[key][0] += metrics[0]; weekly[key][1] += metrics[1]; weekly[key][2] += metrics[2]; weekly[key][3] += _safe_float(arqueo.venta_sistema); weekly[key][4] += metrics[4]; weekly[key][5] += _safe_float(arqueo.efectivo_entregado); weekly[key][6] += _safe_float(arqueo.efectivo_dejado_caja_real)
+			cash_values = _cash_delivery_metrics(arqueo, sede)
+			weekly[key][0] += metrics[0]; weekly[key][1] += metrics[1]; weekly[key][2] += metrics[2]; weekly[key][3] += _safe_float(arqueo.venta_sistema); weekly[key][4] += metrics[4]
+			for index, value in enumerate(cash_values, 5):
+				weekly[key][index] += value
 		for week, values_week in sorted(weekly.items()):
-			ws_week.append([week, '', '', *values_week[:4], values_week[4], values_week[4] / values_week[3] if values_week[3] else 0, values_week[5], values_week[6]])
-		ws_month.append(['Mes', 'Total Ingresos', 'Total Gastos', 'Subtotal', 'Venta Sistema', 'Diferencia', '% Descuadre'])
-		monthly = defaultdict(lambda: [0.0] * 5)
+			ws_week.append([
+				week, '', '', *values_week[:4], values_week[4],
+				values_week[4] / values_week[3] if values_week[3] else 0, *values_week[5:],
+			])
+		ws_month.append([
+			'Mes', 'Total efectivo contado', 'Total Gastos', 'Subtotal', 'Venta Sistema',
+			'Diferencia', '% Descuadre', 'Efectivo a entregar (recomendado)',
+			'Efectivo entregado (real)', 'Efectivo dejado en caja (recomendado)',
+			'Efectivo dejado en caja (real)',
+		])
+		monthly = defaultdict(lambda: [0.0] * 9)
 		for arqueo, sede, turno, usuario, gastos, metrics in prepared:
 			key = arqueo.fecha.strftime('%Y-%m'); monthly[key][0] += metrics[0]; monthly[key][1] += metrics[1]; monthly[key][2] += metrics[2]; monthly[key][3] += _safe_float(arqueo.venta_sistema); monthly[key][4] += metrics[4]
-		for month, values_month in sorted(monthly.items()): ws_month.append([month, *values_month, values_month[4] / values_month[3] if values_month[3] else 0])
+			for index, value in enumerate(_cash_delivery_metrics(arqueo, sede), 5):
+				monthly[key][index] += value
+		for month, values_month in sorted(monthly.items()):
+			ws_month.append([
+				month, *values_month[:5],
+				values_month[4] / values_month[3] if values_month[3] else 0,
+				*values_month[5:],
+			])
 		for sheet in (ws_week, ws_month):
 			for cell in sheet[1]: cell.font = Font(bold=True, color='FFFFFF'); cell.fill = dark_fill
 			for row in sheet.iter_rows(min_row=2):
@@ -6375,10 +6452,14 @@ def create_app():
 			ws = wb.create_sheet(title=(sede_name[:31] or 'Sede'))
 			headers = [
 				'ID Arqueo', 'Sede', 'Turno', 'Fecha', 'Usuario (cierre)', 'Monto inicial', 'Venta sistema', 'Monto final',
-				'POS tarjetas', 'Yape', 'Plin', 'Efectivo', 'Efectivo Dejado Real', 'Diferencia Efectivo Dejado', 'Gastos (JSON)', 'Observaciones'
+				'POS tarjetas', 'Yape', 'Plin', 'Efectivo', 'Total efectivo contado',
+				'Efectivo a entregar (recomendado)', 'Efectivo entregado (real)',
+				'Efectivo dejado en caja (recomendado)', 'Efectivo dejado en caja (real)',
+				'Diferencia Efectivo Dejado', 'Gastos (JSON)', 'Observaciones'
 			]
 			ws.append(headers)
 			for arqueo, sede, turno, usuario in items:
+				efectivo_entregado_recomendado, efectivo_entregado_real, efectivo_dejado_recomendado, efectivo_dejado_real = _cash_delivery_metrics(arqueo, sede)
 				ws.append([
 					arqueo.id_arqueo,
 					sede.nombre_sede if sede else '',
@@ -6392,7 +6473,11 @@ def create_app():
 					_safe_float(arqueo.yape, 0.0),
 					_safe_float(arqueo.plin, 0.0),
 					_safe_float(arqueo.efectivo, 0.0),
-					_safe_float(getattr(arqueo, 'efectivo_dejado_caja_real', 0.0), 0.0),
+					sum(_safe_float(getattr(arqueo, field), 0.0) for field in ('pos_tarjetas', 'yape', 'plin', 'efectivo')),
+					efectivo_entregado_recomendado,
+					efectivo_entregado_real,
+					efectivo_dejado_recomendado,
+					efectivo_dejado_real,
 					_safe_float(getattr(arqueo, 'diferencia_efectivo_dejado', 0.0), 0.0),
 					(arqueo.gastos_json or ''),
 					(arqueo.observaciones or ''),

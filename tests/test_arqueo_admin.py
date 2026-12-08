@@ -113,10 +113,12 @@ class TestArqueoAdmin(unittest.TestCase):
         operation_date = date(2026, 9, 16)
         with self.app.app_context():
             db.session.add(Turno(id_turno='MANANA', nombre_turno='Manana'))
+            db.session.get(Sede, 2).monto_inicial_base_esperado = 40
             db.session.flush()
             night = ArqueoCaja(
                 id_sede=2, id_turno='NOCHE', id_usuario='sala', fecha=operation_date,
-                pos_tarjetas=110, venta_sistema=110,
+                pos_tarjetas=110, yape=20, plin=10, efectivo=60, venta_sistema=200,
+                efectivo_entregado=30, efectivo_dejado_caja_real=30,
             )
             morning = ArqueoCaja(
                 id_sede=2, id_turno='MANANA', id_usuario='general', fecha=operation_date,
@@ -144,9 +146,36 @@ class TestArqueoAdmin(unittest.TestCase):
         arqueos_response = self.general.get(base + '&tipo=arqueos')
         self.assertEqual(arqueos_response.status_code, 200)
         arqueos_book = load_workbook(BytesIO(arqueos_response.data), read_only=True)
+        detail_headers = next(arqueos_book['Arqueos Detalle'].iter_rows(min_row=1, values_only=True))
         closure_rows = list(arqueos_book['Arqueos Detalle'].iter_rows(min_row=2, values_only=True))
         self.assertEqual(len(closure_rows), 1)
         self.assertEqual(closure_rows[0][3], 'Noche')
+        self.assertEqual(detail_headers[10], 'Total efectivo contado')
+        self.assertEqual(detail_headers[14:18], (
+            'Efectivo a entregar (recomendado)',
+            'Efectivo entregado (real)',
+            'Efectivo dejado en caja (recomendado)',
+            'Efectivo dejado en caja (real)',
+        ))
+        self.assertEqual(closure_rows[0][10], 200)
+        self.assertEqual(closure_rows[0][14:18], (20, 30, 30, 30))
+        summary_values = {
+            row[0]: row[1]
+            for row in arqueos_book['Resumen Ejecutivo'].iter_rows(min_row=3, values_only=True)
+        }
+        self.assertEqual(summary_values['Total efectivo contado'], 200)
+        self.assertEqual(summary_values['Efectivo a entregar (recomendado) total'], 20)
+        self.assertEqual(summary_values['Efectivo entregado (real) total'], 30)
+        self.assertEqual(summary_values['Efectivo dejado en caja (recomendado) total'], 30)
+        self.assertEqual(summary_values['Efectivo dejado en caja (real) total'], 30)
+        self.assertEqual(
+            next(arqueos_book['Comparativo Semanal'].iter_rows(min_row=1, values_only=True))[3],
+            'Total efectivo contado',
+        )
+        self.assertEqual(
+            next(arqueos_book['Comparativo Mensual'].iter_rows(min_row=1, values_only=True))[1],
+            'Total efectivo contado',
+        )
         arqueos_book.close()
 
         receipts_response = self.general.get(base + '&tipo=comprobantes')
@@ -154,11 +183,39 @@ class TestArqueoAdmin(unittest.TestCase):
         receipts_book = load_workbook(BytesIO(receipts_response.data), read_only=True)
         receipt_rows = list(receipts_book['Comprobantes'].iter_rows(min_row=2, values_only=True))
         summary_rows = list(receipts_book['Resumen de Arqueos'].iter_rows(min_row=2, values_only=True))
+        closure_headers = next(receipts_book['Resumen de Arqueos'].iter_rows(min_row=1, values_only=True))
         self.assertEqual(len(receipt_rows), 1)
         self.assertEqual(receipt_rows[0][3], 'NOCHE-0001')
         self.assertEqual(len(summary_rows), 1)
         self.assertEqual(summary_rows[0][2], 'Noche')
+        self.assertEqual(closure_headers[8], 'Total efectivo contado')
+        self.assertEqual(closure_headers[10:14], (
+            'Efectivo a entregar (recomendado)',
+            'Efectivo entregado (real)',
+            'Efectivo dejado en caja (recomendado)',
+            'Efectivo dejado en caja (real)',
+        ))
+        self.assertEqual(summary_rows[0][8], 200)
+        self.assertEqual(summary_rows[0][10:14], (20, 30, 30, 30))
         receipts_book.close()
+
+        month_response = self.general.get('/arqueo/export_month?month=2026-09')
+        self.assertEqual(month_response.status_code, 200)
+        month_book = load_workbook(BytesIO(month_response.data), read_only=True)
+        month_sheet = month_book['Restaurante']
+        month_headers = next(month_sheet.iter_rows(min_row=1, values_only=True))
+        month_rows = list(month_sheet.iter_rows(min_row=2, values_only=True))
+        month_night_row = next(row for row in month_rows if row[2] == 'Noche')
+        self.assertEqual(month_headers[12], 'Total efectivo contado')
+        self.assertEqual(month_headers[13:17], (
+            'Efectivo a entregar (recomendado)',
+            'Efectivo entregado (real)',
+            'Efectivo dejado en caja (recomendado)',
+            'Efectivo dejado en caja (real)',
+        ))
+        self.assertEqual(len(month_rows), 2)
+        self.assertEqual(month_night_row[12:17], (200, 20, 30, 30, 30))
+        month_book.close()
 
     def test_admin_saves_rendered_url_to_same_closure_and_history(self):
         initial = self.save(self.sala, '/arqueo', {'efectivo': 500, 'venta_sistema': 500})

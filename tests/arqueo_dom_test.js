@@ -39,7 +39,9 @@ w.confirm = () => true;
 const copied = [];
 w.ClipboardItem = class { constructor(data) { this.data = data; } };
 Object.defineProperty(w.navigator, 'clipboard', {value: {write: async items => copied.push(items)}, configurable: true});
-w.print = () => captures.push(d.getElementById('arqueo-ticket-preview').textContent);
+w.print = () => captures.push(d.body.classList.contains('print-cash-label')
+  ? d.getElementById('cash-delivery-label').textContent
+  : d.getElementById('arqueo-ticket-preview').textContent);
 w.html2canvas = async node => {
   captures.push(node.textContent);
   return {toDataURL: type => 'data:' + type + ';base64,AA==', toBlob: cb => cb(new w.Blob())};
@@ -305,6 +307,7 @@ function visible(stage) {
   assert.equal(d.querySelector('[data-stage-step="2"] [data-stage-status]').textContent, 'Confirmada · Consultando');
   await click('[data-stage-target="3"]');
   fill('efectivo_entregado', '300'); fill('efectivo_dejado_caja_real', '200');
+  await click('#cash-label-print-btn');
   await click('#arqueo-confirm-audit'); visible(4);
   for (const prefix of ['comparison', 'ticket-comparison']) {
     assert.equal(d.getElementById(prefix + '-operational-difference').textContent, 'S/ +10.00');
@@ -320,11 +323,23 @@ function visible(stage) {
   assert(downloads.some(x => x.name.endsWith('.jpg') && x.href.startsWith('data:image/jpeg')));
   assert(downloads.some(x => x.name.endsWith('.png') && x.href.startsWith('data:image/png')));
   await click('#arqueo-print-btn');
-  for (const capture of captures) {
+  const ticketCaptures = captures.filter(capture => capture.includes('Diferencia con gastos vs. POS'));
+  for (const capture of ticketCaptures) {
     assert(capture.includes('Diferencia con gastos vs. POS'));
     assert(capture.includes('Diferencia con ingresos por comprobantes vs. POS'));
     assert(capture.includes('S/ +10.00') && capture.includes('S/ -10.00'));
+    assert(capture.includes('Total efectivo contado'));
+    assert(capture.includes('Efectivo a entregar (recomendado)'));
+    assert(capture.includes('Efectivo entregado (real)'));
+    assert(capture.includes('Efectivo dejado en caja (recomendado)'));
+    assert(capture.includes('Efectivo dejado en caja (real)'));
   }
+  const cashLabelCapture = captures.find(capture => capture.includes('RÓTULO DE ENTREGA DE EFECTIVO'));
+  assert(cashLabelCapture.includes('Total efectivo contado'));
+  assert(cashLabelCapture.includes('Efectivo a entregar (recomendado)'));
+  assert(cashLabelCapture.includes('Efectivo entregado (real)'));
+  assert(cashLabelCapture.includes('Efectivo dejado en caja (recomendado)'));
+  assert(cashLabelCapture.includes('Efectivo dejado en caja (real)'));
   await click('#arqueo-confirm-close');
   assert(d.getElementById('arqueo-confirm-close').hidden);
   assert(requests.some(r => r.section === 'confirmar_cierre'));
