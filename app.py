@@ -8,6 +8,7 @@ import uuid
 import hmac
 import unicodedata
 from pathlib import Path
+from urllib.parse import urlsplit
 from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
 from operational import register_operations, is_warehouse
@@ -6076,22 +6077,24 @@ def create_app():
 		rows = _arqueo_report_rows(date_start, date_end, current_user, sede_ids, turno_ids)
 		if request.args.get('tipo') == 'comprobantes':
 			wb = Workbook()
-			ws_receipts = wb.active
-			ws_receipts.title = 'Comprobantes'
-			ws_expenses = wb.create_sheet('Detalle de Egresos')
-			ws_closures = wb.create_sheet('Resumen de Arqueos')
+			ws_index = wb.active
+			ws_index.title = 'Resumen mensual'
+			ws_index.append(['Mes', 'Comprobantes', 'Detalle de Egresos', 'Resumen de Arqueos'])
 			money_fmt = '"S/" #,##0.00'
-			for sheet in wb.worksheets:
-				sheet.sheet_view.showGridLines = False
-
-			ws_receipts.append(['N°', 'Fecha', 'Tipo de Comprobante', 'Serie-Correlativo', 'Valor del Comprobante (S/)', 'METODO DE PAGO', 'N° de Operación', 'Cajero'])
-			ws_expenses.append(['Fecha', 'Concepto', 'Proveedor', 'RUC/DNI', 'Destino/Área', 'Medio de Pago', 'N° Operación', 'Importe S/', 'Cajero', 'Enlace Foto Comprobante'])
-			ws_closures.append([
+			receipt_headers = [
+				'N°', 'Fecha', 'Tipo de Comprobante', 'Serie-Correlativo', 'Valor del Comprobante (S/)',
+				'METODO DE PAGO', 'N° de Operación', 'Cajero', 'Foto del Comprobante',
+			]
+			expense_headers = [
+				'Fecha', 'Concepto', 'Proveedor', 'RUC/DNI', 'Destino/Área', 'Medio de Pago',
+				'N° Operación', 'Importe S/', 'Cajero', 'Foto del Comprobante',
+			]
+			closure_headers = [
 				'Fecha', 'Sede', 'Turno', 'Cajero', 'POS Tarjetas', 'Yape', 'Plin', 'Efectivo',
 				'Total efectivo contado', 'Venta sistema POS', 'Efectivo a entregar (recomendado)',
 				'Efectivo entregado (real)', 'Efectivo dejado en caja (recomendado)',
 				'Efectivo dejado en caja (real)',
-			])
+			]
 
 			comprobante_query = db.session.query(
 				ArqueoComprobante, ArqueoCaja, Sede, Usuario
@@ -6127,87 +6130,179 @@ def create_app():
 				'plin': 'PLIN',
 				'transferencia': 'TRANSFERENCIA',
 			}
-			receipt_number = 0
+			receipt_rows_by_month = defaultdict(list)
+			expense_rows_by_month = defaultdict(list)
+			closure_rows_by_month = defaultdict(list)
+
+			drive_route_prefix = url_for('drive_file_view', file_id='__receipt_id__').rsplit('/', 1)[0] + '/'
+
+			def receipt_download_url(stored_url):
+				if not stored_url:
+					return ''
+				parsed_url = urlsplit(stored_url)
+				if parsed_url.path.startswith(drive_route_prefix):
+					file_id = parsed_url.path[len(drive_route_prefix):]
+					if file_id and '/' not in file_id:
+						download_url = url_for(
+							'drive_file_view',
+							file_id=file_id,
+							descargar='1',
+							_external=True,
+						)
+						forwarded_proto = request.headers.get('X-Forwarded-Proto', '').split(',', 1)[0].strip().lower()
+						if forwarded_proto in ('http', 'https'):
+							current_scheme = urlsplit(download_url).scheme
+							if current_scheme != forwarded_proto:
+								download_url = download_url.replace(
+									current_scheme + '://',
+									forwarded_proto + '://',
+									1,
+								)
+						return download_url
+				return stored_url
+
 			for comprobante, arqueo, sede, usuario in comprobante_rows:
 				cashier = ((usuario.nombre_completo or usuario.username) if usuario else (arqueo.id_usuario or '')).upper()
 				payment_label = payment_labels.get(comprobante.medio_pago, (comprobante.medio_pago or '').upper())
+				month = comprobante.fecha_operacion.strftime('%Y-%m')
+				photo_url = receipt_download_url(comprobante.comprobante_url)
 				if comprobante.tipo_movimiento == 'ingreso':
-					receipt_number += 1
-					ws_receipts.append([
-						receipt_number,
+					receipt_number = len(receipt_rows_by_month[month]) + 1
+					receipt_rows_by_month[month].append((
 						comprobante.fecha_operacion,
-						(
-							('ANULADO - ' if comprobante.estado != 'activo' else '')
-							+ (comprobante.tipo_comprobante or '').upper()
-						),
-						comprobante.serie_correlativo or '',
-						float(comprobante.importe or 0),
-						payment_label,
-						comprobante.numero_operacion or '',
-						cashier,
-					])
-					ws_receipts.cell(ws_receipts.max_row, 2).number_format = 'DD/MM/YYYY'
-					ws_receipts.cell(ws_receipts.max_row, 5).number_format = money_fmt
+						comprobante.id_comprobante,
+						[
+							receipt_number,
+							comprobante.fecha_operacion,
+							(
+								('ANULADO - ' if comprobante.estado != 'activo' else '')
+								+ (comprobante.tipo_comprobante or '').upper()
+							),
+							comprobante.serie_correlativo or '',
+							float(comprobante.importe or 0),
+							payment_label,
+							comprobante.numero_operacion or '',
+							cashier,
+							'Descargar foto' if photo_url else '',
+						],
+						photo_url,
+					))
 				elif comprobante.tipo_movimiento == 'egreso':
-					ws_expenses.append([
+					expense_rows_by_month[month].append((
 						comprobante.fecha_operacion,
-						('ANULADO - ' if comprobante.estado != 'activo' else '') + comprobante.concepto,
-						comprobante.proveedor_nombre or '',
-						comprobante.proveedor_doc or '',
-						comprobante.destino_nombre or '',
-						payment_label,
-						comprobante.numero_operacion or '',
-						float(comprobante.importe or 0),
-						cashier,
-						comprobante.comprobante_url or '',
-					])
-					ws_expenses.cell(ws_expenses.max_row, 1).number_format = 'DD/MM/YYYY'
-					ws_expenses.cell(ws_expenses.max_row, 8).number_format = money_fmt
-					legacy_url_cell = ws_expenses.cell(ws_expenses.max_row, 10)
-					if comprobante.comprobante_url:
-						legacy_url_cell.hyperlink = comprobante.comprobante_url
-						legacy_url_cell.style = 'Hyperlink'
+						comprobante.id_comprobante,
+						[
+							comprobante.fecha_operacion,
+							('ANULADO - ' if comprobante.estado != 'activo' else '') + (comprobante.concepto or ''),
+							comprobante.proveedor_nombre or '',
+							comprobante.proveedor_doc or '',
+							comprobante.destino_nombre or '',
+							payment_label,
+							comprobante.numero_operacion or '',
+							float(comprobante.importe or 0),
+							cashier,
+							'Descargar foto' if photo_url else '',
+						],
+						photo_url,
+					))
 
 			for arqueo, sede, turno, usuario in rows:
 				cashier = ((usuario.nombre_completo or usuario.username) if usuario else (arqueo.id_usuario or '')).upper()
 				efectivo_entregado_recomendado, efectivo_entregado_real, efectivo_dejado_recomendado, efectivo_dejado_real = _cash_delivery_metrics(arqueo, sede)
-				for legacy_expense in _safe_json_list(arqueo.gastos_json):
-					ws_expenses.append([
+				month = arqueo.fecha.strftime('%Y-%m')
+				for index, legacy_expense in enumerate(_safe_json_list(arqueo.gastos_json), 1):
+					expense_rows_by_month[month].append((
 						arqueo.fecha,
-						legacy_expense.get('nombre') or legacy_expense.get('tipo') or 'Gasto histórico',
+						arqueo.id_arqueo * 1000 + index,
+						[
+							arqueo.fecha,
+							legacy_expense.get('nombre') or legacy_expense.get('tipo') or 'Gasto histórico',
+							'',
+							'',
+							legacy_expense.get('tipo') or '',
+							'',
+							'',
+							_safe_float(legacy_expense.get('monto')),
+							cashier,
+							'',
+						],
 						'',
-						'',
-						legacy_expense.get('tipo') or '',
-						'',
-						'',
-						_safe_float(legacy_expense.get('monto')),
-						cashier,
-						'',
-					])
-					ws_expenses.cell(ws_expenses.max_row, 1).number_format = 'DD/MM/YYYY'
-					ws_expenses.cell(ws_expenses.max_row, 8).number_format = money_fmt
-				ws_closures.append([
+					))
+				closure_rows_by_month[month].append((
 					arqueo.fecha,
-					sede.nombre_sede if sede else '',
-					turno.nombre_turno if turno else (arqueo.id_turno or ''),
-					cashier,
-					_safe_float(arqueo.pos_tarjetas),
-					_safe_float(arqueo.yape),
-					_safe_float(arqueo.plin),
-					_safe_float(arqueo.efectivo),
-					sum(_safe_float(getattr(arqueo, field), 0.0) for field in ('pos_tarjetas', 'yape', 'plin', 'efectivo')),
-					_safe_float(arqueo.venta_sistema),
-					efectivo_entregado_recomendado,
-					efectivo_entregado_real,
-					efectivo_dejado_recomendado,
-					efectivo_dejado_real,
+					arqueo.id_arqueo,
+					[
+						arqueo.fecha,
+						sede.nombre_sede if sede else '',
+						turno.nombre_turno if turno else (arqueo.id_turno or ''),
+						cashier,
+						_safe_float(arqueo.pos_tarjetas),
+						_safe_float(arqueo.yape),
+						_safe_float(arqueo.plin),
+						_safe_float(arqueo.efectivo),
+						sum(_safe_float(getattr(arqueo, field), 0.0) for field in ('pos_tarjetas', 'yape', 'plin', 'efectivo')),
+						_safe_float(arqueo.venta_sistema),
+						efectivo_entregado_recomendado,
+						efectivo_entregado_real,
+						efectivo_dejado_recomendado,
+						efectivo_dejado_real,
+					],
+					'',
+				))
+
+			def add_month_sheet(title, headers, entries, date_column, money_columns, photo_column=None):
+				sheet = wb.create_sheet(title)
+				sheet.sheet_view.showGridLines = False
+				sheet.append(headers)
+				for _, _, values, photo_url in sorted(entries, key=lambda entry: (entry[0], entry[1])):
+					sheet.append(values)
+					row_number = sheet.max_row
+					sheet.cell(row_number, date_column).number_format = 'DD/MM/YYYY'
+					for column in money_columns:
+						sheet.cell(row_number, column).number_format = money_fmt
+					if photo_column and photo_url:
+						photo_cell = sheet.cell(row_number, photo_column)
+						photo_cell.hyperlink = photo_url
+						photo_cell.style = 'Hyperlink'
+				return sheet
+
+			monthly_keys = sorted(
+				set(receipt_rows_by_month) | set(expense_rows_by_month) | set(closure_rows_by_month)
+			)
+			if not monthly_keys:
+				ws_index.append(['Sin registros en el período', 0, 0, 0])
+			for month in monthly_keys:
+				receipt_sheet = f'Comprobantes {month}' if receipt_rows_by_month[month] else ''
+				expense_sheet = f'Egresos {month}' if expense_rows_by_month[month] else ''
+				closure_sheet = f'Arqueos {month}' if closure_rows_by_month[month] else ''
+				ws_index.append([
+					month,
+					len(receipt_rows_by_month[month]),
+					len(expense_rows_by_month[month]),
+					len(closure_rows_by_month[month]),
 				])
-				ws_closures.cell(ws_closures.max_row, 1).number_format = 'DD/MM/YYYY'
-				for cell in ws_closures[ws_closures.max_row][4:]:
-					cell.number_format = money_fmt
+				index_row = ws_index.max_row
+				for column, title in ((2, receipt_sheet), (3, expense_sheet), (4, closure_sheet)):
+					if title:
+						cell = ws_index.cell(index_row, column)
+						cell.hyperlink = f"#'{title}'!A1"
+						cell.style = 'Hyperlink'
+				if receipt_sheet:
+					add_month_sheet(
+						receipt_sheet, receipt_headers, receipt_rows_by_month[month], 2, [5], 9,
+					)
+				if expense_sheet:
+					add_month_sheet(
+						expense_sheet, expense_headers, expense_rows_by_month[month], 1, [8], 10,
+					)
+				if closure_sheet:
+					add_month_sheet(
+						closure_sheet, closure_headers, closure_rows_by_month[month], 1, list(range(5, 15)),
+					)
 
 			dark_fill = PatternFill('solid', fgColor='263238')
 			for sheet in wb.worksheets:
+				sheet.sheet_view.showGridLines = False
 				sheet.freeze_panes = 'A2'
 				for cell in sheet[1]:
 					cell.font = Font(bold=True, color='FFFFFF')

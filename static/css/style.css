@@ -4460,6 +4460,7 @@ body.arqueo-page .topbar > .date-box-form {
 
 .comprobante-upload-buttons {
 	display: flex;
+	flex-wrap: wrap;
 	min-width: 0;
 	gap: 7px;
 }
@@ -4477,7 +4478,7 @@ body.arqueo-page .topbar > .date-box-form {
 	white-space: nowrap;
 }
 
-.comprobante-upload-buttons svg {
+.comprobante-upload-buttons > #receipt-camera-select svg {
 	width: 15px;
 	height: 15px;
 	flex: 0 0 15px;

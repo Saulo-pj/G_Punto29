@@ -124,7 +124,11 @@ class TestArqueoAdmin(unittest.TestCase):
                 id_sede=2, id_turno='MANANA', id_usuario='general', fecha=operation_date,
                 pos_tarjetas=220, venta_sistema=220,
             )
-            db.session.add_all([night, morning])
+            october = ArqueoCaja(
+                id_sede=2, id_turno='NOCHE', id_usuario='sala', fecha=date(2026, 10, 3),
+                pos_tarjetas=50, venta_sistema=50,
+            )
+            db.session.add_all([night, morning, october])
             db.session.flush()
             db.session.add_all([
                 ArqueoComprobante(
@@ -132,12 +136,32 @@ class TestArqueoAdmin(unittest.TestCase):
                     fecha_operacion=operation_date, tipo_comprobante='BOLETA',
                     serie_correlativo='NOCHE-0001', concepto='Consumo noche',
                     medio_pago='pos', importe=110, id_usuario='sala',
+                    comprobante_url='/media/drive/receipt-photo-123',
                 ),
                 ArqueoComprobante(
                     id_arqueo=morning.id_arqueo, tipo_movimiento='ingreso',
                     fecha_operacion=operation_date, tipo_comprobante='BOLETA',
                     serie_correlativo='MANANA-0001', concepto='Consumo mañana',
                     medio_pago='pos', importe=220, id_usuario='general',
+                ),
+                ArqueoComprobante(
+                    id_arqueo=night.id_arqueo, tipo_movimiento='egreso',
+                    fecha_operacion=operation_date, tipo_comprobante='FACTURA',
+                    serie_correlativo='NOCHE-E001', concepto='Compra de insumos',
+                    medio_pago='efectivo', importe=15, id_usuario='sala',
+                    comprobante_url='/media/drive/expense-photo-123',
+                ),
+                ArqueoComprobante(
+                    id_arqueo=night.id_arqueo, tipo_movimiento='ingreso',
+                    fecha_operacion=date(2026, 9, 18), tipo_comprobante='BOLETA',
+                    serie_correlativo='NOCHE-0002', concepto='Consumo noche',
+                    medio_pago='pos', importe=80, id_usuario='sala',
+                ),
+                ArqueoComprobante(
+                    id_arqueo=october.id_arqueo, tipo_movimiento='ingreso',
+                    fecha_operacion=date(2026, 10, 3), tipo_comprobante='BOLETA',
+                    serie_correlativo='OCTUBRE-0001', concepto='Consumo octubre',
+                    medio_pago='pos', importe=50, id_usuario='sala',
                 ),
             ])
             db.session.commit()
@@ -180,12 +204,26 @@ class TestArqueoAdmin(unittest.TestCase):
 
         receipts_response = self.general.get(base + '&tipo=comprobantes')
         self.assertEqual(receipts_response.status_code, 200)
-        receipts_book = load_workbook(BytesIO(receipts_response.data), read_only=True)
-        receipt_rows = list(receipts_book['Comprobantes'].iter_rows(min_row=2, values_only=True))
-        summary_rows = list(receipts_book['Resumen de Arqueos'].iter_rows(min_row=2, values_only=True))
-        closure_headers = next(receipts_book['Resumen de Arqueos'].iter_rows(min_row=1, values_only=True))
+        receipts_book = load_workbook(BytesIO(receipts_response.data))
+        receipt_sheet = receipts_book['Comprobantes 2026-09']
+        receipt_rows = list(receipt_sheet.iter_rows(min_row=2, values_only=True))
+        expense_sheet = receipts_book['Egresos 2026-09']
+        expense_rows = list(expense_sheet.iter_rows(min_row=2, values_only=True))
+        closure_sheet = receipts_book['Arqueos 2026-09']
+        summary_rows = list(closure_sheet.iter_rows(min_row=2, values_only=True))
+        closure_headers = next(closure_sheet.iter_rows(min_row=1, values_only=True))
         self.assertEqual(len(receipt_rows), 1)
         self.assertEqual(receipt_rows[0][3], 'NOCHE-0001')
+        self.assertEqual(receipt_rows[0][8], 'Descargar foto')
+        self.assertEqual(
+            receipt_sheet.cell(2, 9).hyperlink.target,
+            'http://localhost/media/drive/receipt-photo-123?descargar=1',
+        )
+        self.assertEqual(expense_rows[0][9], 'Descargar foto')
+        self.assertEqual(
+            expense_sheet.cell(2, 10).hyperlink.target,
+            'http://localhost/media/drive/expense-photo-123?descargar=1',
+        )
         self.assertEqual(len(summary_rows), 1)
         self.assertEqual(summary_rows[0][2], 'Noche')
         self.assertEqual(closure_headers[8], 'Total efectivo contado')
@@ -198,6 +236,42 @@ class TestArqueoAdmin(unittest.TestCase):
         self.assertEqual(summary_rows[0][8], 200)
         self.assertEqual(summary_rows[0][10:14], (20, 30, 30, 30))
         receipts_book.close()
+
+        multi_month_response = self.general.get(
+            '/arqueo/export_report?period=custom&date_start=2026-09-16&date_end=2026-10-03'
+            '&turno=NOCHE&tipo=comprobantes',
+            headers={'X-Forwarded-Proto': 'https'},
+        )
+        self.assertEqual(multi_month_response.status_code, 200)
+        multi_month_book = load_workbook(BytesIO(multi_month_response.data))
+        self.assertIn('Comprobantes 2026-09', multi_month_book.sheetnames)
+        self.assertIn('Comprobantes 2026-10', multi_month_book.sheetnames)
+        self.assertIn('Egresos 2026-09', multi_month_book.sheetnames)
+        monthly_index = multi_month_book['Resumen mensual']
+        self.assertEqual(monthly_index['A2'].value, '2026-09')
+        self.assertEqual(monthly_index['B2'].value, 2)
+        self.assertEqual(monthly_index['B2'].hyperlink.target, "#'Comprobantes 2026-09'!A1")
+        self.assertEqual(monthly_index['A3'].value, '2026-10')
+        self.assertEqual(monthly_index['B3'].value, 1)
+        self.assertTrue(
+            multi_month_book['Comprobantes 2026-09']['I2'].hyperlink.target.startswith('https://'),
+        )
+        self.assertEqual(
+            [
+                multi_month_book['Comprobantes 2026-09'].cell(row, 2).value
+                for row in (2, 3)
+            ],
+            [datetime(2026, 9, 16), datetime(2026, 9, 18)],
+        )
+        self.assertEqual(
+            multi_month_book['Comprobantes 2026-09']['B2'].value,
+            datetime(2026, 9, 16),
+        )
+        self.assertEqual(
+            multi_month_book['Comprobantes 2026-10']['B2'].value,
+            datetime(2026, 10, 3),
+        )
+        multi_month_book.close()
 
         month_response = self.general.get('/arqueo/export_month?month=2026-09')
         self.assertEqual(month_response.status_code, 200)

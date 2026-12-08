@@ -11,8 +11,8 @@
 	<details class="arqueo-export-menu">
 		<summary class="p29-download-button">{{ download_content('Descargar reporte Excel', 'table') }}</summary>
 		<div class="arqueo-export-options" role="menu" aria-label="Tipo de reporte">
-			<button type="button" role="menuitem" data-report-type="arqueos">Reporte de arqueos</button>
-			<button type="button" role="menuitem" data-report-type="comprobantes">Registro de comprobantes</button>
+			<button type="button" role="menuitem" class="p29-download-button" data-report-type="arqueos">{{ download_content('Reporte de arqueos', 'table') }}</button>
+			<button type="button" role="menuitem" class="p29-download-button" data-report-type="comprobantes">{{ download_content('Registro de comprobantes', 'file') }}</button>
 		</div>
 	</details>
 	{% if can_insert or can_update %}<button type="button" id="arqueo-save-btn" class="btn-outline btn-primary"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-save"></use></svg><span>Guardar avance</span></button>{% endif %}
@@ -116,7 +116,7 @@
 			{% endif %}
 			<div class="arqueo-modal-actions">
 				<button type="button" class="btn-outline" data-close-arqueo-modal>Cancelar</button>
-				<button type="submit" class="p29-download-button">{{ download_content('Descargar Excel', 'table') }}</button>
+				<button type="submit" class="p29-download-button p29-download-button--modal">{{ download_content('Descargar Excel', 'table') }}</button>
 			</div>
 		</form>
 	</section>
@@ -728,8 +728,26 @@
 		var captureTarget = document.getElementById('arqueo-capture');
 		var saveBtn = document.getElementById('arqueo-save-btn');
 		var saveStatus = document.getElementById('arqueo-save-status');
+		var actionMenus = document.querySelectorAll('.arqueo-actions details');
 		var receiptSaveState = 'idle';
 		var detailedReceipts = {{ initial_receipts|tojson }};
+		document.addEventListener('click', function (event) {
+			actionMenus.forEach(function (menu) {
+				var summary = menu.querySelector('summary');
+				if (menu.open && (!summary || !summary.contains(event.target))) menu.open = false;
+			});
+		});
+		document.addEventListener('keydown', function (event) {
+			if (event.key !== 'Escape') return;
+			var openMenus = Array.from(actionMenus).filter(function (menu) { return menu.open; });
+			if (!openMenus.length) return;
+			event.preventDefault();
+			openMenus.forEach(function (menu) {
+				menu.open = false;
+				var summary = menu.querySelector('summary');
+				if (summary) summary.focus();
+			});
+		});
 		var detailedExpensesTotal = detailedReceipts.reduce(function (sum, item) {
 			return sum + (item.tipo_movimiento === 'egreso' && item.estado === 'activo' ? Number(item.importe) : 0);
 		}, 0);

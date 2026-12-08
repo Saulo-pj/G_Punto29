@@ -304,20 +304,31 @@ class TestArqueoStages(unittest.TestCase):
 
     def test_export_controls_stay_inside_dropdowns(self):
         css = (Path('static/css/design-system.css')).read_text(encoding='utf-8')
-        dropdown_button = css.split('.arqueo-more-options > button.p29-download-button {', 1)[1].split('}', 1)[0]
-        dropdown_badge = css.split(
-            '.arqueo-more-options > button.p29-download-button .p29-download-button__download {',
+        dropdown_button = css.split(
+            '.arqueo-more-options > button.p29-download-button,',
             1,
         )[1].split('}', 1)[0]
-        open_menu_badge = css.split(
-            '.arqueo-export-menu[open] > summary.p29-download-button .p29-download-button__download,',
+        dropdown_badge = css.split(
+            '.arqueo-more-options > button.p29-download-button .p29-download-button__download,',
+            1,
+        )[1].split('}', 1)[0]
+        trigger_badge = css.split(
+            '.arqueo-export-menu > summary.p29-download-button .p29-download-button__download {',
+            1,
+        )[1].split('}', 1)[0]
+        modal_badge = css.split(
+            '.arqueo-modal-actions button.p29-download-button--modal .p29-download-button__download {',
             1,
         )[1].split('}', 1)[0]
         self.assertIn('display: block;', dropdown_button)
         self.assertIn('width: 100%;', dropdown_button)
         self.assertIn('transform: translateX(-8px);', dropdown_badge)
-        self.assertIn('transform: translateY(0);', open_menu_badge)
-        self.assertIn('opacity: 0;', open_menu_badge)
+        self.assertIn('.arqueo-export-options > button.p29-download-button', css)
+        self.assertIn('display: none;', trigger_badge)
+        self.assertIn('display: none;', modal_badge)
+        self.assertIn('min-width: min(100%, 160px);', css)
+        style = Path('static/css/style.css').read_text(encoding='utf-8')
+        self.assertIn('.comprobante-upload-buttons > #receipt-camera-select svg', style)
         self.assertNotRegex(css, r'(?m)^\s*\.p29-download-button__(docs|download)\b')
 
     def test_rendered_dom_navigation_and_export(self):

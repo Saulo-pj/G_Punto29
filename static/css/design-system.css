@@ -1778,42 +1778,67 @@ button.p29-download-button:hover:not(:disabled) {
 	animation: p29-download-docs 1s infinite;
 }
 
-.arqueo-more-options > button.p29-download-button {
+.arqueo-more-options > button.p29-download-button,
+.arqueo-export-options > button.p29-download-button {
 	display: block;
 	width: 100%;
 	box-sizing: border-box;
 	overflow: hidden;
 }
 
-.arqueo-more-options > button.p29-download-button .p29-download-button__docs {
+.arqueo-more-options > button.p29-download-button .p29-download-button__docs,
+.arqueo-export-options > button.p29-download-button .p29-download-button__docs {
 	width: 100%;
 	box-sizing: border-box;
 	padding-right: 48px;
+	border-radius: 6px;
 }
 
-.arqueo-more-options > button.p29-download-button .p29-download-button__download {
+.arqueo-more-options > button.p29-download-button .p29-download-button__download,
+.arqueo-export-options > button.p29-download-button .p29-download-button__download {
 	z-index: 2;
 	inset: 0 0 0 auto;
 	width: 38px;
 	max-width: 38px;
 	margin: 0;
-	border-radius: 0 4px 4px 0;
+	border-radius: 0 6px 6px 0;
 	opacity: 0;
 	pointer-events: none;
 	transform: translateX(-8px);
 }
 
-.arqueo-more-options > button.p29-download-button:hover .p29-download-button__download {
+.arqueo-more-options > button.p29-download-button:hover .p29-download-button__download,
+.arqueo-more-options > button.p29-download-button:focus-visible .p29-download-button__download,
+.arqueo-export-options > button.p29-download-button:hover .p29-download-button__download,
+.arqueo-export-options > button.p29-download-button:focus-visible .p29-download-button__download {
 	opacity: 1;
 	transform: translateX(0);
 }
 
-.arqueo-export-menu[open] > summary.p29-download-button .p29-download-button__download,
-.arqueo-export-menu.is-open > summary.p29-download-button .p29-download-button__download,
-.arqueo-export-menu > summary.p29-download-button[aria-expanded="true"] .p29-download-button__download {
-	transform: translateY(0);
-	opacity: 0;
-	pointer-events: none;
+.arqueo-export-menu > summary.p29-download-button .p29-download-button__download {
+	display: none;
+}
+
+.arqueo-modal-actions button.p29-download-button--modal {
+	flex: 0 0 auto;
+	overflow: hidden;
+	border-radius: 6px;
+}
+
+.arqueo-modal-actions button.p29-download-button--modal .p29-download-button__download {
+	display: none;
+}
+
+@media (max-width: 600px) {
+	.arqueo-modal-actions button.p29-download-button--modal {
+		width: 100%;
+		flex: 1 1 auto;
+	}
+
+	.arqueo-modal-actions button.p29-download-button--modal .p29-download-button__docs {
+		width: 100%;
+		box-sizing: border-box;
+	}
 }
 
 @keyframes p29-download-docs {
@@ -1899,6 +1924,32 @@ button.p29-upload-picker {
 
 .p29-upload-picker__label {
 	white-space: nowrap;
+}
+
+.comprobante-upload-buttons > #receipt-camera-select {
+	flex: 1 1 120px;
+	min-width: 120px;
+	height: 45px;
+	min-height: 45px;
+	box-sizing: border-box;
+}
+
+.comprobante-upload-buttons > #receipt-file-select.p29-upload-picker {
+	flex: 1 1 160px;
+	width: auto;
+	min-width: min(100%, 160px);
+	max-width: 100%;
+	height: 45px;
+	min-height: 45px;
+	box-sizing: border-box;
+	justify-content: flex-start;
+	gap: 8px;
+	padding: 0 10px;
+}
+
+.comprobante-upload-buttons > #receipt-file-select.p29-upload-picker .p29-upload-picker__label {
+	min-width: 0;
+	white-space: normal;
 }
 
 /* From Uiverse.io by Yaya12085 - https://uiverse.io/Yaya12085/tender-moose-95
