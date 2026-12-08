@@ -2138,7 +2138,8 @@ def create_app():
 			validate_configuration()
 		except DriveConfigurationError as exc:
 			raise RuntimeError(
-				'GOOGLE_SERVICE_ACCOUNT_JSON and GOOGLE_DRIVE_FOLDER_ID are required and must be valid in production.'
+				'Configure GOOGLE_DRIVE_FOLDER_ID and either the Google Drive OAuth variables '
+				'or GOOGLE_SERVICE_ACCOUNT_JSON with valid credentials in production.'
 			) from exc
 
 	try:

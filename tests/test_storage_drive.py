@@ -6,6 +6,8 @@ from unittest.mock import Mock, patch
 from storage_drive import (
     DriveConfigurationError,
     DriveStorageError,
+    _authorized_session,
+    _check_response,
     download_private_file,
     upload_private_file,
 )
@@ -90,9 +92,60 @@ class TestDriveStorage(unittest.TestCase):
         self.assertTrue(metadata_response.closed)
         self.assertTrue(media_response.closed)
 
+    def test_oauth_credentials_authorize_drive_session(self):
+        oauth_environment = {
+            'GOOGLE_DRIVE_FOLDER_ID': 'folder_test_29',
+            'GOOGLE_DRIVE_OAUTH_CLIENT_ID': 'client-id',
+            'GOOGLE_DRIVE_OAUTH_CLIENT_SECRET': 'client-secret',
+            'GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN': 'refresh-token',
+        }
+        session = Mock()
+        with patch.dict(os.environ, oauth_environment, clear=True):
+            with patch('storage_drive.OAuthCredentials', return_value=object()) as credentials:
+                with patch('storage_drive.AuthorizedSession', return_value=session) as authorized:
+                    self.assertIs(_authorized_session(), session)
+
+        credentials.assert_called_once_with(
+            token=None,
+            refresh_token='refresh-token',
+            token_uri='https://oauth2.googleapis.com/token',
+            client_id='client-id',
+            client_secret='client-secret',
+            scopes=['https://www.googleapis.com/auth/drive'],
+        )
+        authorized.assert_called_once_with(credentials.return_value)
+
+    def test_partial_oauth_configuration_is_rejected(self):
+        with patch.dict(os.environ, {
+            'GOOGLE_DRIVE_FOLDER_ID': 'folder_test_29',
+            'GOOGLE_DRIVE_OAUTH_CLIENT_ID': 'client-id',
+        }, clear=True):
+            with self.assertRaisesRegex(
+                DriveConfigurationError,
+                'GOOGLE_DRIVE_OAUTH_CLIENT_ID.*GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN',
+            ):
+                _authorized_session()
+
+    def test_drive_http_errors_include_safe_google_reason(self):
+        response = FakeResponse(status_code=403, json_data={
+            'error': {
+                'status': 'PERMISSION_DENIED',
+                'errors': [{'reason': 'storageQuotaExceeded'}],
+            },
+        })
+
+        with self.assertRaisesRegex(
+            DriveStorageError,
+            'HTTP 403 \\(PERMISSION_DENIED, storageQuotaExceeded\\)',
+        ):
+            _check_response(response, 'file upload')
+
     def test_drive_configuration_requires_json_and_folder_id(self):
-        with patch.dict(os.environ, {}, clear=True):
-            with self.assertRaisesRegex(DriveConfigurationError, 'GOOGLE_SERVICE_ACCOUNT_JSON'):
+        with patch.dict(os.environ, {'GOOGLE_DRIVE_FOLDER_ID': 'folder_test_29'}, clear=True):
+            with self.assertRaisesRegex(
+                DriveConfigurationError,
+                'GOOGLE_SERVICE_ACCOUNT_JSON',
+            ):
                 upload_private_file(b'image-bytes', 'receipt.png', 'image/png')
 
         with patch.dict(os.environ, {

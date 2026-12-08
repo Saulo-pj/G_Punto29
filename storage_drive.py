@@ -6,11 +6,18 @@ from urllib.parse import urlparse
 import google.auth.exceptions
 import requests
 from google.auth.transport.requests import AuthorizedSession
+from google.oauth2.credentials import Credentials as OAuthCredentials
 from google.oauth2.service_account import Credentials
 from werkzeug.utils import secure_filename
 
 
 _DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive'
+_OAUTH_TOKEN_URI = 'https://oauth2.googleapis.com/token'
+_OAUTH_ENV_VARS = (
+	'GOOGLE_DRIVE_OAUTH_CLIENT_ID',
+	'GOOGLE_DRIVE_OAUTH_CLIENT_SECRET',
+	'GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN',
+)
 _DRIVE_API = 'https://www.googleapis.com/drive/v3/files'
 _DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3/files'
 _ALLOWED_MIME_TYPES = {'image/jpeg', 'image/png', 'image/webp', 'application/pdf'}
@@ -26,13 +33,26 @@ class DriveStorageError(RuntimeError):
 
 
 def _configuration():
-	credentials_json = os.environ.get('GOOGLE_SERVICE_ACCOUNT_JSON', '').strip()
 	folder_id = os.environ.get('GOOGLE_DRIVE_FOLDER_ID', '').strip()
-	if not credentials_json:
-		raise DriveConfigurationError('GOOGLE_SERVICE_ACCOUNT_JSON is required.')
 	if not folder_id:
 		raise DriveConfigurationError('GOOGLE_DRIVE_FOLDER_ID is required.')
+	if not re.fullmatch(r'[A-Za-z0-9_-]+', folder_id):
+		raise DriveConfigurationError('GOOGLE_DRIVE_FOLDER_ID has an invalid format.')
 
+	oauth_values = [os.environ.get(name, '').strip() for name in _OAUTH_ENV_VARS]
+	if any(oauth_values):
+		if not all(oauth_values):
+			raise DriveConfigurationError(
+				'GOOGLE_DRIVE_OAUTH_CLIENT_ID, GOOGLE_DRIVE_OAUTH_CLIENT_SECRET, '
+				'and GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN are all required for OAuth.'
+			)
+		return {'auth_type': 'oauth', 'oauth_values': oauth_values}, folder_id
+
+	credentials_json = os.environ.get('GOOGLE_SERVICE_ACCOUNT_JSON', '').strip()
+	if not credentials_json:
+		raise DriveConfigurationError(
+			'Configure Google Drive OAuth credentials or GOOGLE_SERVICE_ACCOUNT_JSON.'
+		)
 	try:
 		info = json.loads(credentials_json)
 	except json.JSONDecodeError as exc:
@@ -42,17 +62,28 @@ def _configuration():
 		raise DriveConfigurationError('Google Drive credentials must be a service account JSON object.')
 	if not info.get('client_email') or not info.get('private_key'):
 		raise DriveConfigurationError('The service account JSON is missing its email or private key.')
-	if not re.fullmatch(r'[A-Za-z0-9_-]+', folder_id):
-		raise DriveConfigurationError('GOOGLE_DRIVE_FOLDER_ID has an invalid format.')
-	return info, folder_id
+	return {'auth_type': 'service_account', 'service_account_info': info}, folder_id
 
 
 def _credentials():
-	info, _ = _configuration()
+	config, _ = _configuration()
 	try:
-		return Credentials.from_service_account_info(info, scopes=[_DRIVE_SCOPE])
+		if config['auth_type'] == 'oauth':
+			client_id, client_secret, refresh_token = config['oauth_values']
+			return OAuthCredentials(
+				token=None,
+				refresh_token=refresh_token,
+				token_uri=_OAUTH_TOKEN_URI,
+				client_id=client_id,
+				client_secret=client_secret,
+				scopes=[_DRIVE_SCOPE],
+			)
+		return Credentials.from_service_account_info(
+			config['service_account_info'],
+			scopes=[_DRIVE_SCOPE],
+		)
 	except (KeyError, TypeError, ValueError, google.auth.exceptions.GoogleAuthError) as exc:
-		raise DriveConfigurationError('The Google service account credentials are invalid.') from exc
+		raise DriveConfigurationError('The Google Drive credentials are invalid.') from exc
 
 
 def _authorized_session():
@@ -66,7 +97,22 @@ def validate_configuration():
 
 def _check_response(response, operation):
 	if not 200 <= response.status_code < 300:
-		raise DriveStorageError(f'Google Drive {operation} failed with HTTP {response.status_code}.')
+		details = []
+		try:
+			error = response.json().get('error', {})
+			status = error.get('status')
+			if isinstance(status, str) and re.fullmatch(r'[A-Z0-9_]+', status):
+				details.append(status)
+			for item in error.get('errors', []):
+				reason = item.get('reason') if isinstance(item, dict) else None
+				if isinstance(reason, str) and re.fullmatch(r'[A-Za-z0-9_-]+', reason):
+					details.append(reason)
+		except (AttributeError, TypeError, ValueError):
+			pass
+		detail = f" ({', '.join(dict.fromkeys(details))})" if details else ''
+		raise DriveStorageError(
+			f'Google Drive {operation} failed with HTTP {response.status_code}{detail}.'
+		)
 
 
 def _check_upload_location(location):
