@@ -111,6 +111,10 @@ th,
 	padding: 16px;
 }
 
+.sidebar .user-name {
+	color: var(--p29-canvas);
+}
+
 .avatar {
 	background: var(--p29-accent);
 	color: var(--p29-ink);
