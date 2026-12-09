@@ -9,7 +9,7 @@
 	<h3>Información personal</h3>
 	<div class="profile-photo-editor">
 		<div class="profile-photo-preview" aria-live="polite">
-			<img id="profile-photo-preview" src="{{ current_user.foto_perfil_url or '' }}" alt="Vista previa de foto de perfil" {% if not current_user.foto_perfil_url %}hidden{% endif %}>
+			<img id="profile-photo-preview" src="{{ current_user.foto_perfil_url or '' }}" alt="Vista previa de foto de perfil" decoding="async" {% if not current_user.foto_perfil_url %}hidden{% endif %}>
 			<span id="profile-photo-placeholder" {% if current_user.foto_perfil_url %}hidden{% endif %}>{{ (current_user.nombre_completo or current_user.username or 'U')[:1]|upper }}</span>
 		</div>
 		<div>
@@ -22,11 +22,12 @@
 					</svg>
 				</span>
 				<span class="p29-profile-upload__text">Haz clic para seleccionar una foto</span>
-				<span class="p29-profile-upload__hint">JPG, PNG o WEBP · máximo 8 MB</span>
+				<span class="p29-profile-upload__hint">JPG, PNG o WEBP · máximo 8 MB antes de optimizar</span>
 				<input id="foto_perfil" class="p29-visually-hidden" type="file" name="foto_perfil" accept="image/jpeg,image/png,image/webp" aria-describedby="profile-photo-help profile-photo-status">
 			</label>
-			<p id="profile-photo-help" class="muted">La imagen se guarda de forma privada.</p>
+			<p id="profile-photo-help" class="muted">La foto se optimiza antes de subir para consumir menos datos en celulares.</p>
 			<p id="profile-photo-status" class="muted" role="status" aria-live="polite"></p>
+			<button id="profile-photo-clear" class="btn-outline" type="button" hidden>Quitar foto seleccionada</button>
 		</div>
 	</div>
 	<div class="grid-2">
@@ -81,5 +82,6 @@
 
 	<button type="submit">Guardar mi perfil</button>
 </form>
+<script defer src="{{ url_for('static', filename='js/image-compression.js') }}"></script>
 <script defer src="{{ url_for('static', filename='js/profile.js') }}"></script>
 {% endblock %}

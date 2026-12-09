@@ -253,6 +253,7 @@ class Proveedor(db.Model):
 	id_proveedor = db.Column(db.Integer, primary_key=True)
 	nombre_razon_social = db.Column(db.String(160), nullable=False, index=True)
 	doc_numero = db.Column(db.String(11), unique=True, index=True)
+	tipo_comprobante_habitual = db.Column(db.String(30))
 	activo = db.Column(db.Boolean, nullable=False, default=True)
 	creado_en = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 	accesos_rapidos = db.relationship(
@@ -477,6 +478,26 @@ class ArqueoComprobante(db.Model):
 	concepto_ingreso_catalogo = db.relationship('CatalogoConceptoIngreso')
 	destino = db.relationship('CatalogoDestinoEgreso')
 	usuario = db.relationship('Usuario')
+	lineas = db.relationship(
+		'ArqueoComprobanteLinea',
+		back_populates='comprobante',
+		cascade='all, delete-orphan',
+		order_by='ArqueoComprobanteLinea.id_linea',
+	)
+
+
+class ArqueoComprobanteLinea(db.Model):
+	__tablename__ = 'arqueo_comprobante_lineas'
+	id_linea = db.Column(db.Integer, primary_key=True)
+	id_comprobante = db.Column(
+		db.Integer, db.ForeignKey('arqueo_comprobantes.id_comprobante', ondelete='CASCADE'),
+		nullable=False, index=True,
+	)
+	concepto = db.Column(db.String(160), nullable=False)
+	cantidad_medida = db.Column(db.String(60))
+	destino_nombre = db.Column(db.String(60))
+	importe = db.Column(db.Numeric(12, 2), nullable=False)
+	comprobante = db.relationship('ArqueoComprobante', back_populates='lineas')
 
 
 class ArqueoComprobanteHistorial(db.Model):
@@ -489,6 +510,22 @@ class ArqueoComprobanteHistorial(db.Model):
 	accion = db.Column(db.String(30), nullable=False)
 	cambios_json = db.Column(db.Text, nullable=False, default='{}')
 	fecha_hora = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class ArqueoCamaraVinculo(db.Model):
+	__tablename__ = 'arqueo_camara_vinculos'
+	id_vinculo = db.Column(db.Integer, primary_key=True)
+	id_usuario = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'), nullable=False, index=True)
+	id_sede = db.Column(db.Integer, db.ForeignKey('sedes.id_sede'), nullable=False)
+	id_turno = db.Column(db.String(20), db.ForeignKey('turnos.id_turno'), nullable=False)
+	fecha_operacion = db.Column(db.Date, nullable=False)
+	codigo = db.Column(db.String(8), nullable=False, unique=True, index=True)
+	token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+	creado_en = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+	expira_en = db.Column(db.DateTime, nullable=False, index=True)
+	foto_data = db.Column(db.LargeBinary)
+	foto_nombre = db.Column(db.String(120))
+	foto_mime = db.Column(db.String(40))
 
 
 class Merma(db.Model):

@@ -2883,7 +2883,7 @@ textarea:disabled {
 
 	.gasto-item button,
 	.gasto-item input,
-	.gasto-item select {
+	.gasto-item .p29-select {
 		width: 100%;
 		max-width: none;
 	}
@@ -4046,14 +4046,111 @@ body.arqueo-page .topbar > .date-box-form {
 	font-weight: 600;
 }
 
-.arqueo-report-form input,
-.arqueo-report-form select {
+.arqueo-report-form input:not([type="hidden"]) {
 	width: 100%;
 	min-height: 42px;
 	padding: 8px 10px;
 	border: 1px solid #d0d5dd;
 	border-radius: 8px;
 	background: #fff;
+}
+
+.p29-select {
+	position: relative;
+	display: block;
+	width: 100%;
+	min-width: 0;
+}
+
+.p29-select-trigger {
+	display: flex;
+	width: 100%;
+	min-height: 42px;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 8px 10px;
+	border: 1px solid #d6c9ac;
+	border-radius: 9px;
+	background: #fbf8f1;
+	color: #302b22;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.p29-select-trigger:hover,
+.p29-select-trigger[aria-expanded="true"] {
+	border-color: #c9a449;
+	background: #fffdf8;
+}
+
+.p29-select-trigger:focus-visible {
+	outline: 2px solid #c9a449;
+	outline-offset: 2px;
+}
+
+.p29-select-trigger:disabled {
+	cursor: not-allowed;
+	opacity: .6;
+}
+
+.p29-select-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.p29-select-caret {
+	flex: 0 0 auto;
+	color: #8c6d1f;
+	font-size: .9em;
+}
+
+.p29-select-menu {
+	position: absolute;
+	top: calc(100% + 4px);
+	right: 0;
+	left: 0;
+	z-index: 40;
+	max-height: 240px;
+	overflow-y: auto;
+	padding: 5px;
+	border: 1px solid #dfd4be;
+	border-radius: 10px;
+	background: #fffdf8;
+	box-shadow: 0 12px 24px rgba(48, 43, 34, .18);
+}
+
+.p29-select-menu[hidden] {
+	display: none;
+}
+
+.p29-select-option {
+	display: block;
+	width: 100%;
+	padding: 8px 10px;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: #302b22;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.p29-select-option:hover,
+.p29-select-option:focus-visible,
+.p29-select-option[aria-selected="true"] {
+	background: #f3ead4;
+	color: #5e491c;
+	outline: none;
+}
+
+.p29-select-option:disabled {
+	color: #999;
+	cursor: not-allowed;
 }
 
 .arqueo-modal-actions {
@@ -4199,24 +4296,31 @@ body.arqueo-page .topbar > .date-box-form {
 }
 
 .arqueo-comprobante-panel {
-	width: min(760px, 100%);
-	max-height: min(92vh, 760px);
-	max-height: min(92dvh, 760px);
-	display: flex;
-	flex-direction: column;
-	overflow: hidden;
-	padding: 18px 22px 14px;
+	width: 100%;
+	max-height: none;
+	display: block;
+	overflow: visible;
+	margin-top: 14px;
+	padding: 16px;
+	scroll-margin-top: 16px;
+}
+
+.arqueo-comprobante-editor[hidden] {
+	display: none !important;
 }
 
 .arqueo-comprobante-panel .arqueo-modal-heading {
-	position: sticky;
-	top: 0;
-	z-index: 3;
-	flex: 0 0 auto;
 	margin: 0 0 12px;
 	padding: 0 0 10px;
 	border-bottom: 1px solid #e4e7ec;
-	background: #fff;
+	background: transparent;
+}
+
+.arqueo-comprobante-panel .arqueo-modal-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
 }
 
 .arqueo-comprobante-panel .arqueo-modal-heading h2 {
@@ -4227,26 +4331,23 @@ body.arqueo-page .topbar > .date-box-form {
 	min-height: 0;
 	grid-template-columns: minmax(0, 1.8fr) minmax(260px, 1fr);
 	grid-template-areas:
-		"concept amount"
-		"provider document"
-		"destination payment"
-		"operation upload"
+		"kind kind"
+		"expense-grid expense-grid"
+		"series provider"
+		"document destination"
+		"payment operation"
+		"upload upload"
 		"status status"
 		"actions actions";
 	align-content: start;
 	gap: 9px 14px;
-	overflow-y: auto;
 	padding: 0 2px 2px;
 }
 
 .arqueo-comprobante-form.is-income {
 	grid-template-areas:
-		"concept amount"
-		"kind series"
-		"client client"
-		"payment payment"
-		"operation upload"
 		"income-note income-note"
+		"income-grid income-grid"
 		"status status"
 		"actions actions";
 }
@@ -4264,23 +4365,177 @@ body.arqueo-page .topbar > .date-box-form {
 }
 
 .arqueo-comprobante-form input,
-.arqueo-comprobante-form select {
+.arqueo-comprobante-form .p29-select-trigger {
 	min-height: 38px;
 	padding: 7px 10px;
 	font-size: .94rem;
 }
 
+.comprobante-summary-fields { display: none !important; }
 .comprobante-concept-field { grid-area: concept; }
 .comprobante-amount-field { grid-area: amount; }
 .comprobante-provider-field { grid-area: provider; position: relative; }
 .comprobante-document-field { grid-area: document; }
-.comprobante-destination-field { grid-area: destination; }
+.comprobante-destination-field { grid-area: destination; position: relative; }
 .comprobante-kind-field { grid-area: kind; }
 .comprobante-series-field { grid-area: series; }
 .comprobante-client-field { grid-area: client; }
 .comprobante-operation-field { grid-area: operation; }
 .comprobante-expense-fields,
 .comprobante-income-fields { display: contents; }
+.comprobante-expense-fields[hidden],
+.comprobante-income-fields[hidden],
+.comprobante-grid-wrap[hidden] { display: none !important; }
+.comprobante-grid-wrap { grid-area: expense-grid; min-width: 0; overflow-x: auto; }
+.income-entry-grid-wrap { grid-area: income-grid; }
+.comprobante-income-note { grid-area: income-note; margin: 0; }
+
+.comprobante-grid-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin: 2px 0 8px;
+}
+
+.comprobante-entry-grid {
+	width: 100%;
+	border-collapse: separate;
+	border-spacing: 0;
+	font-size: .82rem;
+}
+
+.comprobante-entry-grid th,
+.comprobante-entry-grid td {
+	padding: 6px;
+	border-bottom: 1px solid #e4e7ec;
+	text-align: left;
+	vertical-align: middle;
+}
+
+.comprobante-entry-grid thead th,
+.comprobante-entry-grid tfoot th {
+	background: #f8f4eb;
+	color: #344054;
+	font-weight: 700;
+	white-space: nowrap;
+}
+
+.comprobante-entry-grid input:not([type="hidden"]),
+.comprobante-entry-grid .p29-select-trigger {
+	width: 100%;
+	min-width: 100px;
+	min-height: 34px;
+	padding: 5px 7px;
+	font-size: .82rem;
+}
+
+.expense-entry-grid {
+	min-width: 510px;
+}
+
+.expense-entry-grid th:first-child,
+.expense-entry-grid td:first-child {
+	width: 36px;
+	text-align: center;
+}
+
+.expense-entry-grid th:nth-child(3),
+.expense-entry-grid td:nth-child(3) {
+	width: 140px;
+}
+
+.expense-grid-item-fields {
+	display: grid;
+	grid-template-columns: minmax(150px, 1fr) minmax(130px, .7fr);
+	gap: 6px;
+}
+
+.expense-grid-item-fields .expense-line-quantity {
+	color: #475467;
+}
+
+.income-entry-grid {
+	min-width: 1120px;
+}
+
+.income-entry-grid td:first-child {
+	width: 44px;
+	text-align: center;
+}
+
+.income-grid-remove {
+	min-width: 30px;
+	min-height: 30px;
+	padding: 2px 6px;
+}
+
+.comprobante-line-summary {
+	display: inline-block;
+	max-width: 440px;
+	color: #667085;
+	white-space: normal;
+}
+
+.receipt-camera-link-status {
+	display: grid;
+	gap: 6px;
+	padding: 10px 12px;
+	border: 1px solid #e4e7ec;
+	border-radius: 10px;
+	background: #fbf8f1;
+	color: #344054;
+	font-size: .86rem;
+}
+
+.receipt-camera-link-status strong {
+	font-size: 1.5rem;
+	letter-spacing: .18em;
+}
+
+.arqueo-shortcuts-guide {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 14px;
+	margin: 10px 0 14px;
+	padding: 10px 12px;
+	border: 1px solid #e6d6ad;
+	border-radius: 12px;
+	background: #fbf8f1;
+	color: #344054;
+	font-size: .82rem;
+}
+
+.arqueo-shortcuts-guide > div {
+	display: grid;
+	flex: 1 1 420px;
+	gap: 2px;
+}
+
+.arqueo-shortcuts-guide .btn-outline,
+.arqueo-shortcuts-reopen {
+	min-height: 30px;
+	padding: 4px 8px;
+	font-size: .76rem;
+}
+
+.arqueo-shortcuts-reopen {
+	margin: 4px 0 10px;
+}
+
+.arqueo-camera-page {
+	max-width: 640px;
+}
+
+.arqueo-camera-page .arqueo-report-form {
+	gap: 14px;
+}
+
+.arqueo-camera-page input {
+	min-height: 44px;
+	font-size: 1.05rem;
+}
 
 .comprobante-amount-field input {
 	min-height: 44px;
@@ -4391,6 +4646,10 @@ body.arqueo-page .topbar > .date-box-form {
 	background: #fff;
 	font-size: .65rem;
 	white-space: nowrap;
+}
+
+.comprobante-payment-methods label[hidden] {
+	display: none !important;
 }
 
 .comprobante-payment-methods label:has(input:checked) {
@@ -4570,15 +4829,14 @@ body.arqueo-page .topbar > .date-box-form {
 }
 
 .arqueo-comprobante-form > .arqueo-modal-actions {
-	position: sticky;
-	bottom: 0;
-	z-index: 4;
 	grid-area: actions;
-	flex: 0 0 auto;
-	margin: 0 -2px -2px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 0;
 	padding: 9px 2px 2px;
 	border-top: 1px solid #e4e7ec;
-	background: #fff;
+	background: transparent;
 }
 
 .arqueo-comprobante-form > .arqueo-modal-actions button {
@@ -4589,19 +4847,18 @@ body.arqueo-page .topbar > .date-box-form {
 @media (max-width: 680px) {
 	.arqueo-comprobante-panel {
 		width: 100%;
-		max-height: 94vh;
-		max-height: 94dvh;
 		padding: 14px;
 	}
 
 	.arqueo-comprobante-form {
 		grid-template-columns: minmax(0, 1fr);
 		grid-template-areas:
-			"concept"
-			"amount"
+			"kind"
+			"expense-grid"
 			"provider"
 			"document"
 			"destination"
+			"series"
 			"payment"
 			"operation"
 			"upload"
@@ -4612,15 +4869,8 @@ body.arqueo-page .topbar > .date-box-form {
 
 	.arqueo-comprobante-form.is-income {
 		grid-template-areas:
-			"concept"
-			"amount"
-			"kind"
-			"series"
-			"client"
-			"payment"
-			"operation"
-			"upload"
 			"income-note"
+			"income-grid"
 			"status"
 			"actions";
 	}
@@ -4649,9 +4899,6 @@ body.arqueo-page .topbar > .date-box-form {
 		min-height: 40px;
 	}
 
-	.arqueo-comprobante-form > .arqueo-modal-actions {
-		margin: 0 -2px -2px;
-	}
 }
 
 .cash-label-actions {
@@ -5265,4 +5512,510 @@ body.arqueo-page .topbar > .date-box-form {
 	body.print-cash-label #cash-delivery-label {
 		break-inside: avoid;
 	}
+}
+
+.menu-link-camera {
+	display: none;
+}
+
+@media (max-width: 1024px) {
+	.menu-link-camera {
+		display: flex;
+	}
+}
+
+#arqueo-ticket-preview {
+	position: absolute;
+	top: 0;
+	left: -10000px;
+	box-sizing: border-box;
+	width: 600px;
+	padding: 22px;
+	overflow: visible;
+	border: 1px solid var(--p29-border);
+	border-radius: 16px;
+	background: var(--p29-surface);
+	color: var(--p29-ink);
+	box-shadow: 0 10px 28px rgba(51, 51, 51, .12);
+	font-family: inherit;
+	font-size: 14px;
+	line-height: 1.4;
+}
+
+#arqueo-ticket-preview .ticket-header {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 14px;
+	padding-bottom: 12px;
+	border-bottom: 1px solid var(--p29-border);
+}
+
+#arqueo-ticket-preview .ticket-logo {
+	display: block;
+	width: 96px;
+	height: 28px;
+	flex: 0 0 auto;
+	object-fit: contain;
+	filter: brightness(0);
+}
+
+#arqueo-ticket-preview .ticket-title {
+	display: block;
+	margin-bottom: 8px;
+	color: var(--p29-ink);
+	font-size: 21px;
+	font-weight: 800;
+}
+
+#arqueo-ticket-preview .ticket-meta-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 4px 14px;
+	color: var(--p29-muted);
+	font-size: 12px;
+}
+
+#arqueo-ticket-preview .ticket-meta-grid b {
+	color: var(--p29-ink);
+}
+
+#arqueo-ticket-preview .ticket-meta-wide {
+	grid-column: 1 / -1;
+}
+
+#arqueo-ticket-preview .ticket-payment-block {
+	display: grid;
+	grid-template-columns: minmax(0, 7fr) minmax(150px, 5fr);
+	gap: 16px;
+	margin-top: 12px;
+	padding: 12px 0;
+	border-bottom: 1px solid var(--p29-border);
+}
+
+#arqueo-ticket-preview .ticket-payment-list {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 7px 16px;
+}
+
+#arqueo-ticket-preview .ticket-payment-list > div,
+#arqueo-ticket-preview .ticket-total-row,
+#arqueo-ticket-preview .ticket-expenses #ticket-gastos-list > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	min-width: 0;
+}
+
+#arqueo-ticket-preview .ticket-payment-list strong,
+#arqueo-ticket-preview .ticket-total-row > strong {
+	flex: 0 0 auto;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+#arqueo-ticket-preview .ticket-payment-label {
+	display: inline-flex;
+	min-width: 0;
+	align-items: center;
+	gap: 6px;
+	font-weight: 600;
+}
+
+#arqueo-ticket-preview .ticket-payment-label img,
+#arqueo-ticket-preview .ticket-payment-label .ui-icon {
+	display: inline-block;
+	width: 18px;
+	height: 18px;
+	flex: 0 0 18px;
+	object-fit: contain;
+	color: var(--p29-ink);
+}
+
+#arqueo-ticket-preview .ticket-payment-total {
+	grid-column: 1 / -1;
+	padding-top: 7px;
+	border-top: 1px solid var(--p29-border);
+	font-weight: 800;
+}
+
+#arqueo-ticket-preview .ticket-opening-amount {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 5px;
+	padding-left: 16px;
+	border-left: 2px solid var(--p29-accent);
+}
+
+#arqueo-ticket-preview .ticket-opening-amount > strong {
+	font-size: 23px;
+	font-variant-numeric: tabular-nums;
+}
+
+#arqueo-ticket-preview .ticket-opening-icon {
+	width: 18px;
+	height: 18px;
+	flex: 0 0 18px;
+	fill: none;
+	stroke: currentColor;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 1.8;
+}
+
+#arqueo-ticket-preview .ticket-opening-amount small,
+#arqueo-ticket-preview .ticket-calculated-total small {
+	display: block;
+	color: var(--p29-muted);
+	font-size: 11px;
+	font-weight: 500;
+}
+
+#arqueo-ticket-preview .ticket-expenses,
+#arqueo-ticket-preview .ticket-comparison,
+#arqueo-ticket-preview .ticket-cash-matrix,
+#arqueo-ticket-preview .ticket-observation {
+	margin-top: 11px;
+	padding-top: 9px;
+	border-top: 1px solid var(--p29-border);
+}
+
+#arqueo-ticket-preview .ticket-expenses > strong,
+#arqueo-ticket-preview .ticket-comparison > strong {
+	display: block;
+	margin-bottom: 6px;
+	font-weight: 800;
+}
+
+#arqueo-ticket-preview #ticket-gastos-list {
+	display: grid;
+	gap: 5px;
+}
+
+#arqueo-ticket-preview .ticket-expense-description {
+	display: flex;
+	min-width: 0;
+	align-items: center;
+	gap: 7px;
+}
+
+#arqueo-ticket-preview .ticket-expense-description > span:last-child {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+#arqueo-ticket-preview .ticket-expense-document {
+	flex: 0 0 auto;
+	padding: 1px 5px;
+	border: 1px solid var(--p29-border);
+	border-radius: 5px;
+	background: var(--p29-surface-alt);
+	color: var(--p29-ink);
+	font-size: 10px;
+	font-weight: 700;
+}
+
+#arqueo-ticket-preview .ticket-total-row {
+	margin-top: 7px;
+}
+
+#arqueo-ticket-preview .ticket-calculated-total {
+	padding-top: 7px;
+	border-top: 1px solid var(--p29-border);
+	font-weight: 800;
+}
+
+#arqueo-ticket-preview .ticket-comparison > div {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	margin-top: 5px;
+}
+
+#arqueo-ticket-preview .ticket-comparison > div > span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+#arqueo-ticket-preview .ticket-comparison > div > strong {
+	flex-shrink: 0;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+#arqueo-ticket-preview .ticket-comparison > div:last-child {
+	font-weight: 700;
+}
+
+#arqueo-ticket-preview .ticket-cash-matrix h3 {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	margin: 0 0 7px;
+	font-size: 14px;
+}
+
+#arqueo-ticket-preview .ticket-cash-matrix h3 img {
+	width: 20px;
+	height: 20px;
+	object-fit: contain;
+}
+
+#arqueo-ticket-preview .ticket-cash-matrix.ticket-cash-delivery,
+#arqueo-ticket-preview .ticket-cash-matrix.ticket-cash-left {
+	padding: 10px 12px 12px;
+	border: 1px solid;
+	border-left-width: 4px;
+	border-radius: 12px;
+}
+
+#arqueo-ticket-preview .ticket-cash-matrix.ticket-cash-delivery {
+	border-color: #b7d8c0;
+	border-left-color: #25814d;
+	background: #f0f8f2;
+}
+
+#arqueo-ticket-preview .ticket-cash-matrix.ticket-cash-left {
+	border-color: #ddd1ad;
+	border-left-color: #b48b38;
+	background: #faf6eb;
+}
+
+#arqueo-ticket-preview .ticket-matrix-head,
+#arqueo-ticket-preview .ticket-matrix-values {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 8px;
+	text-align: center;
+}
+
+#arqueo-ticket-preview .ticket-matrix-head {
+	color: var(--p29-muted);
+	font-size: 10px;
+	font-weight: 700;
+	text-transform: uppercase;
+}
+
+#arqueo-ticket-preview .ticket-matrix-values {
+	align-items: center;
+	margin-top: 4px;
+	font-variant-numeric: tabular-nums;
+}
+
+#arqueo-ticket-preview .ticket-matrix-values strong:nth-child(2) {
+	font-size: 21px;
+}
+
+#arqueo-ticket-preview .ticket-observation > strong {
+	display: block;
+	margin-bottom: 5px;
+}
+
+#arqueo-ticket-preview .is-exact {
+	color: #16803c;
+}
+
+#arqueo-ticket-preview .is-shortage {
+	color: #b42318;
+}
+
+#arqueo-ticket-preview .is-surplus {
+	color: #6941c6;
+}
+
+#arqueo-ticket-preview #ticket-observaciones {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.comparison-result.is-exact,
+.comparison-status.is-exact {
+	color: #16803c;
+}
+
+.comparison-result.is-shortage,
+.comparison-status.is-shortage {
+	color: #b42318;
+}
+
+.comparison-result.is-surplus,
+.comparison-status.is-surplus {
+	color: #6941c6;
+}
+
+.audit-edit-marker {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	margin-left: 6px;
+	color: #d97706;
+	font-size: 1.05em;
+	font-weight: 800;
+	cursor: help;
+}
+
+.audit-edit-marker::before {
+	content: "\270e";
+}
+
+.audit-user-role {
+	font-weight: 600;
+}
+
+.audit-user-role.role-admin-general {
+	color: #175cd3;
+}
+
+.audit-user-role.role-cashier {
+	color: #16803c;
+}
+
+@media (max-width: 640px) {
+	#arqueo-ticket-preview {
+		width: min(600px, calc(100vw - 24px));
+		font-size: 14px;
+	}
+
+	#arqueo-ticket-preview .ticket-payment-block {
+		grid-template-columns: minmax(0, 1fr) 150px;
+		gap: 12px;
+	}
+
+	#arqueo-ticket-preview .ticket-opening-amount {
+		padding-left: 12px;
+	}
+}
+
+@media print {
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview {
+		box-sizing: border-box !important;
+		display: block !important;
+		width: 76mm !important;
+		max-width: 76mm !important;
+		padding: 2mm !important;
+		border: 0 !important;
+		border-radius: 0 !important;
+		background: #fff !important;
+		color: #000 !important;
+		font-size: 9pt !important;
+		line-height: 1.3 !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview *,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview *::before,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview *::after {
+		box-shadow: none !important;
+		color: #000 !important;
+		background-color: #fff !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview img:not(.ticket-logo) {
+		display: none !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-logo {
+		display: block !important;
+		width: 22mm !important;
+		height: 7mm !important;
+		filter: brightness(0) !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-header,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-payment-block,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-expenses,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-comparison,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-cash-matrix,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-observation,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview #ticket-gastos-list > div {
+		break-inside: avoid !important;
+		page-break-inside: avoid !important;
+		border-color: #000 !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-meta-grid,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-payment-block,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-payment-list,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-matrix-head,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-matrix-values {
+		grid-template-columns: 1fr !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-meta-wide {
+		grid-column: auto !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-opening-amount {
+		padding: 8px 0 0 !important;
+		border-top: 1px solid #000 !important;
+		border-left: 0 !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-opening-amount > strong,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-calculated-total > strong {
+		font-size: 12pt !important;
+		font-weight: 800 !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-matrix-head,
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-matrix-values {
+		text-align: left !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-matrix-head {
+		display: none !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-matrix-values strong:nth-child(2) {
+		font-size: 14pt !important;
+		font-weight: 800 !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-matrix-values > strong {
+		display: block !important;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-matrix-values > strong:nth-child(1)::before {
+		content: "Recomendado: ";
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-matrix-values > strong:nth-child(2)::before {
+		content: "Real: ";
+		font-size: 8.5pt;
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-matrix-values > strong:nth-child(3)::before {
+		content: "Diferencia: ";
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-comparison > div:last-child.is-surplus::before {
+		content: "\25b2  ";
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-comparison > div:last-child.is-shortage::before {
+		content: "\25bc  ";
+	}
+
+	body.print-arqueo.paper-80mm #arqueo-ticket-preview .ticket-comparison > div:last-child.is-exact::before {
+		content: "\2713  ";
+	}
+}
+
+.arqueo-detail-table {
+	min-width: 980px;
+}
+
+.arqueo-detail-table td,
+.arqueo-detail-table th {
+	vertical-align: middle;
+}
+
+.arqueo-detail-actions {
+	min-width: 125px;
+}
+
+.arqueo-detail-actions .status-pill {
+	margin-right: 5px;
 }

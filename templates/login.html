@@ -46,11 +46,19 @@
                 return;
             }
 
+            function animateEye(icon) {
+                if (!icon) return;
+                icon.classList.remove('password-toggle-eye-enter');
+                void icon.offsetWidth;
+                icon.classList.add('password-toggle-eye-enter');
+            }
+
             toggleButton.addEventListener('click', function () {
                 var show = passwordInput.type === 'password';
                 passwordInput.type = show ? 'text' : 'password';
                 if (eyeOpen) eyeOpen.hidden = show;
                 if (eyeClosed) eyeClosed.hidden = !show;
+                animateEye(show ? eyeClosed : eyeOpen);
                 toggleButton.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
                 toggleButton.setAttribute('title', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
             });

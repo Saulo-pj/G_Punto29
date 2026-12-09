@@ -133,6 +133,118 @@ class OperationalRegression(unittest.TestCase):
         self.assertIn('Arroz',page)
         self.assertIn('cocinero',page)
         self.assertIn('Destino: Cocina',page)
+        self.assertIn('@media print',page)
+        self.assertIn('break-inside: avoid',page)
+        self.assertIn('2026',page)
+        self.assertIn('00:00',page)
+        ticket=self.warehouse.get('/pedidos/1/imprimir?formato=80mm')
+        self.assertEqual(ticket.status_code,200)
+        self.assertIn('max-width: 70mm',ticket.get_data(as_text=True))
+
+    def test_editing_consolidates_open_orders_for_the_same_site_and_shift(self):
+        from app import _build_checklist_from_template_if_needed, _get_operation_date
+
+        selected_date = _get_operation_date().date()
+        with self.app.app_context():
+            older = ChecklistPedido(
+                id_sede=2, id_turno='NA', id_usuario='chef',
+                fecha=datetime.combine(selected_date, datetime.min.time()),
+                estado_general='Borrador',
+            )
+            latest = ChecklistPedido(
+                id_sede=2, id_turno='NA', id_usuario='chef',
+                fecha=datetime.combine(selected_date, datetime.min.time()),
+                estado_general='Pendiente',
+            )
+            db.session.add_all([older, latest])
+            db.session.flush()
+            latest_id = latest.id_pedido
+            db.session.add_all([
+                DetallePedido(id_pedido=older.id_pedido, id_usuario='chef', id_producto='P1', cantidad_pedida=2),
+                DetallePedido(id_pedido=older.id_pedido, id_usuario='chef', id_producto='P2', cantidad_pedida=1),
+                DetallePedido(id_pedido=latest.id_pedido, id_usuario='chef', id_producto='P1', cantidad_pedida=5),
+            ])
+            db.session.commit()
+            user = db.session.get(Usuario, 'chef')
+            _build_checklist_from_template_if_needed(user, selected_date)
+            db.session.flush()
+            active_orders = ChecklistPedido.query.filter(
+                ChecklistPedido.id_sede == 2,
+                ChecklistPedido.id_turno == 'NA',
+                ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente']),
+            ).all()
+            details = DetallePedido.query.filter_by(id_pedido=latest_id).all()
+
+            self.assertEqual([order.id_pedido for order in active_orders], [latest_id])
+            self.assertEqual(active_orders[0].estado_general, 'Pendiente')
+            self.assertEqual({detail.id_producto for detail in details}, {'P1', 'P2'})
+            self.assertEqual(
+                next(detail.cantidad_pedida for detail in details if detail.id_producto == 'P1'),
+                5,
+            )
+            self.assertEqual(len([detail for detail in details if detail.id_producto == 'P1']), 1)
+
+    def test_warehouse_list_shows_only_latest_order_per_site(self):
+        with self.app.app_context():
+            db.session.add(ChecklistPedido(id_pedido=2, id_sede=2, id_turno='NA',
+                                          id_usuario='chef', fecha=datetime(2026, 10, 15),
+                                          estado_general='Pendiente'))
+            db.session.commit()
+        from flask import template_rendered
+        contexts = []
+        def capture(sender, template, context, **extra):
+            contexts.append(context)
+        with template_rendered.connected_to(capture, self.app):
+            response = self.warehouse.get('/pedidos')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row[0].id_pedido for row in contexts[-1]['pedido_rows']], [2])
+        self.assertEqual(self.warehouse.get('/pedidos?pedido_id=1').status_code, 200)
+
+    def test_latest_site_orders_are_the_ones_shown_and_printed(self):
+        with self.app.app_context():
+            db.session.add(Sede(id_sede=3, nombre_sede='Sucursal Norte'))
+            db.session.add_all([
+                ChecklistPedido(id_pedido=2, id_sede=2, id_turno='NA',
+                                id_usuario='chef', fecha=datetime(2026, 10, 15),
+                                estado_general='Pendiente'),
+                ChecklistPedido(id_pedido=3, id_sede=3, id_turno='NA',
+                                id_usuario='chef', fecha=datetime(2026, 10, 15),
+                                estado_general='Pendiente'),
+                ChecklistPedido(id_pedido=4, id_sede=3, id_turno='NA',
+                                id_usuario='chef', fecha=datetime(2026, 10, 15),
+                                estado_general='Pendiente'),
+            ])
+            db.session.flush()
+            db.session.add_all([
+                DetallePedido(id_pedido=2, id_usuario='chef', id_producto='P1',
+                              cantidad_pedida=8, cantidad_entregada=4),
+                DetallePedido(id_pedido=4, id_usuario='chef', id_producto='P2',
+                              cantidad_pedida=3, cantidad_entregada=2),
+            ])
+            db.session.commit()
+
+        from flask import template_rendered
+        contexts = []
+
+        def capture(sender, template, context, **extra):
+            contexts.append(context)
+
+        with template_rendered.connected_to(capture, self.app):
+            response = self.warehouse.get('/pedidos')
+        self.assertEqual(response.status_code, 200)
+        current_orders = contexts[-1]['pedido_rows']
+        self.assertEqual([row[0].id_pedido for row in current_orders], [4, 2])
+        self.assertEqual(len({row[0].id_sede for row in current_orders}), 2)
+        self.assertEqual(contexts[-1]['selected_pedido'].id_pedido, 4)
+        self.assertIn('/pedidos/4/imprimir', response.get_data(as_text=True))
+
+        printed = self.warehouse.get('/pedidos/4/imprimir?formato=A4')
+        self.assertEqual(printed.status_code, 200)
+        print_page = printed.get_data(as_text=True)
+        self.assertIn('Pedido #4', print_page)
+        self.assertIn('Zanahoria', print_page)
+        self.assertNotIn('Arroz', print_page)
+        self.assertIn('@media print', print_page)
 
     def test_inventory_query_budget_is_independent_of_catalog_sizes(self):
         from database import Categoria, Unidad

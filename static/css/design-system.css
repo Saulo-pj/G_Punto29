@@ -1210,11 +1210,49 @@ body.login-page::after {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	color: var(--p29-ink);
+	transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .password-toggle .ui-icon {
 	width: 18px;
 	height: 18px;
+}
+
+.password-toggle .ui-icon[hidden] {
+	display: none !important;
+}
+
+.password-toggle .ui-icon.password-toggle-eye-enter {
+	transform-origin: center;
+	animation: p29-password-eye-in 220ms cubic-bezier(.2, .8, .2, 1) both;
+}
+
+.login-form .password-toggle:not(:disabled):hover {
+	box-shadow: 0 0 0 2px rgba(229, 199, 127, 0.32);
+}
+
+.login-form .password-toggle:not(:disabled):active .ui-icon:not([hidden]) {
+	transform: scale(.88);
+}
+
+.password-toggle:focus-visible {
+	outline: 2px solid var(--p29-accent);
+	outline-offset: 2px;
+}
+
+@keyframes p29-password-eye-in {
+	from { opacity: 0; transform: scale(.68) rotate(-12deg); }
+	70% { opacity: 1; transform: scale(1.12) rotate(4deg); }
+	to { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.password-toggle,
+	.password-toggle .ui-icon.password-toggle-eye-enter {
+		animation: none;
+		transition: none;
+	}
 }
 
 .app-toast {
@@ -2114,3 +2152,12 @@ button.p29-refresh-button:hover:not(:disabled) {
 		padding: 20px;
 	}
 }
+
+/* Captura compacta y recorrido horizontal, incluso en móvil. */
+.arqueo-role-indicator { margin-left: auto; align-self: center; font-size: 12px; color: var(--p29-ink); padding: 4px 8px; border: 1px solid var(--p29-border); border-radius: 6px; }
+.p29-catalog-menu { position: fixed !important; z-index: 10000 !important; overflow-y: auto; }
+.arqueo-page .arqueo-detail-selector { flex-wrap: wrap; gap: 8px; }
+.arqueo-page .comprobante-suggestions { z-index: 10000; background: var(--p29-surface); border-color: var(--p29-border); }
+.arqueo-page .comprobante-provider-field:focus-within,
+.arqueo-page .comprobante-destination-field:focus-within { z-index: 10001; }
+.income-attachment-name { display: block; max-width: 160px; overflow-wrap: anywhere; }

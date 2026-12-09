@@ -20,6 +20,7 @@
         window.CURRENT_ROLE = {{ current_user.rol_nombre|default('')|tojson }};
         window.CSRF_TOKEN = {{ csrf_token()|tojson }};
         window.CURRENT_USER = {{ current_user.id_usuario|tojson }};
+        window.CURRENT_SITE = {{ current_user.id_sede|default(none)|tojson }};
         window.OPERATION_DATE = {{ today_value|tojson }};
     </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/operational.css') }}">
@@ -28,7 +29,7 @@
     <script defer src="{{ url_for('static', filename='js/inventario.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/date-picker.js') }}"></script>
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
     <svg class="icon-sprite" aria-hidden="true" focusable="false">
         <symbol id="p29-icon-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7"></path><path d="M5.5 9v11h13V9M9 20v-6h6v6"></path></symbol>
         <symbol id="p29-icon-package" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"></path><path d="M3 8v9l9 5 9-5V8M12 13v9M7.5 5.5l9 5"></path></symbol>
@@ -72,7 +73,7 @@
             <a class="user-card profile-card-link" href="{{ url_for('perfil') }}" title="Ver mi perfil">
                 <div class="avatar">
                     {% if current_user.foto_perfil_url %}
-                    <img src="{{ current_user.foto_perfil_url }}" alt="Foto de {{ current_user.nombre_completo or current_user.username }}">
+                    <img src="{{ current_user.foto_perfil_url }}" alt="Foto de {{ current_user.nombre_completo or current_user.username }}" loading="lazy" decoding="async">
                     {% else %}
                     {{ (current_user.nombre_completo or current_user.username or 'U')[:1]|upper }}
                     {% endif %}
@@ -92,6 +93,7 @@
                     'pedidos': 'clipboard',
                     'checklist': 'check-square',
                     'arqueo': 'wallet',
+                    'arqueo_camara': 'camera',
                     'mermas': 'trending-down',
                     'incidencias': 'alert-triangle',
                     'cupones': 'ticket',
@@ -100,7 +102,7 @@
                 } %}
                 {% for view, label in allowed_views %}
                     {% if view in nav_icons %}
-                        <a class="menu-link{% if request.endpoint == view or (view == 'arqueo' and request.endpoint == 'arqueo_dashboard') %} is-active{% endif %}" href="{{ url_for(view) }}" aria-current="{{ 'page' if request.endpoint == view or (view == 'arqueo' and request.endpoint == 'arqueo_dashboard') else 'false' }}">
+                        <a class="menu-link{% if view == 'arqueo_camara' %} menu-link-camera{% endif %}{% if request.endpoint == view or (view == 'arqueo' and request.endpoint == 'arqueo_dashboard') %} is-active{% endif %}" href="{{ url_for(view) }}" aria-current="{{ 'page' if request.endpoint == view or (view == 'arqueo' and request.endpoint == 'arqueo_dashboard') else 'false' }}">
                             <svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-{{ nav_icons[view] }}"></use></svg>
                             <span>{{ label }}</span>
                         </a>
@@ -254,7 +256,7 @@
                 return;
             }
             window.addEventListener('load', function () {
-                navigator.serviceWorker.register('{{ url_for('service_worker') }}?v=20261015-1').then(function (registration) {
+                navigator.serviceWorker.register('{{ url_for('service_worker') }}?v=20261208-1').then(function (registration) {
                     registration.update();
                     if (registration.waiting) {
                         registration.waiting.postMessage({ type: 'SKIP_WAITING' });

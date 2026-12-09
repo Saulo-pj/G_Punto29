@@ -334,7 +334,7 @@ class TestArqueoAdmin(unittest.TestCase):
                 page = client.get('/arqueo?sede=2&turno=NOCHE').get_data(as_text=True)
             for name, value in values.items():
                 self.assertIn(f'name="{name}" value="{value:.2f}"', page, name)
-            self.assertIn('id="sum-total-ingresos">740.00</span>', page)
+            self.assertIn('id="sum-total-ingresos">640.00</span>', page)
             self.assertIn('name="gasto_nombre[]" value="Cena"', page)
         # Consultar el historico no modifica montos ni marcas de bloqueo/guardado.
         with self.app.app_context():
@@ -416,7 +416,7 @@ class TestArqueoAdmin(unittest.TestCase):
         with self.app.app_context():
             self.assertEqual(CatalogoConceptoIngreso.query.one().nombre, 'Leche de tigre')
 
-        edited = self.sala.post(url, data={
+        edited = self.general.post(url, data={
             'accion': 'guardar',
             'id_comprobante': str(receipt_id),
             'tipo_movimiento': 'ingreso',
@@ -429,7 +429,7 @@ class TestArqueoAdmin(unittest.TestCase):
         self.assertEqual(edited.status_code, 200, edited.get_data(as_text=True))
         self.assertEqual(edited.json['comparison']['total_comprobantes_ingreso'], 30)
 
-        cancelled = self.sala.post(url, data={
+        cancelled = self.general.post(url, data={
             'accion': 'anular', 'id_comprobante': str(receipt_id),
         }, headers=headers)
         self.assertEqual(cancelled.status_code, 200, cancelled.get_data(as_text=True))
@@ -458,7 +458,7 @@ class TestArqueoAdmin(unittest.TestCase):
             db.session.add(item)
             db.session.commit()
             item_id = item.id_comprobante
-        response = self.sala.post('/api/arqueo/comprobantes?sede=2&turno=NOCHE', data={
+        response = self.general.post('/api/arqueo/comprobantes?sede=2&turno=NOCHE', data={
             'accion': 'guardar',
             'id_comprobante': str(item_id),
             'tipo_movimiento': 'egreso',
@@ -649,7 +649,10 @@ class TestArqueoAdmin(unittest.TestCase):
         for client in (self.general, self.sala):
             page = client.get('/arqueo?sede=2&turno=NOCHE').get_data(as_text=True)
             for script in re.findall(r'<script>(.*?)</script>', page, re.S):
-                result = subprocess.run(['node', '--check', '-'], input=script, text=True, capture_output=True)
+                result = subprocess.run(
+                    ['node', '--check', '-'], input=script, text=True,
+                    encoding='utf-8', capture_output=True,
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
 
 

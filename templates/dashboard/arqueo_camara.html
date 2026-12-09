@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% block title %}Usar como cámara{% endblock %}
+{% block content %}
+<section class="card arqueo-camera-page" aria-labelledby="arqueo-camera-page-title">
+	<h1 id="arqueo-camera-page-title">Usar como cámara</h1>
+	<p>En la PC, abre <strong>Capturar desde celular</strong> en el comprobante y escribe aquí el código de ocho dígitos.</p>
+	<form id="arqueo-mobile-camera-form" class="arqueo-report-form">
+		<label for="arqueo-camera-code">Código de vinculación
+			<input id="arqueo-camera-code" name="codigo" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required>
+		</label>
+		<label for="arqueo-camera-photo">Foto del comprobante
+			<input id="arqueo-camera-photo" name="foto" type="file" accept="image/*" capture="environment" required>
+		</label>
+		<p id="arqueo-mobile-camera-status" class="muted" role="status" aria-live="polite">La foto se enviará directamente a la sesión de caja vinculada.</p>
+		<button type="submit" id="arqueo-mobile-camera-send">Enviar foto a la PC</button>
+	</form>
+</section>
+<script src="{{ url_for('static', filename='js/image-compression.js') }}"></script>
+<script>
+	(function () {
+		var form = document.getElementById('arqueo-mobile-camera-form');
+		var status = document.getElementById('arqueo-mobile-camera-status');
+		var sendButton = document.getElementById('arqueo-mobile-camera-send');
+		var photoInput = document.getElementById('arqueo-camera-photo');
+		form.addEventListener('submit', function (event) {
+			event.preventDefault();
+			if (!form.reportValidity()) return;
+			var data = new FormData(form);
+			var photo = photoInput.files && photoInput.files[0];
+			if (!photo) return;
+			sendButton.disabled = true;
+			status.textContent = 'Preparando y enviando la foto…';
+			var prepared = photo.type.indexOf('image/') === 0 && window.comprimirImagen
+				? window.comprimirImagen(photo, {maxSide: 1600, quality: 0.8})
+				: Promise.resolve(photo);
+			prepared.then(function (optimized) {
+				data.set('foto', optimized);
+				return fetch('{{ url_for("subir_foto_camara_arqueo") }}', {
+					method: 'POST',
+					headers: {'X-CSRFToken': window.CSRF_TOKEN || '', 'X-Requested-With': 'XMLHttpRequest'},
+					body: data
+				});
+			}).then(function (response) {
+				return response.json().then(function (result) {
+					if (!response.ok || !result.ok) throw new Error(result.message || 'No se pudo enviar la foto.');
+					return result;
+				});
+			}).then(function (result) {
+				status.textContent = result.message;
+				form.reset();
+			}).catch(function (error) {
+				status.textContent = error.message || 'No se pudo enviar la foto.';
+				status.classList.add('form-error');
+			}).finally(function () {
+				sendButton.disabled = false;
+			});
+		});
+	})();
+</script>
+{% endblock %}

@@ -272,6 +272,8 @@ class TestAjustes(unittest.TestCase):
         self.assertIn('name="foto_perfil"', page)
         self.assertIn('class="p29-profile-upload"', page)
         self.assertIn('class="p29-visually-hidden" type="file"', page)
+        self.assertIn('/static/js/image-compression.js', page)
+        self.assertIn('/static/js/profile.js', page)
         self.assertIn('value="admin"', page)
 
         image_path = os.path.join(os.path.dirname(__file__), '..', 'static', 'img', 'LogoBlanco.png')
@@ -301,7 +303,7 @@ class TestAjustes(unittest.TestCase):
                 photo = self.client.get(photo_url)
                 self.assertEqual(photo.status_code, 200)
                 self.assertEqual(photo.mimetype, 'image/png')
-                self.assertIn('no-store', photo.headers['Cache-Control'])
+                self.assertEqual(photo.headers['Cache-Control'], 'private, max-age=86400')
                 photo.close()
             finally:
                 self.app.instance_path = original_instance_path
