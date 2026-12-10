@@ -93,6 +93,7 @@ INTERNAL_PROVIDER_DEFAULTS = {
 	'propina': 'Vale interno',
 }
 EXPENSE_RECEIPT_TYPES = {'Factura', 'Boleta', 'Nota de Venta', 'Sin Comprobante', 'Vale interno'}
+ARQUEO_OPENING_ENFORCEMENT_START = date(2026, 12, 10)
 
 
 def _get_operation_date():
@@ -1238,9 +1239,12 @@ def _unclosed_arqueo_for_scope(id_sede, id_turno, selected_date, lock=False):
 	query = ArqueoCaja.query.filter(
 		ArqueoCaja.id_sede == id_sede,
 		ArqueoCaja.id_turno == id_turno,
-		ArqueoCaja.fecha != selected_date,
+		ArqueoCaja.fecha >= ARQUEO_OPENING_ENFORCEMENT_START,
 		ArqueoCaja.cerrado_en.is_(None),
-	).order_by(ArqueoCaja.fecha.asc(), ArqueoCaja.id_arqueo.asc())
+	)
+	if selected_date is not None:
+		query = query.filter(ArqueoCaja.fecha != selected_date)
+	query = query.order_by(ArqueoCaja.fecha.asc(), ArqueoCaja.id_arqueo.asc())
 	if lock:
 		query = query.with_for_update()
 	for cierre in query.all():
@@ -1324,6 +1328,8 @@ def _arqueo_stage_confirmed(cierre, stage, is_historical=False):
 		return bool(
 			cierre.seccion_1_guardada or cierre.efectivo_entregado_guardado
 			or cierre.efectivo_dejado_guardado or cierre.cerrado_en
+			or cierre.egresos_detallados_confirmados
+			or cierre.ingresos_detallados_confirmados
 			or (is_historical and _arqueo_active_stage(cierre, True) >= 3)
 		)
 	if stage == 3:
@@ -5657,6 +5663,23 @@ def create_app():
 		if not target_sede_id or not target_turno_id:
 			flash('No se puede abrir arqueo sin sede y turno definidos.', 'error')
 			return redirect(url_for('dashboard'))
+
+		if not is_admin_general:
+			pending_cash = _unclosed_arqueo_for_scope(
+				target_sede_id, target_turno_id, None,
+			)
+			if pending_cash and selected_date != pending_cash.fecha:
+				pending_date = pending_cash.fecha
+				session['app_date'] = pending_date.strftime('%Y-%m-%d')
+				message = (
+					f"La caja del {pending_date.strftime('%d/%m/%Y')} aún no está cerrada. "
+					"Debes cerrarla antes de cambiar de fecha."
+				)
+				if request.method == 'POST':
+					flash(message, 'warning')
+					return jsonify({'ok': False, 'message': message}), 409
+				selected_date = pending_date
+				flash(message, 'warning')
 
 		cierre_query = ArqueoCaja.query.filter(
 			ArqueoCaja.id_sede == target_sede_id,

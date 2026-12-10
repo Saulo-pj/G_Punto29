@@ -74,17 +74,12 @@ class TestArqueoStages(unittest.TestCase):
             self.assertEqual(ArqueoCaja.query.one().efectivo, 0)
 
     def test_next_register_requires_closing_the_previous_date(self):
-        with self.app.app_context():
-            other_scope = ArqueoCaja(
-                id_sede=1, id_turno='NOCHE', id_usuario='cash',
-                fecha=date(2026, 9, 15), apertura_confirmada_en=datetime(2026, 9, 15, 8),
-            )
-            db.session.add(other_scope)
-            db.session.commit()
+        with self.cash.session_transaction() as session:
+            session['app_date'] = '2026-12-10'
 
         self.post('apertura', {'monto_inicial': 200})
         with self.cash.session_transaction() as session:
-            session['app_date'] = '2026-09-17'
+            session['app_date'] = '2026-12-11'
 
         blocked = self.cash.post(
             self.url,
@@ -92,20 +87,24 @@ class TestArqueoStages(unittest.TestCase):
             headers={'X-CSRFToken': 'test-token'},
         )
         self.assertEqual(blocked.status_code, 409)
-        self.assertIn('16/09/2026', blocked.json['message'])
-        self.assertIn('sigue abierta', blocked.json['message'])
-        self.assertIn('id="arqueo-opening-blocked"', self.cash.get(self.url).get_data(as_text=True))
+        self.assertIn('10/12/2026', blocked.json['message'])
+        self.assertIn('aún no está cerrada', blocked.json['message'])
+        page = self.cash.get(self.url).get_data(as_text=True)
+        self.assertIn('value="2026-12-10"', page)
+        self.assertIn('aún no está cerrada', page)
         with self.app.app_context():
             self.assertEqual(
                 ArqueoCaja.query.filter_by(id_sede=2, id_turno='NOCHE').count(),
                 1,
             )
             previous = ArqueoCaja.query.filter_by(
-                id_sede=2, id_turno='NOCHE', fecha=date(2026, 9, 16),
+                id_sede=2, id_turno='NOCHE', fecha=date(2026, 12, 10),
             ).one()
-            previous.cerrado_en = datetime(2026, 9, 16, 23, 0)
+            previous.cerrado_en = datetime(2026, 12, 10, 23, 0)
             db.session.commit()
 
+        with self.cash.session_transaction() as session:
+            session['app_date'] = '2026-12-11'
         opened = self.cash.post(
             self.url,
             json={'section': 'apertura', 'fields': {'monto_inicial': 150}},
@@ -113,6 +112,57 @@ class TestArqueoStages(unittest.TestCase):
         )
         self.assertEqual(opened.status_code, 200, opened.get_data(as_text=True))
         self.assertTrue(opened.json['ok'])
+
+    def test_pre_enforcement_unclosed_registers_do_not_block_new_openings(self):
+        with self.app.app_context():
+            db.session.add(ArqueoCaja(
+                id_sede=2, id_turno='NOCHE', id_usuario='cash',
+                fecha=date(2026, 3, 15), apertura_confirmada_en=datetime(2026, 3, 15, 8),
+            ))
+            db.session.commit()
+        with self.cash.session_transaction() as session:
+            session['app_date'] = '2026-12-10'
+
+        page = self.cash.get(self.url).get_data(as_text=True)
+        self.assertIn('value="2026-12-10"', page)
+        opened = self.cash.post(
+            self.url,
+            json={'section': 'apertura', 'fields': {'monto_inicial': 150}},
+            headers={'X-CSRFToken': 'test-token'},
+        )
+        self.assertEqual(opened.status_code, 200, opened.get_data(as_text=True))
+        self.assertTrue(opened.json['ok'])
+
+    def test_cash_date_picker_returns_to_the_open_register(self):
+        with self.cash.session_transaction() as session:
+            session['app_date'] = '2026-12-10'
+        self.post('apertura', {'monto_inicial': 200})
+
+        changed = self.cash.post(
+            '/set-app-date',
+            data={'app_date': '2026-12-11', 'csrf_token': 'test-token'},
+            headers={'Referer': '/arqueo'},
+        )
+        self.assertEqual(changed.status_code, 302)
+        page = self.cash.get(changed.headers['Location']).get_data(as_text=True)
+        self.assertIn('value="2026-12-10"', page)
+        self.assertIn('aún no está cerrada', page)
+
+    def test_admin_can_reopen_operation_after_detailed_receipt_confirmation(self):
+        self.operation()
+        self.post(
+            'confirmar_detallado',
+            fields={'tipo_movimiento': 'egreso'},
+            stage=2,
+        )
+        url = '/arqueo?sede=2&turno=NOCHE&etapa=2'
+        page = self.general.get(url).get_data(as_text=True)
+        edit_button = page.split('data-edit-stage="2"', 1)[1].split('>', 1)[0]
+        self.assertNotIn('hidden', edit_button)
+        self.assertIn('Editar Operación', page)
+
+        edited = self.post('editar_etapa', stage=2, client=self.general)
+        self.assertEqual(edited['etapa_edicion'], 2)
 
     def test_general_admin_can_open_a_date_while_another_register_is_open(self):
         with self.app.app_context():

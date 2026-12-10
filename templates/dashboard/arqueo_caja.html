@@ -275,7 +275,6 @@
 			</table>
 		</div>
 		{% if can_insert or can_update %}<button type="button" id="add-detailed-expense" class="btn-outline btn-primary" data-receipt-create aria-describedby="receipt-edit-lock-help"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-plus"></use></svg><span>Nuevo egreso</span></button>{% endif %}
-		{% if can_update %}<button type="button" class="btn-outline" data-edit-stage="2" hidden>Editar cierre</button>{% endif %}
 		<div class="receipt-detail-total" aria-live="polite"><strong>Total de egresos detallados del turno</strong><span id="receipt-total-egresos">S/ 0.00</span></div>
 	</section>
 	<section id="detailed-income-panel" class="card arqueo-detail-panel quick-legacy-ledger" role="tabpanel" aria-labelledby="new-detailed-income" data-receipt-panel="ingreso" hidden>
@@ -371,6 +370,7 @@
 
 	<div class="arqueo-stage-actions">
 		{% if can_update %}
+	<button type="button" class="btn-outline" data-edit-stage="2" {% if not stage_confirmed[2] or etapa_edicion is not none %}hidden{% endif %}>Editar Operación</button>
         <button type="button" class="btn-outline" data-finish-stage-edit="2" hidden>Confirmar cambios de etapa</button>
         {% endif %}
         {% if can_insert or can_update %}
