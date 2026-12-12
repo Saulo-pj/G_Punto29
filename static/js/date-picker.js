@@ -17,7 +17,9 @@
 	const monthFormatter = new Intl.DateTimeFormat('es-PE', { month: 'long', year: 'numeric' });
 	const dateFormatter = new Intl.DateTimeFormat('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 	const accessibleDateFormatter = new Intl.DateTimeFormat('es-PE', { dateStyle: 'full' });
-	const today = new Date();
+	const today = parseDate(input.dataset.today) || new Date();
+	const limit = input.max;
+	const unavailable = value => Boolean(limit && (value > limit || (value === limit && input.dataset.blockTomorrow === '1')));
 	let selectedDate = parseDate(input.value) || new Date(today.getFullYear(), today.getMonth(), today.getDate());
 	let viewDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
 
@@ -63,6 +65,7 @@
 			button.type = 'button';
 			button.textContent = String(date.getDate());
 			button.dataset.date = dateValue(date);
+			button.disabled = unavailable(button.dataset.date);
 			button.setAttribute('aria-label', accessibleDateFormatter.format(date));
 			button.setAttribute('aria-pressed', String(sameDay(date, selectedDate)));
 			if (date.getMonth() !== viewDate.getMonth()) {
@@ -98,6 +101,7 @@
 	}
 
 	function selectDate(date) {
+		if (unavailable(dateValue(date))) return;
 		selectedDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
 		input.value = dateValue(selectedDate);
 		updateTrigger();

@@ -23,8 +23,8 @@ d.head.appendChild(style);
 assert.deepEqual(cssErrors, [], 'CSS must parse without unclosed blocks');
 assert([...d.querySelectorAll('link[rel="stylesheet"]')].some(link => link.href.includes('/static/css/design-system.css')));
 assert(d.querySelector('#p29-icon-wallet'), 'Shared outline icons should be available on app pages');
-assert.equal(d.querySelector('.menu-link-camera').textContent.trim(), 'Usar como cámara');
-assert(style.textContent.includes('@media (max-width: 1024px)'), 'Camera navigation should be shown only on phone and tablet viewports');
+assert.equal(d.querySelector('#receipt-camera-link').textContent.trim(), 'Vincular Cámara');
+assert(!d.querySelector('.comprobante-upload-actions #receipt-camera-link'));
 assert(d.querySelector('.arqueo-more-actions'), 'Secondary report actions should be grouped');
 assert(style.textContent.includes('.arqueo-page .arqueo-step-dot'), 'The stepper should use its single inline marker');
 assert(!style.textContent.includes('.arqueo-stage-tab::before'), 'The stepper should not render a duplicate marker');
@@ -41,6 +41,7 @@ assert(style.textContent.includes('--p29-canvas: #f4eee1'), 'Shared design token
 const errors = [], requests = [], downloads = [], captures = [];
 let receiptPosts = 0;
 w.addEventListener('error', e => errors.push(e.error));
+w.HTMLElement.prototype.scrollIntoView = function () {};
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 w.HTMLDialogElement.prototype.close = function () { this.open = false; };
 w.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
@@ -89,7 +90,11 @@ w.fetch = async (url, init = {}) => {
         {id: 1, label: 'Proveedor Uno', doc_numero: '12345678'}
       ]})};
     }
-    return {ok: true, json: async () => ({ok: true, ...saved, items: [
+    return {ok: true, json: async () => ({
+      ok: true, ...saved,
+      egresos_detallados_listos: Boolean(saved.egresos_detallados_confirmados),
+      ingresos_detallados_listos: Boolean(saved.ingresos_detallados_confirmados),
+      items: [
       {id: 1, tipo_movimiento: 'egreso', estado: 'activo', concepto: 'Gasto', importe: 30,
         proveedor: 'Proveedor Uno', proveedor_doc: '12345678', destino: 'Cocina'},
       {id: 2, tipo_movimiento: 'ingreso', estado: 'activo', concepto: 'Consumo', importe: 310,
@@ -245,7 +250,12 @@ function visible(stage) {
     JSON.stringify({help: d.getElementById('receipt-edit-lock-help').textContent, stage: d.querySelector('[data-stage-step="2"]').className}));
   assert(d.querySelector('#expense-grid-rows tr'), 'The default expense editor should start with an editable row');
   assert(d.querySelector('[name="efectivo"]').disabled);
-  assert(d.querySelector('#arqueo-confirm-operation').disabled);
+  assert(!d.querySelector('#arqueo-confirm-operation').disabled,
+    'Continue should stay enabled while its click performs validation');
+  await click('#arqueo-confirm-operation');
+  assert.match(d.querySelector('.arqueo-validation-toast').textContent, /Confirma los comprobantes detallados/);
+  assert.equal(d.activeElement, d.querySelector('[data-confirm-detail="egreso"]'),
+    'A failed validation should focus the first pending operation');
   assert.equal(d.querySelector('[data-receipt-view="egreso"]').getAttribute('aria-selected'), 'true');
   assert(d.querySelector('#new-detailed-expense').classList.contains('is-active'));
   assert.deepEqual(
@@ -332,11 +342,11 @@ function visible(stage) {
   assert(d.getElementById('receipt-camera-link-dialog'), 'Mobile pairing should use a compact dialog');
   assert(!d.querySelector('.comprobante-upload-actions #receipt-camera-link-status'),
     'The mobile pairing instructions must not be embedded in the upload row');
-  d.getElementById('receipt-camera-link-code').textContent = '847261';
+  d.getElementById('receipt-camera-link-code').value = 'https://app.test/arqueo/camara#secure-invite';
   d.getElementById('copy-receipt-camera-code').disabled = false;
   await click('#copy-receipt-camera-code');
-  assert.deepEqual(copiedCodes, ['847261']);
-  assert.equal(d.getElementById('receipt-camera-copy-status').textContent, 'Código copiado.');
+  assert.deepEqual(copiedCodes, ['https://app.test/arqueo/camara#secure-invite']);
+  assert.equal(d.getElementById('receipt-camera-copy-status').textContent, 'Enlace copiado.');
   const incomeConceptInput = d.querySelector('.income-line-concept');
   incomeConceptInput.focus();
   const pastedImage = new w.File(['image'], 'mesa.png', {type: 'image/png'});
@@ -569,12 +579,22 @@ function visible(stage) {
   assert(d.querySelector('[name="efectivo"]').disabled);
   await click('[data-confirm-detail="ingreso"]');
   assert(!d.querySelector('[name="efectivo"]').disabled);
-  fill('efectivo', '490'); fill('venta_sistema', '320');
-  await click('#arqueo-save-btn');
-  assert.equal(d.getElementById('comparison-operational-status').textContent, 'Cuadre exacto');
-  assert(!d.querySelector('#arqueo-confirm-operation').disabled);
+  fill('venta_sistema', '320');
+  assert([...Array(d.defaultView.localStorage.length)].some((_, index) =>
+    d.defaultView.localStorage.key(index).startsWith('punto29.arqueo.draft.v1:')),
+  'Typing an operation amount should create a scoped local recovery draft');
+  await click('#arqueo-confirm-operation');
+  const validationToasts = d.querySelectorAll('.arqueo-validation-toast');
+  assert.match(validationToasts[validationToasts.length - 1].textContent, /monto mayor a 0 en al menos un canal/);
+  assert(requests.some(request => request.section === 'partial' && request.fields.venta_sistema === '320'),
+    'Continue should save a typed POS amount before reporting the missing income channel');
+  assert(![...Array(d.defaultView.localStorage.length)].some((_, index) =>
+    d.defaultView.localStorage.key(index).startsWith('punto29.arqueo.draft.v1:')),
+  'A successfully synchronized POS draft should be removed from local storage');
   fill('efectivo', '500');
   await click('#arqueo-confirm-operation');
+  assert(requests.some(request => request.section === 'partial' && request.fields.efectivo === '500'),
+    'Continue should save a positive income channel before confirming Operation');
   visible(3);
   await click('[data-stage-target="2"]');
   visible(2);

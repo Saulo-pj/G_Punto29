@@ -77,6 +77,7 @@ class OperacionLocal(db.Model):
 	id = db.Column(db.String(80), primary_key=True)
 	id_usuario = db.Column(db.String(50), nullable=False)
 	huella = db.Column(db.String(64), nullable=False)
+	resultado_id = db.Column(db.Integer)
 	creado_en = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -154,6 +155,8 @@ class Usuario(UserMixin, db.Model):
 	id_rol = db.Column(db.Integer, db.ForeignKey('roles.id_rol'))
 	id_sede = db.Column(db.Integer, db.ForeignKey('sedes.id_sede'))
 	id_turno = db.Column(db.String(20), db.ForeignKey('turnos.id_turno'))
+	puede_cambiar_turno = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+	puede_cambiar_sede = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
 	# Relaciones para acceder facil a los nombres
 	rol = db.relationship('Rol', backref='usuarios')
@@ -334,6 +337,7 @@ class InventarioSede(db.Model):
 
 class ChecklistPedido(db.Model):
 	__tablename__ = 'checklist_pedidos'
+	bloqueado_almacen_en = db.Column(db.DateTime)
 	id_pedido = db.Column(db.Integer, primary_key=True)
 	id_sede = db.Column(db.Integer, db.ForeignKey('sedes.id_sede'))
 	id_turno = db.Column(db.String(20), db.ForeignKey('turnos.id_turno'))
@@ -523,6 +527,12 @@ class ArqueoCamaraVinculo(db.Model):
 	token_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
 	creado_en = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 	expira_en = db.Column(db.DateTime, nullable=False, index=True)
+	sesion_pc = db.Column(db.String(64))
+	invitacion_hash = db.Column(db.String(64))
+	token_movil_hash = db.Column(db.String(64), index=True)
+	captura_id = db.Column(db.String(36))
+	fila_id = db.Column(db.String(64))
+	entregada_en = db.Column(db.DateTime)
 	foto_data = db.Column(db.LargeBinary)
 	foto_nombre = db.Column(db.String(120))
 	foto_mime = db.Column(db.String(40))

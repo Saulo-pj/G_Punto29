@@ -6,6 +6,8 @@ const { randomUUID } = require('node:crypto');
 const records = new Map(), applied = new Set();
 let changes = 0, loseAcknowledgment = false, conflict = false, badArqueoStage = false;
 const arqueoStages = [];
+const checklistBatches = [];
+const receiptRequests = [];
 const database = {
   transaction() {
     const tx = { objectStore: () => ({
@@ -58,6 +60,25 @@ function browser(owner) {
     fetch: async (url, init) => {
       const pathname = new URL(url, 'https://example.test').pathname;
       if (pathname === '/api/session/csrf') return { ok: true, redirected: false, json: async () => ({ token: 'fresh', user: owner }) };
+      if (pathname === '/api/checklist/batch') {
+        const { changes: batch } = JSON.parse(init.body);
+        checklistBatches.push(batch);
+        assert.equal(init.headers['X-Operation-Date'], '2026-10-15');
+        if (conflict) return Response.json({ applied: [], message: 'Conflicto' });
+        for (const row of batch) {
+          if (!applied.has(row.client_uuid)) { applied.add(row.client_uuid); changes++; }
+        }
+        if (loseAcknowledgment) {
+          loseAcknowledgment = false;
+          navigator.onLine = false;
+          throw new TypeError('Connection lost after commit');
+        }
+        return Response.json({ applied: batch.map(row => row.client_uuid) });
+      }
+      if (pathname === '/api/arqueo/comprobantes') {
+        receiptRequests.push(init.body);
+        return Response.json({ ok: true, item: { id: 42 } });
+      }
       if (pathname === '/arqueo') {
         const payload = JSON.parse(init.body);
         arqueoStages.push(payload.stage);
@@ -147,28 +168,31 @@ function quantity(value) { const form = new FormData(); form.set('action','qty_s
   const online = browser('online-cashier');
   online.navigator.onLine = true;
   const onlineResponse = await online.local.save('/checklist', { body: quantity('7') });
-  assert.equal(onlineResponse.status, 204, 'Online saves should return the server response');
-  assert.equal((await online.local.rows()).length, 0, 'Online saves should not enter the offline outbox');
-  assert.equal(changes, 2, 'Online saves should reach the server immediately');
+  await online.local.save('/checklist', { body: quantity('8') });
+  assert.equal(onlineResponse.status, 202);
+  assert.equal((await online.local.rows()).length, 2);
+  assert.equal(changes, 1, 'The user gets a local acknowledgment before the server write');
+  await online.local.drain();
+  assert.equal((await online.local.rows()).length, 0);
+  assert.equal(checklistBatches.at(-1).length, 2, 'Consecutive marks take one request');
 
-  const rejected = browser('rejected-cashier');
-  rejected.navigator.onLine = true;
-  conflict = true;
-  await assert.rejects(rejected.local.save('/checklist', { body: quantity('8') }), /Conflicto/);
-  assert.equal((await rejected.local.rows()).length, 0, 'HTTP errors must not be mislabeled as offline saves');
-  conflict = false;
-
-  const fallback = browser('fallback-cashier');
-  fallback.navigator.onLine = true;
-  loseAcknowledgment = true;
-  const fallbackResult = await fallback.local.save('/checklist', { body: quantity('9') });
-  assert.equal(fallbackResult.queued, true, 'A lost network acknowledgment should be saved locally');
-  assert.equal((await fallback.local.rows()).length, 1);
-  assert.equal(changes, 3, 'The server may have applied the write before the connection failed');
-  fallback.navigator.onLine = true;
-  await fallback.local.drain();
-  assert.equal(changes, 3, 'Retry must use the same operation ID and not duplicate the write');
-  assert.equal((await fallback.local.rows()).length, 0);
+  const receipt = browser('expense-cashier');
+  const form = new FormData();
+  form.set('tipo_movimiento', 'egreso');
+  form.set('importe', '25.00');
+  const photo = new Blob(['test image'], { type: 'image/png' });
+  const expenseResult = await receipt.local.saveExpense('/api/arqueo/comprobantes', form, photo, { importe: 25 });
+  assert.equal(expenseResult.queued, true);
+  assert.equal(receiptRequests.length, 0);
+  receipt.navigator.onLine = true;
+  await receipt.local.drain();
+  for (let attempt = 0; attempt < 10 && (await receipt.local.rows()).length; attempt++) {
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(JSON.parse(receiptRequests[0]).fields.importe, '25.00');
+  assert.equal(receiptRequests[1].get('egreso_uuid'), expenseResult.id);
+  assert.equal(await receiptRequests[1].get('adjunto').text(), 'test image');
+  assert.equal((await receipt.local.rows()).length, 0);
 
   const staleStage = browser('stale-stage-cashier');
   await staleStage.fetch('/arqueo', {

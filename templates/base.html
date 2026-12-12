@@ -25,6 +25,7 @@
     </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/operational.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css') }}">
+    <script defer src="{{ url_for('static', filename='js/image-compression.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/local-first.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/inventario.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/date-picker.js') }}"></script>
@@ -83,6 +84,9 @@
                 <div class="user-meta">{{ current_user.sede.nombre_sede if current_user.sede else 'Sin sede' }}</div>
                 <div class="user-meta">{{ current_user.turno_nombre if current_user.turno_nombre else 'Sin turno' }}</div>
             </a>
+            {% if request.endpoint == 'arqueo' and not readonly %}
+                <button type="button" id="receipt-camera-link" class="btn-outline">Vincular Cámara</button>
+            {% endif %}
 
             <nav class="menu">
                 {% set nav_icons = {
@@ -132,7 +136,7 @@
                 </div>
                 <form class="date-box-form" method="POST" action="{{ url_for('set_app_date') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input class="date-box" type="date" id="app-date-input" name="app_date" value="{{ today_value }}" aria-label="Fecha de operación" onchange="this.form.submit()">
+                    <input class="date-box" type="date" id="app-date-input" name="app_date" value="{{ today_value }}" data-today="{{ calendar_today }}" {% if calendar_max %}max="{{ calendar_max }}" data-block-tomorrow="{{ 1 if calendar_block_tomorrow else 0 }}"{% endif %} aria-label="Fecha de operación" onchange="this.form.submit()">
                     <button class="date-box date-picker-trigger" id="app-date-trigger" type="button" aria-label="Elegir fecha de operación" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-date-calendar" hidden>
                         <span id="app-date-label"></span>
                         <svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-calendar"></use></svg>
@@ -256,7 +260,7 @@
                 return;
             }
             window.addEventListener('load', function () {
-                navigator.serviceWorker.register('{{ url_for('service_worker') }}?v=20261208-1').then(function (registration) {
+                navigator.serviceWorker.register('{{ url_for('service_worker') }}').then(function (registration) {
                     registration.update();
                     if (registration.waiting) {
                         registration.waiting.postMessage({ type: 'SKIP_WAITING' });
@@ -271,9 +275,6 @@
                                 worker.postMessage({ type: 'SKIP_WAITING' });
                             }
                         });
-                    });
-                    navigator.serviceWorker.addEventListener('controllerchange', function () {
-                        window.location.reload();
                     });
                 }).catch(function () {
                     // Registro silencioso: si falla, la app sigue funcionando como web normal.

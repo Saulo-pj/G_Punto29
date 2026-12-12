@@ -5,13 +5,46 @@ import json
 from flask import abort, g, jsonify, render_template, request, session, Response
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
-from database import db, Rol, Usuario, Sede, Area, AreaSede, AreaSedeRol, PermisoRol, OperacionLocal, EventoSistema
+from database import db, Rol, Usuario, Sede, Area, AreaSede, AreaSedeRol, PermisoRol, OperacionLocal, EventoSistema, ArqueoCamaraVinculo
+
+def begin_local_operation():
+    # SQLite legacy transaction mode otherwise commits an outermost SAVEPOINT.
+    connection = db.session.connection()
+    if connection.dialect.name == 'sqlite' and not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql('BEGIN')
+
+
+def reserve_client_operation(client_uuid, payload):
+    begin_local_operation()
+    fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    prior = db.session.get(OperacionLocal, client_uuid)
+    if not prior:
+        try:
+            with db.session.begin_nested():
+                receipt = OperacionLocal(id=client_uuid, id_usuario=current_user.id_usuario, huella=fingerprint)
+                db.session.add(receipt)
+                db.session.flush()
+            return receipt, False
+        except IntegrityError:
+            prior = db.session.get(OperacionLocal, client_uuid)
+            if not prior:
+                raise
+    if prior.id_usuario != current_user.id_usuario or prior.huella != fingerprint:
+        abort(409, description='La operación cambió. Revisa los datos pendientes.')
+    return prior, True
+
 
 MODULES = ('dashboard', 'inventario', 'movimientos', 'pedidos', 'checklist', 'arqueo', 'mermas', 'incidencias', 'cupones', 'horarios', 'ajustes')
 
 
 def is_warehouse(sede):
     return bool(sede and sede.nombre_sede.strip().casefold() in {'almacen', 'almacén'})
+
+
+def revoke_camera_pairing(user_id, session_key):
+    if user_id and session_key:
+        ArqueoCamaraVinculo.query.filter_by(id_usuario=user_id, sesion_pc=session_key).delete()
+        db.session.commit()
 
 
 def register_operations(app, csrf_token):

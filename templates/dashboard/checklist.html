@@ -59,16 +59,16 @@
 	{% if not current_checklist %}
 		<div class="check-card empty">
 			<p>No hay lista para este turno.</p>
-			<a class="btn-go-list" href="{{ url_for('checklist', tab='list', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Ir a Lista (+)</a>
+			{% if not read_only %}<a class="btn-go-list" href="{{ url_for('checklist', tab='list', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Ir a Lista (+)</a>{% endif %}
 		</div>
 	{% else %}
 		<div class="check-card">
 			<div class="check-header-row">
 				<strong>Pedido #{{ current_checklist.id_pedido }}</strong>
-				<span class="status-pill {% if estado == 'Finalizado' %}ok{% elif estado == 'Pendiente' %}warn{% elif estado == 'Enviado' %}info{% endif %}">{{ estado }}</span>
+				<span class="status-pill {% if estado == 'Finalizado' %}ok{% elif estado == 'Pendiente' %}warn{% elif estado == 'Enviado' %}info{% endif %}">{{ 'Bloqueado por Almacén' if warehouse_locked else estado }}</span>
 			</div>
 			<div class="check-go-list-row">
-				<a class="btn-go-list" href="{{ url_for('checklist', tab='list', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Lista (+)</a>
+				{% if not read_only %}<a class="btn-go-list" href="{{ url_for('checklist', tab='list', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Lista (+)</a>{% endif %}
 			</div>
 			<div class="check-list-view">
 				{% set _ns = namespace(prev_area=None) %}
@@ -81,7 +81,7 @@
 					{% set qty_pedida_txt = '%g'|format(item.cantidad_pedida or 0) %}
 					{% set qty_enviada_txt = '%g'|format(qty_enviada or 0) %}
 					<div data-view-detail="{{ item.id_detalle }}" {% if (item.cantidad_pedida or 0) <= 0 %}hidden{% endif %}>
-					{% if estado == 'Enviado' %}
+					{% if estado == 'Enviado' and not read_only %}
 						{% if qty_enviada > 0 %}
 					<form method="POST" class="receive-form preserve-scroll-form">
 						<input type="hidden" name="action" value="confirm_item">
@@ -124,7 +124,7 @@
 					<p class="muted">No hay productos con cantidad para pedir.</p>
 				{% endfor %}
 			</div>
-			{% if estado == 'Borrador' %}
+			{% if estado == 'Borrador' and not read_only %}
 			<form method="POST" class="send-wrap preserve-scroll-form">
 				<input type="hidden" name="action" value="send_list">
 				<input type="hidden" name="next_tab" value="view">
@@ -157,12 +157,12 @@
 	<div class="check-card">
 		<div class="list-head-row">
 			<h3>Lista</h3>
-			<a class="btn-edit-list" href="{{ url_for('checklist', tab='edit', q=selected_q, pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Editar lista</a>
+			{% if not read_only %}<a class="btn-edit-list" href="{{ url_for('checklist', tab='edit', q=selected_q, pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Editar lista</a>{% endif %}
 		</div>
 		{% if not can_edit_selected_user %}
 		<p class="muted">Vista de solo lectura: para editar, cambia a tu usuario.</p>
 		{% endif %}
-		{% if active_checklist and (is_admin_general or estado_activo in ['Borrador', 'Pendiente']) %}
+		{% if not read_only and active_checklist and (is_admin_general or estado_activo in ['Borrador', 'Pendiente']) %}
 			{% set _ns = namespace(prev_area=None) %}
 			{% for item, producto in active_items %}
 					{% if producto.categoria_display != _ns.prev_area %}

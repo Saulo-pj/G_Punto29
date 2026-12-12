@@ -58,6 +58,50 @@ class OperationalRegression(unittest.TestCase):
             self.assertEqual(db.session.get(ChecklistPedido,1).estado_general,'Finalizado')
             self.assertEqual(OperacionLocal.query.count(),1)
 
+    def test_checklist_batch_commits_prefix_and_replays_by_uuid(self):
+        def change(number, expected, amount):
+            return {
+                'client_uuid': f'00000000-0000-4000-8000-{number:012}',
+                'fields': {'action': 'qty_set', 'id_detalle': '1', 'pedido_id': '1',
+                           'expected_qty': str(expected), 'cantidad_pedida': str(amount)},
+            }
+
+        changes = [change(1, 2, 5), change(2, 5, 9), change(3, 5, 11)]
+        for _ in range(2):
+            result = self.general.post('/api/checklist/batch', json={'changes': changes},
+                                       headers={'X-CSRFToken': 'token'})
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json['applied'], [entry['client_uuid'] for entry in changes[:2]])
+            self.assertIn('otro dispositivo', result.json['message'])
+        with self.app.app_context():
+            self.assertEqual(db.session.get(DetallePedido, 1).cantidad_pedida, 9)
+            self.assertEqual(OperacionLocal.query.count(), 2)
+
+    def test_orders_include_both_shifts_without_repeated_products(self):
+        with self.app.app_context():
+            db.session.add_all([Turno(id_turno='AM', nombre_turno='Mañana'),
+                                Turno(id_turno='PM', nombre_turno='Noche')])
+            db.session.flush()
+            db.session.get(ChecklistPedido, 1).id_turno = 'AM'
+            db.session.add_all([
+                ChecklistPedido(id_pedido=2, id_sede=2, id_turno='PM', id_usuario='chef',
+                                fecha=datetime(2026, 10, 16, 3), estado_general='Pendiente'),
+                ChecklistPedido(id_pedido=3, id_sede=2, id_turno='AM', id_usuario='chef',
+                                fecha=datetime(2026, 10, 16), estado_general='Pendiente'),
+            ])
+            db.session.flush()
+            db.session.add(DetallePedido(id_detalle=2, id_pedido=1, id_usuario='chef',
+                                         id_producto='P1', cantidad_pedida=4))
+            db.session.commit()
+        page = self.warehouse.get('/pedidos?sede=2&pedido_id=1').get_data(as_text=True)
+        self.assertIn('Mañana', page)
+        self.assertIn('Noche', page)
+        self.assertNotIn('pedido_id=3', page)
+        self.assertEqual(page.count('name="id_detalle"'), 1)
+        catalog = self.general.get('/api/offline/bootstrap')
+        self.assertEqual(catalog.headers['X-App-Date'], '2026-10-15')
+        self.assertIn('/pedidos', catalog.json['modules'])
+
     def test_conflicting_quantity_stops_sync_without_receipt(self):
         data = dict(action='qty_set', id_detalle='1', pedido_id='1', cantidad_pedida='7', expected_qty='5')
         self.assertEqual(self.post(self.general,'/checklist?pedido_id=1',data,'conflict').status_code,409)
@@ -65,10 +109,38 @@ class OperationalRegression(unittest.TestCase):
             self.assertEqual(db.session.get(DetallePedido,1).cantidad_pedida,2)
             self.assertEqual(OperacionLocal.query.count(),0)
 
-    def test_csrf_is_required_for_upload_and_session_refresh(self):
+    @patch('app._get_operation_date', return_value=datetime(2026, 10, 15, 12))
+    def test_cook_calendar_and_warehouse_commit_are_enforced_by_the_server(self, _):
+        day = '2026-10-16'
+        with self.app.app_context():
+            order = db.session.get(ChecklistPedido, 1)
+            order.estado_general = 'Borrador'
+            db.session.commit()
+        self.assertIn('lista previa', self.chef.get('/checklist?fecha=' + day).get_data(as_text=True))
+        self.assertEqual(self.chef.get('/checklist?fecha=2026-10-17').status_code, 409)
+        with self.app.app_context():
+            db.session.get(ChecklistPedido, 1).estado_general = 'Pendiente'
+            db.session.commit()
+        self.assertEqual(self.chef.get('/checklist?fecha=' + day).status_code, 200)
+        self.assertEqual(self.post(self.warehouse, '/pedidos', {'action': 'mark_sent', 'id_pedido': '1'}).status_code, 204)
+        page = self.chef.get('/checklist').get_data(as_text=True)
+        self.assertIn('Bloqueado por Almacén', page)
+        self.assertNotIn('qty-counter-form', page)
+        self.assertEqual(self.chef.post('/api/checklist/batch', json={'changes': [{
+            'client_uuid': '10000000-0000-4000-8000-000000000001',
+            'fields': {'action': 'qty_set', 'id_detalle': '1', 'cantidad_pedida': '3'},
+        }]}, headers={'X-CSRFToken': 'token'}).json['applied'], [])
+        historical = self.post(self.chef, '/checklist?fecha=2026-10-14', {'action': 'send_list'})
+        self.assertEqual(historical.status_code, 409)
+
+    @patch('app._get_operation_date', return_value=datetime(2026, 10, 15, 12))
+    def test_csrf_is_required_for_upload_and_session_refresh(self, _):
         self.assertEqual(self.chef.get('/api/session/csrf').json,dict(token='token',user='chef'))
         invalid = self.chef.post('/checklist', data={'action':'import_template', 'template_file':(io.BytesIO(b'[]'),'template.json')}, headers={'X-Requested-With':'XMLHttpRequest'})
         self.assertEqual(invalid.status_code,403)
+        with self.app.app_context():
+            db.session.get(ChecklistPedido, 1).estado_general = 'Borrador'
+            db.session.commit()
         valid = self.chef.post('/checklist', data={'action':'import_template', 'csrf_token':'token', 'template_file':(io.BytesIO(b'["P1"]'),'template.json')})
         self.assertEqual(valid.status_code,302)
         self.assertIn('name="csrf_token"',self.chef.get('/checklist?tab=edit').get_data(as_text=True))

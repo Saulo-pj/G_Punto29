@@ -8,7 +8,14 @@
   const operationalPaths = new Set(['/pedidos', '/checklist', '/arqueo']);
   const channel = 'BroadcastChannel' in window ? new BroadcastChannel('p29-sync') : null;
   let database, running = false, onlineWrites = 0, pending = 0, blocked = false, blockedNotified = false, dirty = false;
+  const receiptPath = '/api/arqueo/comprobantes';
+  const quantityActions = new Set(['qty_set', 'qty_plus', 'qty_minus', 'qty_clear', 'confirm_item']);
+  let drainTimer, sendingAttachments = false;
   let onlineTail = Promise.resolve();
+  const catalogKey = `p29-offline-catalog:${owner}`;
+  function catalog() {
+    try { return JSON.parse(localStorage.getItem(catalogKey) || 'null'); } catch (_) { return null; }
+  }
   let changeNotice = null, changeNoticeTimer = null;
   const ready = new Promise((resolve, reject) => {
     const request = indexedDB.open('p29-local-v1', 1);
@@ -55,6 +62,8 @@
   }
   function describeChange(row) {
     const path = new URL(row.url, location.href).pathname;
+    if (row.receipt) return 'Arqueo · Egreso';
+    if (row.attachmentOnly) return 'Arqueo · Adjunto de egreso';
     const moduleName = path === '/arqueo' ? 'Arqueo' : path === '/pedidos' ? 'Pedidos' : path === '/checklist' ? 'Checklist' : 'Aplicación';
     const fieldLabels = {
       monto_inicial: 'Monto de apertura',
@@ -135,7 +144,7 @@
       changeNotice.message.textContent = completed === 1 ? 'Cambio subido al servidor.' : `${completed} cambios sincronizados.`;
     } else if (!completed) {
       changeNotice.message.textContent = allRecords.length === 1
-        ? 'Cambio guardado localmente; se sincronizará automáticamente.'
+        ? '🕒 Cambio guardado localmente; se sincronizará automáticamente.'
         : `${allRecords.length} cambios guardados localmente; se sincronizarán automáticamente.`;
     } else {
       changeNotice.message.textContent = `${completed} sincronizados · ${waiting} pendientes.`;
@@ -164,12 +173,13 @@
     for (const row of await rows()) {
       const line = document.createElement('p');
       const details = row.blockedMessage ? ` · ${row.blockedMessage}` : '';
-      line.textContent = `${row.date} · ${new URL(row.url).pathname} · ${row.json ? 'Arqueo' : new Map(row.body).get('action')}${details}`;
+      line.textContent = `${row.date} · ${new URL(row.url).pathname} · ${row.receipt || row.attachmentOnly || row.json ? describeChange(row) : new Map(row.body).get('action')}${details}`;
       const discard = document.createElement('button'); discard.textContent = 'Descartar cambio local';
       discard.onclick = async () => {
         if (running) return;
         if (!confirm('¿Descartar este cambio local? Los datos confirmados en el servidor se conservan.')) return;
         await store('readwrite', s => s.delete(row.id)); line.remove(); await status();
+        window.dispatchEvent(new CustomEvent('p29-outbox-changed'));
       };
       line.append(discard); dialog.append(line);
     }
@@ -217,7 +227,7 @@
     return response;
   }
   async function validateResponse(response, row) {
-    if (response.redirected || !response.ok || (!row.json && response.status !== 204)) {
+    if (response.redirected || !response.ok || (!row.json && !row.jsonResponse && response.status !== 204)) {
       let message = 'No se pudo confirmar el guardado. Revisa los cambios pendientes.';
       try { const data = await response.json(); message = data.message || message; } catch (_) {}
       const error = new Error(message);
@@ -225,7 +235,7 @@
       error.status = response.status;
       throw error;
     }
-    if (row.json) {
+    if (row.json || row.jsonResponse) {
       const data = await response.clone().json();
       if (data.ok === false) {
         const error = new Error(data.message || 'El servidor no pudo guardar los cambios.');
@@ -253,15 +263,62 @@
   }
   async function queue(row) {
     await store('readwrite', s => s.put(row));
-    void status();
+    void status().catch(() => {});
     notifyChanges([row], 'pending');
-    void drain();
-    return { queued: true, ok: true, status: 202 };
+    window.dispatchEvent(new CustomEvent('p29-outbox-changed'));
+    if (navigator.onLine && !drainTimer) drainTimer = setTimeout(() => {
+      drainTimer = null;
+      void drain();
+    }, 350);
+    return { queued: true, ok: true, status: 202, id: row.id };
+  }
+  async function sendChecklistBatch(batch, token) {
+    const response = await nativeFetch('/api/checklist/batch', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', 'X-CSRFToken': token,
+        'X-Operation-Date': batch[0].date, 'X-Client-ID': batch[0].source || clientId,
+      },
+      body: JSON.stringify({ changes: batch.map(row => ({
+        client_uuid: row.id,
+        fields: { ...Object.fromEntries(new URL(row.url).searchParams), ...Object.fromEntries(row.body) },
+      })) }),
+    });
+    await validateResponse(response, { json: true });
+    return response.json();
+  }
+  async function processAttachments(token) {
+    for (const row of await rows()) {
+      if (!row.attachmentOnly || row.blocked || !navigator.onLine) continue;
+      try {
+        if (!row.body) {
+          const image = ['image/jpeg', 'image/png', 'image/webp'].includes(row.file.type);
+          const file = image && window.comprimirImagen
+            ? await window.comprimirImagen(row.file, { maxSide: 1600, quality: 0.8 }) : row.file;
+          row.body = [['accion', 'adjuntar_pendiente'], ['egreso_uuid', row.origin],
+            ['client_uuid', row.id], ['adjunto', file]];
+          delete row.file;
+          await store('readwrite', s => s.put(row));
+        }
+        const response = await replay(row, token);
+        const data = await response.json();
+        await store('readwrite', s => s.delete(row.id));
+        notifyChanges([row], 'synced');
+        channel?.postMessage({ owner, type: 'receipt-updated' });
+        window.dispatchEvent(new CustomEvent('p29-receipt-confirmed', { detail: { row, data } }));
+      } catch (error) {
+        if (error.response) {
+          row.blocked = true;
+          row.blockedMessage = error.message;
+          await store('readwrite', s => s.put(row));
+          toast(error.message, { label: 'Revisar', run: reviewPending });
+        }
+      }
+    }
   }
   async function drain() {
-    if (running || onlineWrites || !navigator.onLine || blocked) return;
+    if (running || onlineWrites || !navigator.onLine) return;
     running = true;
-    let count = 0;
     const syncedRows = [];
     try {
       const work = async () => {
@@ -277,7 +334,8 @@
           toast(error.message || 'Inicia sesión para sincronizar los cambios.');
           return;
         }
-        while (batch.length) {
+        batch = batch.filter(row => !row.attachmentOnly);
+        while (!blocked && batch.length) {
           const row = batch[0];
           if (!navigator.onLine) break;
           if (row.blocked) {
@@ -289,6 +347,36 @@
             break;
           }
           try {
+            if (row.checklistBatch) {
+              const group = [];
+              for (const candidate of batch) {
+                if (!candidate.checklistBatch || candidate.blocked || candidate.date !== row.date || group.length === 50) break;
+                group.push(candidate);
+              }
+              const result = await sendChecklistBatch(group, token);
+              if (!Array.isArray(result.applied) || (!result.message && result.applied.length !== group.length)) {
+                throw new Error('No se pudo verificar el resultado del lote de checklist.');
+              }
+              const applied = new Set(result.applied);
+              for (const confirmed of group) {
+                if (!applied.has(confirmed.id)) break;
+                await store('readwrite', s => s.delete(confirmed.id));
+                syncedRows.push(confirmed);
+              }
+              if (result.message) {
+                const error = new Error(result.message);
+                error.response = true;
+                const rejected = group.find(candidate => !applied.has(candidate.id));
+                rejected.blocked = true;
+                rejected.blockedMessage = error.message;
+                await store('readwrite', s => s.put(rejected));
+                blocked = blockedNotified = true;
+                toast(error.message, { label: 'Revisar', run: reviewPending });
+                break;
+              }
+              batch = (await rows()).filter(candidate => !candidate.attachmentOnly);
+              continue;
+            }
             let response;
             try {
               response = await replay(row, token);
@@ -301,6 +389,23 @@
               } else {
                 throw error;
               }
+            }
+            if (row.receipt) {
+              const data = await response.json();
+              const attachment = row.file && {
+                id: row.attachmentId, owner, date: row.date, source: row.source, url: row.url,
+                created: row.created, json: false, attachmentOnly: true, jsonResponse: true,
+                origin: row.id, receiptId: data.item.id, file: row.file,
+              };
+              await store('readwrite', s => {
+                if (attachment) s.put(attachment);
+                return s.delete(row.id);
+              });
+              if (attachment) notifyChanges([attachment], 'pending');
+              window.dispatchEvent(new CustomEvent('p29-receipt-confirmed', { detail: { row, data } }));
+              syncedRows.push(row);
+              batch = (await rows()).filter(candidate => !candidate.attachmentOnly);
+              continue;
             }
             if (row.json) window.dispatchEvent(new CustomEvent('p29-arqueo-confirmed', { detail: { row, data: await response.json() } }));
           }
@@ -324,13 +429,15 @@
             }
             break;
           }
-          await store('readwrite', s => s.delete(row.id)); count++;
+          await store('readwrite', s => s.delete(row.id));
           syncedRows.push(row);
-          batch = await rows();
+          batch = (await rows()).filter(candidate => !candidate.attachmentOnly);
         }
+        await processAttachments(token, syncedRows);
       };
       if (navigator.locks) await navigator.locks.request('p29-outbox', work); else await work();
-      if (count) {
+      if (syncedRows.length) {
+        window.dispatchEvent(new CustomEvent('p29-outbox-changed'));
         notifyChanges(syncedRows, 'synced');
         const changes = syncedRows.map(row => ({
           id: row.id, date: row.date, description: describeChange(row), status: 'synced',
@@ -373,10 +480,27 @@
     if (!json && body.some(([,v]) => typeof v !== 'string')) throw new Error('Las importaciones requieren conexión.');
     nextCreated = Math.max(nextCreated + 1, Date.now() * 1000);
     const row = { id: crypto.randomUUID(), owner, source: clientId, url: target.href, date: window.OPERATION_DATE, body, json, created: nextCreated };
+    if (target.pathname === '/checklist' && !json) {
+      row.checklistBatch = quantityActions.has(new Map(body).get('action'));
+      return queue(row);
+    }
     if (!navigator.onLine) return queue(row);
     const operation = onlineTail.then(() => saveOnline(row));
     onlineTail = operation.catch(() => {});
     return operation;
+  }
+  async function saveExpense(url, form, file, preview) {
+    const target = new URL(url, location.href);
+    if (target.origin !== location.origin || target.pathname !== receiptPath) throw new Error('Ruta de egreso inválida.');
+    const id = crypto.randomUUID();
+    const fields = Object.fromEntries([...form.entries()].filter(([key, value]) =>
+      !['csrf_token', '_client_id'].includes(key) && typeof value === 'string'));
+    nextCreated = Math.max(nextCreated + 1, Date.now() * 1000);
+    return queue({
+      id, owner, date: window.OPERATION_DATE, source: clientId, url: target.href,
+      created: nextCreated, json: true, receipt: true, file, attachmentId: file && crypto.randomUUID(),
+      body: JSON.stringify({ client_uuid: id, fields }), preview: { ...preview, id: 'pending-' + id },
+    });
   }
   async function flush() {
     const until = Date.now() + 15000;
@@ -389,10 +513,10 @@
     ]);
     if (!onlineSavesFinished) throw new Error('Espera a que termine el guardado antes de imprimir.');
     await drain();
-    if ((await rows()).length) throw new Error('Sincroniza los cambios pendientes antes de imprimir.');
+    if ((await rows()).some(row => !row.attachmentOnly)) throw new Error('Sincroniza los cambios pendientes antes de imprimir.');
   }
   window.LocalFirst = {
-    save, drain, rows, toast, status, flush, refreshToken: freshToken,
+    save, saveExpense, catalog, drain, rows, toast, status, flush, refreshToken: freshToken,
     retry: async () => {
       blocked = false;
       blockedNotified = false;
@@ -437,34 +561,63 @@
   }, true);
   window.addEventListener('online', () => { blocked = false; void drain(); });
   window.addEventListener('offline', () => { void status(); });
-  setInterval(() => { if (pending && navigator.onLine && !blocked) void drain(); }, 15000);
+  setInterval(() => { if (pending && navigator.onLine) void drain(); }, 15000);
   channel?.addEventListener('message', event => {
     if (event.data.owner !== owner) return;
     void status();
+    window.dispatchEvent(new CustomEvent('p29-outbox-changed'));
+    if (event.data.type === 'receipt-updated') {
+      window.dispatchEvent(new CustomEvent('p29-receipts-refresh'));
+      return;
+    }
     if (Array.isArray(event.data.changes) && event.data.changes.length) notifyChangeRecords(event.data.changes);
     else toast('Datos actualizados en otra pestaña');
   });
   document.addEventListener('DOMContentLoaded', async () => {
     window.addEventListener('p29-synced', async () => {
-      if (!(await rows()).length && document.querySelector('.send-wrap button[data-queued],.pedidos-send-form button:disabled')) location.reload();
+      if (!(await rows()).some(row => !row.attachmentOnly) && document.querySelector('.send-wrap button[data-queued],.pedidos-send-form button:disabled')) location.reload();
     });
     if ('serviceWorker' in navigator) {
-      const identify = () => navigator.serviceWorker.controller?.postMessage({ type: 'OWNER', owner });
-      identify(); navigator.serviceWorker.addEventListener('controllerchange', identify);
-      navigator.serviceWorker.ready.then(registration => registration.active?.postMessage({ type: 'OWNER', owner }));
+      const identify = () => {
+        const urls = [...document.querySelectorAll('.menu-link, .btn-go-list, .btn-edit-list, .btn-check, .pedido-item')]
+          .map(link => link.href).filter(Boolean);
+        navigator.serviceWorker.controller?.postMessage({ type: 'OWNER', owner, date: window.OPERATION_DATE, urls });
+      };
+      navigator.serviceWorker.addEventListener('message', event => {
+        const data = event.data;
+        if (data?.type === 'OFFLINE_CATALOG' && data.catalog?.user.id === owner) {
+          try { localStorage.setItem(catalogKey, JSON.stringify(data.catalog)); } catch (_) {}
+        }
+      });
+      identify();
+      navigator.serviceWorker.addEventListener('controllerchange', identify);
+      window.addEventListener('online', identify);
     }
     await status();
     const savedRows = await rows();
-    if (savedRows.length && !navigator.onLine) notifyChanges(savedRows, 'pending');
+    if (savedRows.length) notifyChanges(savedRows, 'pending');
     // Restore queued quantities/dispatch after reload, before sending new changes.
     for (const row of savedRows) {
-      if (row.date !== window.OPERATION_DATE) continue;
+      if (row.date !== window.OPERATION_DATE || row.receipt || row.attachmentOnly) continue;
       if (row.json) {
         window.dispatchEvent(new CustomEvent('p29-restore-arqueo', { detail: row }));
         continue;
       }
       const data = new Map(row.body);
       const id = data.get('id_detalle');
+      if (new URL(row.url).pathname === '/checklist' && data.has('id_producto')) {
+        document.querySelectorAll('.quick-add-form').forEach(form => {
+          if (form.querySelector('[name="id_producto"]')?.value !== data.get('id_producto')) return;
+          const action = form.querySelector('[name="action"]');
+          const button = form.querySelector('button[type="submit"]');
+          const added = data.get('action') === 'add_item';
+          action.value = added ? 'remove_selected' : 'add_item';
+          button.classList.toggle('btn-add', !added);
+          button.classList.toggle('btn-selected', added);
+          button.textContent = added ? 'ok' : '+';
+          button.setAttribute('aria-pressed', String(added));
+        });
+      }
       if (!id) continue;
       document.querySelectorAll(`input[name="id_detalle"]`).forEach(input => {
         if (input.value !== id) return;
@@ -473,6 +626,12 @@
           const qty = Number(data.get('cantidad_pedida'));
           if (form.classList.contains('qty-counter-form') && typeof updateQtyVisualInCounterForm === 'function') updateQtyVisualInCounterForm(form, qty);
           const field = form.querySelector('[name="cantidad_pedida"]'); if (field) field.value = qty;
+        }
+        if (data.get('action') === 'confirm_item' && form.classList.contains('receive-form')) {
+          const check = form.querySelector('[data-auto-submit]');
+          check.checked = true;
+          check.disabled = true;
+          form.querySelector('.receive-item')?.classList.add('done');
         }
         if (data.get('action') === 'save_dispatch_line') {
           const check = form.querySelector('[name="enviar_linea"]'); if (check) check.checked = data.has('enviar_linea');

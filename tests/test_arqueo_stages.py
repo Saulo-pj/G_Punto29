@@ -8,7 +8,8 @@ import tempfile
 from io import BytesIO
 from pathlib import Path
 from datetime import date, datetime
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from types import SimpleNamespace
 from openpyxl import load_workbook
 
 from database import (db, Rol, PermisoRol, Usuario, ArqueoCaja,
@@ -33,6 +34,10 @@ class TestArqueoStages(unittest.TestCase):
             db.session.commit()
         self.cash = self.client_for('cash')
         self.url = '/arqueo?sede=2&turno=NOCHE'
+        clock = patch('app._get_operation_date', return_value=datetime(2026, 9, 16, 12))
+        clock.start()
+        self.addCleanup(clock.stop)
+
 
     def post(self, section='partial', fields=None, stage=None, client=None, status=200):
         payload = {'section': section, 'fields': fields or {}}
@@ -56,6 +61,8 @@ class TestArqueoStages(unittest.TestCase):
         self.assertFalse(readiness['egresos_con_registros'])
         self.assertFalse(readiness['ingresos_con_registros'])
         self.post(fields={'efectivo': 0, 'venta_sistema': 0}, stage=2)
+        self.post('confirmar_operacion', status=409)
+        self.post(fields={'efectivo': 1}, stage=2)
         self.post('confirmar_operacion')
         self.post('confirmar_operacion')
         page = self.cash.get(self.url).get_data(as_text=True)
@@ -71,7 +78,7 @@ class TestArqueoStages(unittest.TestCase):
         self.post('apertura', {'monto_inicial': 100}, status=409)
         with self.app.app_context():
             self.assertEqual(ArqueoCaja.query.one().monto_inicial, 0)
-            self.assertEqual(ArqueoCaja.query.one().efectivo, 0)
+            self.assertEqual(ArqueoCaja.query.one().efectivo, 1)
 
     def test_next_register_requires_closing_the_previous_date(self):
         with self.cash.session_transaction() as session:
@@ -90,8 +97,8 @@ class TestArqueoStages(unittest.TestCase):
         self.assertIn('10/12/2026', blocked.json['message'])
         self.assertIn('aún no está cerrada', blocked.json['message'])
         page = self.cash.get(self.url).get_data(as_text=True)
-        self.assertIn('value="2026-12-10"', page)
-        self.assertIn('aún no está cerrada', page)
+        self.assertIn('value="2026-12-11"', page)
+        self.assertIn('10/12/2026', page)
         with self.app.app_context():
             self.assertEqual(
                 ArqueoCaja.query.filter_by(id_sede=2, id_turno='NOCHE').count(),
@@ -133,7 +140,7 @@ class TestArqueoStages(unittest.TestCase):
         self.assertEqual(opened.status_code, 200, opened.get_data(as_text=True))
         self.assertTrue(opened.json['ok'])
 
-    def test_cash_date_picker_returns_to_the_open_register(self):
+    def test_cash_date_picker_keeps_selected_date_when_prior_shift_is_open(self):
         with self.cash.session_transaction() as session:
             session['app_date'] = '2026-12-10'
         self.post('apertura', {'monto_inicial': 200})
@@ -145,8 +152,8 @@ class TestArqueoStages(unittest.TestCase):
         )
         self.assertEqual(changed.status_code, 302)
         page = self.cash.get(changed.headers['Location']).get_data(as_text=True)
-        self.assertIn('value="2026-12-10"', page)
-        self.assertIn('aún no está cerrada', page)
+        self.assertIn('value="2026-12-11"', page)
+        self.assertIn('10/12/2026', page)
 
     def test_admin_can_reopen_operation_after_detailed_receipt_confirmation(self):
         self.operation()
@@ -238,6 +245,45 @@ class TestArqueoStages(unittest.TestCase):
             'accion': 'anular', 'id_comprobante': str(receipt_id),
         }, headers=headers)
         self.assertEqual(rejected_income.status_code, 403)
+
+    @patch('app._get_operation_date', return_value=datetime(2026, 9, 16, 12))
+    def test_queued_expense_and_attachment_are_separately_idempotent(self, _):
+        self.post('apertura', {'monto_inicial': 200})
+        url = '/api/arqueo/comprobantes?sede=2&turno=NOCHE'
+        headers = {'X-CSRFToken': 'test-token'}
+        origin = '00000000-0000-4000-8000-000000000001'
+        payload = {'client_uuid': origin, 'fields': {
+            'tipo_movimiento': 'egreso', 'concepto': 'Verduras', 'tipo_comprobante': 'Factura',
+            'medio_pago': 'efectivo', 'importe': '12.00', 'proveedor_nombre': 'Proveedor',
+            'proveedor_doc': '12345678901', 'destino_nombre': 'Cocina',
+        }}
+        image = (Path(__file__).resolve().parents[1] / 'static' / 'img' / 'LogoBlanco.png').read_bytes()
+
+        def upload():
+            return self.cash.post(url, data={
+                'accion': 'adjuntar_pendiente', 'egreso_uuid': origin,
+                'client_uuid': '00000000-0000-4000-8000-000000000002',
+                'adjunto': (BytesIO(image), 'comprobante.png'),
+            }, headers=headers)
+
+        drive = Mock(return_value='test_drive_id')
+        drive_module = SimpleNamespace(upload_private_file=drive, DriveConfigurationError=RuntimeError,
+                                       DriveStorageError=ValueError)
+        with patch.dict('sys.modules', {'storage_drive': drive_module}):
+            original = self.cash.post(url, json=payload, headers=headers)
+            self.assertEqual(original.status_code, 201, original.get_data(as_text=True))
+            self.assertEqual(original.json['item']['comprobante_url'], '')
+            drive.assert_not_called()
+            self.post('confirmar_detallado', {'tipo_movimiento': 'egreso'}, stage=2)
+            replay = self.cash.post(url, json=payload, headers=headers)
+            self.assertEqual(replay.json['item']['id'], original.json['item']['id'])
+            for _ in range(2):
+                response = upload()
+                self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+                self.assertIn('test_drive_id', response.json['item']['comprobante_url'])
+            drive.assert_called_once()
+        with self.app.app_context():
+            self.assertEqual(ArqueoComprobante.query.count(), 1)
 
     def test_receipt_attachment_without_drive_reports_warning(self):
         self.post('apertura', {'monto_inicial': 200})
@@ -359,32 +405,72 @@ class TestArqueoStages(unittest.TestCase):
         self.assertIn('Papa María (10 kg)', exported_lines)
         self.assertIn('Leche (4 litros)', exported_lines)
 
-    def test_phone_camera_pairing_delivers_one_photo_to_same_account(self):
+    @patch('app._get_operation_date', return_value=datetime(2026, 9, 16, 12))
+    def test_phone_camera_pairing_routes_multiple_photos_and_rejects_other_sessions(self, _):
         self.post('apertura', {'monto_inicial': 200})
-        camera_page = self.cash.get('/arqueo/camara')
-        self.assertEqual(camera_page.status_code, 200)
-        self.assertIn('Enviar foto a la PC', camera_page.get_data(as_text=True))
-        link_response = self.cash.post('/api/arqueo/camara/vinculo', json={
-            'sede': 2, 'turno': 'NOCHE', 'fecha': '2026-09-16',
-        }, headers={'X-CSRFToken': 'test-token'})
-        self.assertEqual(link_response.status_code, 200, link_response.get_data(as_text=True))
-        pairing = link_response.json
-        self.assertEqual(len(pairing['codigo']), 8)
-        receive_url = '/api/arqueo/camara/recibir?token=' + pairing['token']
-        self.assertEqual(self.cash.get(receive_url).json['status'], 'pending')
-        photo = self.cash.post('/api/arqueo/camara/captura', data={
-            'codigo': pairing['codigo'],
-            'foto': (BytesIO(b'\xff\xd8\xffcamera'), 'caja.jpg', 'image/jpeg'),
-        }, headers={'X-CSRFToken': 'test-token'})
-        self.assertEqual(photo.status_code, 200, photo.get_data(as_text=True))
-        delivered = self.cash.get(receive_url)
-        self.assertEqual(delivered.status_code, 200)
-        self.assertEqual(delivered.json['status'], 'received')
-        self.assertEqual(delivered.json['name'], 'caja.jpg')
-        self.assertEqual(base64.b64decode(delivered.json['data']), b'\xff\xd8\xffcamera')
-        self.assertEqual(self.cash.get(receive_url).status_code, 410)
+        headers = {'X-CSRFToken': 'test-token'}
+        pairing_url = '/api/arqueo/camara/vinculo'
+        scope = {'sede': 2, 'turno': 'NOCHE', 'fecha': '2026-09-16'}
+        pairing = self.cash.post(pairing_url, json=scope, headers=headers)
+        self.assertEqual(pairing.status_code, 200)
+        invite = {'X-Camera-Token': pairing.json['enlace'].split('#')[1]}
+        device = {'X-Camera-Token': 'd' * 43}
+        mobile = self.app.test_client()
+        self.assertEqual(mobile.get('/arqueo/camara').status_code, 200)
+        self.assertEqual(mobile.post('/api/arqueo/camara/emparejar', json={'dispositivo': 'd' * 43},
+                                     headers=invite).status_code, 200)
+        self.assertEqual(mobile.post('/api/arqueo/camara/emparejar', json={'dispositivo': 'e' * 43},
+                                     headers=invite).status_code, 410)
+        pc = {**headers, 'X-Camera-Token': pairing.json['token']}
+        another_pc = self.client_for('cash')
+        with another_pc.session_transaction() as session:
+            session['_csrf_token'] = 'another-session'
+        for number in (1, 2):
+            job = {'fila_id': f'fila-{number}', 'captura_id': f'00000000-0000-4000-8000-{number:012}'}
+            receive = '/api/arqueo/camara/recibir?captura_id=' + job['captura_id']
+            self.assertEqual(self.cash.post('/api/arqueo/camara/solicitar', json=job, headers=pc).status_code, 200)
+            self.assertEqual(mobile.get('/api/arqueo/camara/pendiente', headers=device).json, job)
+            self.assertEqual(another_pc.get(receive, headers=pc).status_code, 410)
+            for _ in range(2):
+                uploaded = mobile.post('/api/arqueo/camara/captura', data={
+                    'captura_id': job['captura_id'],
+                    'foto': (BytesIO(b'\xff\xd8\xffcamera'), 'caja.jpg', 'image/jpeg'),
+                }, headers=device)
+                self.assertEqual(uploaded.status_code, 200)
+            delivered = self.cash.get(receive, headers=pc)
+            self.assertEqual(delivered.json['fila_id'], job['fila_id'])
+            self.assertEqual(base64.b64decode(delivered.json['data']), b'\xff\xd8\xffcamera')
+            self.assertEqual(self.cash.post('/api/arqueo/camara/confirmar', json=job, headers=pc).status_code, 200)
+        self.cash.get('/logout')
+        self.assertEqual(mobile.get('/api/arqueo/camara/pendiente', headers=device).status_code, 410)
+
+    @patch('app._get_operation_date', return_value=datetime(2026, 9, 16, 12))
+    def test_flexible_shift_blocks_afternoon_and_preserves_history_after_revocation(self, _):
+        headers = {'X-CSRFToken': 'test-token'}
+        morning_url = '/arqueo?sede=2&turno=MANANA'
         with self.app.app_context():
-            self.assertEqual(ArqueoCamaraVinculo.query.count(), 0)
+            if not db.session.get(Turno, 'MANANA'):
+                db.session.add(Turno(id_turno='MANANA', nombre_turno='Mañana'))
+            db.session.commit()
+        payload = {'section': 'apertura', 'fields': {'monto_inicial': 200}}
+        self.assertEqual(self.cash.post(morning_url, json=payload, headers=headers).status_code, 403)
+        with self.app.app_context():
+            db.session.get(Usuario, 'cash').puede_cambiar_turno = True
+            db.session.commit()
+        self.assertEqual(self.cash.post(morning_url, json=payload, headers=headers).status_code, 200)
+        blocked = self.cash.post(self.url, json=payload, headers=headers)
+        self.assertEqual(blocked.status_code, 409)
+        self.assertIn('turno de la Mañana', blocked.json['message'])
+        self.assertIn('turno=MANANA', blocked.json['redirect_url'])
+        with self.app.app_context():
+            morning = ArqueoCaja.query.filter_by(id_turno='MANANA', id_usuario='cash').one()
+            morning.cerrado_en = datetime(2026, 9, 16, 17)
+            history_url = f'/arqueo?cierre_id={morning.id_arqueo}&fecha=2026-09-16'
+            db.session.get(Usuario, 'cash').puede_cambiar_turno = False
+            db.session.commit()
+        self.assertIn('Ver cierre', self.cash.get(history_url).get_data(as_text=True))
+        self.assertEqual(self.sala.get(history_url).status_code, 403)
+        self.assertEqual(self.cash.post(self.url, json=payload, headers=headers).status_code, 200)
 
     def test_receipt_writes_rejected_after_operation_confirmation(self):
         self.operation()
@@ -402,7 +488,7 @@ class TestArqueoStages(unittest.TestCase):
         self.post('confirmar_cierre')
         self.post(fields={'efectivo': 510}, stage=2, client=self.general, status=409)
         self.post('editar_etapa', stage=2, client=self.general)
-        self.post(fields={'efectivo': 510}, stage=2, status=403)
+        self.post(fields={'efectivo': 510}, stage=2, status=409)
         saved = self.post(fields={'efectivo': 510}, stage=2, client=self.general)
         self.assertEqual(saved['resumen']['diferencia'], -10)
         self.post('confirmar_edicion_etapa', stage=2, client=self.general)
@@ -575,7 +661,7 @@ class TestArqueoStages(unittest.TestCase):
 
     def test_legacy_completed_closure_and_midnight_context_are_preserved(self):
         with self.app.app_context():
-            closure = ArqueoCaja(id_sede=2, id_turno='NOCHE', id_usuario='sala', fecha=date(2026, 9, 16),
+            closure = ArqueoCaja(id_sede=2, id_turno='NOCHE', id_usuario='cash', fecha=date(2026, 9, 16),
                 monto_inicial=200, efectivo=500, efectivo_entregado_guardado=True,
                 efectivo_dejado_guardado=True, gastos_json='[{"id":"old","monto":30}]')
             db.session.add(closure)
@@ -598,7 +684,7 @@ class TestArqueoStages(unittest.TestCase):
     def test_legacy_historical_closure_is_readonly_for_cash_and_editable_by_admin_explicitly(self):
         with self.app.app_context():
             closure = ArqueoCaja(
-                id_sede=2, id_turno='NOCHE', id_usuario='sala', fecha=date(2026, 9, 16),
+                id_sede=2, id_turno='NOCHE', id_usuario='cash', fecha=date(2026, 9, 16),
                 monto_inicial=200, efectivo=500, venta_sistema=320,
                 efectivo_entregado=300, efectivo_dejado_caja_real=200,
                 gastos_json='[{"id":"legacy","tipo":"Comida","nombre":"Cena","monto":20,"bloqueado":true}]',

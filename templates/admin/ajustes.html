@@ -78,6 +78,9 @@
 			<label>Rol<select name="id_rol" required>{% for r in roles %}<option value="{{ r.id_rol }}">{{ r.nombre_rol }}</option>{% endfor %}</select></label>
 			<label>Sede<select name="id_sede" required>{% for s in sedes %}<option value="{{ s.id_sede }}">{{ s.nombre_sede }}</option>{% endfor %}</select></label>
 			<label>Turno<select name="id_turno" required>{% for t in turnos %}<option value="{{ t.id_turno }}">{{ t.nombre_turno }}</option>{% endfor %}</select></label>
+					<input type="hidden" name="scope_flags" value="1">
+					<label class="user-scope-switch"><input type="checkbox" role="switch" name="puede_cambiar_turno"> Puede cambiar turno</label>
+					<label class="user-scope-switch"><input type="checkbox" role="switch" name="puede_cambiar_sede"> Puede cambiar sede</label>
 		</div>
 		<footer class="settings-dialog-actions">
 			<button type="button" class="btn-outline" data-close-create-user>Cancelar</button>
@@ -170,6 +173,9 @@
 					<label>Rol<select name="id_rol" required>{% for r in roles %}<option value="{{ r.id_rol }}" {% if u.id_rol == r.id_rol %}selected{% endif %}>{{ r.nombre_rol }}</option>{% endfor %}</select></label>
 					<label>Sede<select name="id_sede" required>{% for s in sedes %}<option value="{{ s.id_sede }}" {% if u.id_sede == s.id_sede %}selected{% endif %}>{{ s.nombre_sede }}</option>{% endfor %}</select></label>
 					<label>Turno<select name="id_turno" required>{% for t in turnos %}<option value="{{ t.id_turno }}" {% if u.id_turno == t.id_turno %}selected{% endif %}>{{ t.nombre_turno }}</option>{% endfor %}</select></label>
+					<input type="hidden" name="scope_flags" value="1">
+					<label class="user-scope-switch"><input type="checkbox" role="switch" name="puede_cambiar_turno" {% if u.puede_cambiar_turno %}checked{% endif %}> Puede cambiar turno</label>
+					<label class="user-scope-switch"><input type="checkbox" role="switch" name="puede_cambiar_sede" {% if u.puede_cambiar_sede %}checked{% endif %}> Puede cambiar sede</label>
 					<div class="settings-dialog-actions"><button type="submit">Guardar cambios</button><a class="btn-outline" href="#">Cancelar</a></div>
 				</form></td></tr>
 				{% else %}<tr><td colspan="8">Sin usuarios</td></tr>{% endfor %}

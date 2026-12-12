@@ -8,9 +8,9 @@
 		<h3>Listas pendientes</h3>
 		<div class="pedidos-list-scroll">
 			{% for pedido, sede, turno in pedido_rows %}
-			<a class="pedido-item {% if selected_pedido and selected_pedido.id_pedido == pedido.id_pedido %}active{% endif %}" href="{{ url_for('pedidos', pedido_id=pedido.id_pedido) }}">
+			<a class="pedido-item {% if selected_pedido and selected_pedido.id_pedido == pedido.id_pedido %}active{% endif %}" href="{{ url_for('pedidos', pedido_id=pedido.id_pedido, sede=requested_site) }}">
 				<strong>Lista #{{ pedido.id_pedido }}</strong>
-				<span>{{ pedido.fecha.strftime('%d/%m/%Y') if pedido.fecha else '-' }} / {{ sede.nombre_sede if sede else '-' }} / {{ turno.nombre_turno if turno else '-' }}</span>
+				<span>{{ pedido.fecha.strftime('%d/%m/%Y') if pedido.fecha else '-' }} / {{ sede.nombre_sede if sede else '-' }} / {{ turno_labels.get(pedido.id_pedido) or '-' }}</span>
 				<em>{{ pedido.estado_general }}</em>
 			</a>
 			{% else %}
