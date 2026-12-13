@@ -31,6 +31,8 @@ function element(tag) {
     get textContent() { return this._textContent + this.children.map(child => child.textContent).join(''); },
     append(...children) { children.forEach(child => { child.parentNode = this; this.children.push(child); }); },
     appendChild(child) { this.append(child); return child; },
+    prepend(child) { child.parentNode = this; this.children.unshift(child); },
+    replaceChildren() { this.textContent = ''; },
     addEventListener(name, callback) { listeners[name] = callback; },
     setAttribute(name, value) { this.attributes[name] = value; },
     click() { listeners.click?.(); this.onclick?.(); },
@@ -50,7 +52,7 @@ function browser(owner) {
   const timeoutDelays = [];
   const document = {
     body: element('body'),
-    getElementById: id => id === 'toast-region' ? toastRegion : null,
+    getElementById: id => id === 'toast-region' ? toastRegion : document.body.children.find(child => child.id === id),
     createElement: element,
     querySelectorAll: () => [],
     addEventListener() {},
@@ -135,16 +137,10 @@ function quantity(value) { const form = new FormData(); form.set('action','qty_s
     body: JSON.stringify({ section: 'partial', stage: 2, fields: { efectivo: 20 } }),
   });
   assert.equal((await cashier.local.rows()).length, 2);
-  assert.equal(cashier.toastRegion.children.length, 1, 'Queued changes should share one notification');
-  const pendingNotice = cashier.toastRegion.children[0];
-  assert.equal(pendingNotice.children[0].textContent, '2 cambios guardados localmente; se sincronizarán automáticamente.');
-  assert.equal(pendingNotice.children.length, 1, 'Normal sync notices should not open a review dialog');
-  assert.equal(cashier.document.body.children.length, 0);
-  assert(cashier.timeoutDelays.length > 0 && cashier.timeoutDelays.every(delay => delay === 5000));
+  assert.equal(cashier.toastRegion.children.length, 0, 'Local saves must not create floating notifications');
   cashier.navigator.onLine = true;
   await cashier.local.drain();
-  assert.equal(pendingNotice.children[0].textContent, '2 cambios sincronizados.');
-  assert.equal(cashier.document.body.children.length, 0);
+  assert.equal(cashier.toastRegion.children.length, 0);
 
   const first = browser('chef');
   const result = await first.local.save('/checklist', { body: quantity('3') });
@@ -213,16 +209,35 @@ function quantity(value) { const form = new FormData(); form.set('action','qty_s
   await reopened.local.drain();
   assert.equal((await reopened.local.rows()).length, 1, 'Conflicting changes stay reviewable');
   assert.equal((await reopened.local.rows())[0].blocked, true, 'A permanent server rejection should not retry noisily after reload');
-  const reviewNotice = reopened.toastRegion.children.find(item => item.children.length > 1);
+  const reviewNotice = reopened.document.getElementById('sync-validation').children.find(item => item.children.length > 1);
   assert(reviewNotice, 'A conflict should offer a temporary review action');
   reviewNotice.children[1].click();
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(reopened.document.body.children[0].tagName, 'DIALOG', 'Review is shown only after an explicit click');
+  assert.equal(reopened.document.body.children.at(-1).tagName, 'DIALOG', 'Review is shown only after an explicit click');
   const reopenedConflict = browser('chef');
   reopenedConflict.navigator.onLine = true;
   await reopenedConflict.local.drain();
   assert.equal((await reopenedConflict.local.rows())[0].blocked, true);
-  assert(reopenedConflict.toastRegion.children.some(item => item.children.length > 1), 'A blocked change should show one temporary review notice after reload');
+  assert(reopenedConflict.document.getElementById('sync-validation').children.some(item => item.children.length > 1), 'A blocked change should show one temporary review notice after reload');
   assert.equal(changes, 3);
+  const printer = browser('printer');
+  conflict = false;
+  const order = new FormData(); order.set('action', 'save_dispatch_line'); order.set('id_detalle', '17');
+  await printer.local.save('/pedidos', {body: order});
+  await assert.rejects(printer.local.flush(), /conexión de red/);
+  // An unrelated rejected operation must not block this order's print.
+  const unrelated = {id: randomUUID(), owner: 'printer', created: 1, date: '2026-10-15', url: 'https://example.test/arqueo', json: true, body: '{}', blocked: true, blockedMessage: 'Arqueo cerrado'};
+  records.set(unrelated.id, unrelated);
+  printer.navigator.onLine = true;
+  await printer.local.drain();
+  const scope = row => new URL(row.url).pathname === '/pedidos';
+  await Promise.all([printer.local.flush(scope), printer.local.flush(scope)]);
+  assert(!(await printer.local.rows()).some(scope), 'Print waits for its order to synchronize');
+  assert((await printer.local.rows()).some(row => row.id === unrelated.id), 'Unrelated pending records are preserved');
+  const income = browser('income');
+  const incomeForm = new FormData(); incomeForm.set('tipo_movimiento', 'ingreso'); incomeForm.set('importe', '10');
+  await income.local.saveExpense('/api/arqueo/comprobantes', incomeForm, null, {importe: 10});
+  await income.local.saveExpense('/api/arqueo/comprobantes', incomeForm, null, {importe: 10});
+  assert.equal((await browser('income').local.rows()).length, 2, 'Separate income records survive reload');
   console.log('Local-first: persistence, user isolation, reconnection, lost acknowledgments and conflicts passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

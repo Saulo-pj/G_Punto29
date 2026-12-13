@@ -40,6 +40,11 @@ class TestArqueoStages(unittest.TestCase):
 
 
     def post(self, section='partial', fields=None, stage=None, client=None, status=200):
+        if section == 'confirmar_operacion' and status == 200:
+            state = (client or self.cash).get('/api/arqueo/comprobantes?sede=2&turno=NOCHE&estado=1').json
+            for kind, key in [('egreso', 'egresos'), ('ingreso', 'ingresos')]:
+                if state['active_stage'] == 2 and not state[key + '_detallados_confirmados']:
+                    self.post('confirmar_detallado', {'tipo_movimiento': kind}, 2, client=client)
         payload = {'section': section, 'fields': fields or {}}
         if stage is not None:
             payload['stage'] = stage
@@ -51,6 +56,53 @@ class TestArqueoStages(unittest.TestCase):
     def operation(self):
         self.post('apertura', {'monto_inicial': 200})
         self.post(fields={'efectivo': 500, 'venta_sistema': 320, 'observaciones': 'Turno noche'}, stage=2)
+
+    def test_income_outbox_items_accumulate_replay_and_edit_before_explicit_close(self):
+        import uuid
+        self.post('apertura', {'monto_inicial': 200})
+        url = '/api/arqueo/comprobantes?sede=2&turno=NOCHE'
+        headers = {'X-CSRFToken': 'test-token'}
+        fields = {'tipo_movimiento': 'ingreso', 'concepto': 'Venta',
+                  'tipo_comprobante': 'Boleta', 'medio_pago': 'efectivo', 'importe': '12.00'}
+        ids = []
+        for _ in range(3):
+            payload = {'client_uuid': str(uuid.uuid4()), 'fields': fields}
+            saved = self.cash.post(url, json=payload, headers=headers)
+            self.assertEqual(saved.status_code, 201, saved.json)
+            ids.append(saved.json['item']['id'])
+            replayed = self.cash.post(url, json=payload, headers=headers)
+            self.assertEqual(replayed.json['item']['id'], ids[-1])
+        edited = self.cash.post(url, json={'client_uuid': str(uuid.uuid4()), 'fields': {
+            **fields, 'id_comprobante': str(ids[0]), 'importe': '15.00',
+        }}, headers=headers)
+        self.assertEqual(edited.status_code, 200, edited.json)
+        with self.app.app_context():
+            self.assertEqual(ArqueoComprobante.query.count(), 3)
+            self.assertEqual(db.session.get(ArqueoComprobante, ids[0]).importe, 15)
+        self.post('confirmar_detallado', {'tipo_movimiento': 'ingreso'}, 2)
+        rejected = self.cash.post(url, json={'client_uuid': str(uuid.uuid4()), 'fields': fields}, headers=headers)
+        self.assertEqual(rejected.status_code, 409)
+
+    def test_empty_detail_sections_require_explicit_closure(self):
+        self.operation()
+        self.post('confirmar_operacion', status=409)
+        with self.app.app_context():
+            closure = ArqueoCaja.query.one()
+            self.assertFalse(closure.egresos_detallados_confirmados)
+            self.assertFalse(closure.ingresos_detallados_confirmados)
+        self.post('confirmar_detallado', {'tipo_movimiento': 'egreso'}, 2)
+        self.post('confirmar_operacion', status=409)
+        self.post('confirmar_detallado', {'tipo_movimiento': 'ingreso'}, 2)
+        self.post('confirmar_operacion')
+
+    def test_partial_expense_snapshots_preserve_other_ids_for_admin(self):
+        self.post('apertura', {'monto_inicial': 200})
+        for item_id in ('a', 'b'):
+            self.post(fields={'gastos': [{'id': item_id, 'nombre': item_id, 'monto': 10}]},
+                      stage=2, client=self.general)
+        saved = self.post(fields={'gastos': [{'id': 'a', 'nombre': 'Editado', 'monto': 15}]},
+                          stage=2, client=self.general)
+        self.assertEqual({item['id']: item['monto'] for item in saved['gastos']}, {'a': 15, 'b': 10})
 
     def test_opening_empty_zero_and_persisted_readonly(self):
         self.post('apertura', status=400)
@@ -244,7 +296,7 @@ class TestArqueoStages(unittest.TestCase):
         rejected_income = self.cash.post(url, data={
             'accion': 'anular', 'id_comprobante': str(receipt_id),
         }, headers=headers)
-        self.assertEqual(rejected_income.status_code, 403)
+        self.assertEqual(rejected_income.status_code, 409)
 
     @patch('app._get_operation_date', return_value=datetime(2026, 9, 16, 12))
     def test_queued_expense_and_attachment_are_separately_idempotent(self, _):
@@ -373,9 +425,8 @@ class TestArqueoStages(unittest.TestCase):
         self.assertEqual(loaded['line_items'][1]['destino_nombre'], 'Barra nueva')
         suggestions = self.cash.get('/api/arqueo/catalogos?tipo=destino&q=Barra').json['items']
         self.assertTrue(any(item['label'] == 'Barra nueva' for item in suggestions))
-        for action in ('guardar', 'anular'):
-            sealed = self.cash.post(url, data={'accion': action, 'id_comprobante': str(response.json['item']['id'])}, headers={'X-CSRFToken': 'test-token'})
-            self.assertEqual(sealed.status_code, 403)
+        incomplete = self.cash.post(url, data={'accion': 'guardar', 'id_comprobante': str(response.json['item']['id'])}, headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(incomplete.status_code, 400, 'An open receipt is editable but still requires valid fields')
         rejected_pos = self.cash.post(url, data={
             'tipo_movimiento': 'egreso',
             'concepto': 'Compra',
@@ -673,7 +724,7 @@ class TestArqueoStages(unittest.TestCase):
             self.assertIn('var stageConfirmed = [false, true, true, true, false]', page)
             self.post('apertura', {'monto_inicial': 0}, status=409)
             self.post('editar_etapa', stage=2, client=self.general)
-            self.post(fields={'gastos': []}, stage=2, client=self.general, status=409)
+        self.post(fields={'gastos': []}, stage=2, client=self.general)
         with self.app.app_context():
             self.assertEqual(ArqueoCaja.query.one().fecha, date(2026, 9, 16))
             self.assertEqual(json.loads(ArqueoCaja.query.one().gastos_json)[0]['monto'], 30)
@@ -681,7 +732,7 @@ class TestArqueoStages(unittest.TestCase):
             session['app_date'] = '2026-09-17'
         self.assertIn('var activeStage = 1;', self.cash.get(self.url).get_data(as_text=True))
 
-    def test_legacy_historical_closure_is_readonly_for_cash_and_editable_by_admin_explicitly(self):
+    def test_historical_amounts_do_not_implicitly_close_an_open_register(self):
         with self.app.app_context():
             closure = ArqueoCaja(
                 id_sede=2, id_turno='NOCHE', id_usuario='cash', fecha=date(2026, 9, 16),
@@ -694,13 +745,12 @@ class TestArqueoStages(unittest.TestCase):
             db.session.commit()
         with patch('app._get_operation_date', return_value=datetime(2026, 9, 17)):
             page = self.cash.get(self.url).get_data(as_text=True)
-            self.assertIn('var activeStage = 4;', page)
-            self.assertIn('var stageConfirmed = [false, true, true, true, false]', page)
-            self.post(fields={'efectivo': 999}, stage=2, status=409)
+            self.assertIn('var activeStage = 2;', page)
+            self.assertIn('var stageConfirmed = [false, true, false, false, false]', page)
+            self.post(fields={'efectivo': 999}, stage=2)
             response = self.cash.post('/api/arqueo/comprobantes', data={'accion': 'guardar'},
                                       headers={'X-CSRFToken': 'test-token'})
-            self.assertEqual(response.status_code, 409)
-            self.post('editar_etapa', stage=2, client=self.general)
+            self.assertEqual(response.status_code, 400)
             result = self.post(fields={'efectivo': 510}, stage=2, client=self.general)
             self.assertEqual(result['resumen']['diferencia'], 10)
         with self.app.app_context():

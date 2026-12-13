@@ -16,7 +16,6 @@
   function catalog() {
     try { return JSON.parse(localStorage.getItem(catalogKey) || 'null'); } catch (_) { return null; }
   }
-  let changeNotice = null, changeNoticeTimer = null;
   const ready = new Promise((resolve, reject) => {
     const request = indexedDB.open('p29-local-v1', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('outbox', { keyPath: 'id' });
@@ -39,10 +38,16 @@
     return (await store('readonly', s => s.getAll())).filter(r => r.owner === owner).sort((a,b) => a.created - b.created);
   }
   function toast(text, action) {
-    const region = document.getElementById('toast-region');
-    if (!region) return;
+    let region = document.getElementById('sync-validation');
+    if (!region) {
+      region = document.createElement('div');
+      region.id = 'sync-validation';
+      region.setAttribute('role', 'alert');
+      (document.querySelector?.('main') || document.body).prepend(region);
+    }
+    region.replaceChildren();
     const item = document.createElement('div');
-    item.className = 'app-toast';
+    item.className = 'form-error';
     const message = document.createElement('span');
     message.textContent = text;
     item.append(message);
@@ -58,7 +63,7 @@
       item.append(button);
     }
     region.append(item);
-    setTimeout(() => item.remove(), 5000);
+
   }
   function describeChange(row) {
     const path = new URL(row.url, location.href).pathname;
@@ -116,53 +121,6 @@
       .map(labelField);
     const action = actionLabels[values.get('action')] || 'Guardó cambios';
     return `${moduleName} · ${action}${fields.length ? ` · ${[...new Set(fields)].join(', ')}` : ''}`;
-  }
-  function notifyChangeRecords(records) {
-    if (!records.length) return;
-    const region = document.getElementById('toast-region');
-    if (!region) return;
-    if (!changeNotice) {
-      const item = document.createElement('div');
-      item.className = 'app-toast';
-      item.setAttribute('role', 'status');
-      const message = document.createElement('span');
-      item.append(message);
-      region.append(item);
-      changeNotice = { item, message, records: new Map() };
-    }
-    records.forEach(record => {
-      const previous = changeNotice.records.get(record.id);
-      changeNotice.records.set(record.id, {
-        ...record,
-        status: record.status === 'synced' || (previous && previous.status === 'synced') ? 'synced' : 'pending',
-      });
-    });
-    const allRecords = [...changeNotice.records.values()];
-    const completed = allRecords.filter(record => record.status === 'synced').length;
-    const waiting = allRecords.length - completed;
-    if (!waiting) {
-      changeNotice.message.textContent = completed === 1 ? 'Cambio subido al servidor.' : `${completed} cambios sincronizados.`;
-    } else if (!completed) {
-      changeNotice.message.textContent = allRecords.length === 1
-        ? '🕒 Cambio guardado localmente; se sincronizará automáticamente.'
-        : `${allRecords.length} cambios guardados localmente; se sincronizarán automáticamente.`;
-    } else {
-      changeNotice.message.textContent = `${completed} sincronizados · ${waiting} pendientes.`;
-    }
-    if (changeNoticeTimer) clearTimeout(changeNoticeTimer);
-    changeNoticeTimer = setTimeout(() => {
-      if (changeNotice) changeNotice.item.remove();
-      changeNotice = null;
-      changeNoticeTimer = null;
-    }, 5000);
-  }
-  function notifyChanges(rows, status) {
-    notifyChangeRecords(rows.map(row => ({
-      id: row.id,
-      date: row.date,
-      description: describeChange(row),
-      status,
-    })));
   }
   async function status() {
     pending = (await rows()).length;
@@ -264,7 +222,6 @@
   async function queue(row) {
     await store('readwrite', s => s.put(row));
     void status().catch(() => {});
-    notifyChanges([row], 'pending');
     window.dispatchEvent(new CustomEvent('p29-outbox-changed'));
     if (navigator.onLine && !drainTimer) drainTimer = setTimeout(() => {
       drainTimer = null;
@@ -303,7 +260,6 @@
         const response = await replay(row, token);
         const data = await response.json();
         await store('readwrite', s => s.delete(row.id));
-        notifyChanges([row], 'synced');
         channel?.postMessage({ owner, type: 'receipt-updated' });
         window.dispatchEvent(new CustomEvent('p29-receipt-confirmed', { detail: { row, data } }));
       } catch (error) {
@@ -316,7 +272,13 @@
       }
     }
   }
-  async function drain() {
+  let drainPromise = null;
+  function drain(scope) {
+    if (drainPromise) return drainPromise.then(() => scope ? drain(scope) : undefined);
+    drainPromise = drainWork(scope).finally(() => { drainPromise = null; });
+    return drainPromise;
+  }
+  async function drainWork(scope) {
     if (running || onlineWrites || !navigator.onLine) return;
     running = true;
     const syncedRows = [];
@@ -334,8 +296,16 @@
           toast(error.message || 'Inicia sesión para sincronizar los cambios.');
           return;
         }
-        batch = batch.filter(row => !row.attachmentOnly);
-        while (!blocked && batch.length) {
+        batch = batch.filter(row => !row.attachmentOnly && (!scope || scope(row)));
+        for (const row of batch) {
+          if (row.blocked && correctKnownArqueoStage(row)) {
+            delete row.blocked;
+            delete row.blockedMessage;
+            await store('readwrite', s => s.put(row));
+            blocked = blockedNotified = false;
+          }
+        }
+        while ((scope || !blocked) && batch.length) {
           const row = batch[0];
           if (!navigator.onLine) break;
           if (row.blocked) {
@@ -374,7 +344,7 @@
                 toast(error.message, { label: 'Revisar', run: reviewPending });
                 break;
               }
-              batch = (await rows()).filter(candidate => !candidate.attachmentOnly);
+              batch = (await rows()).filter(candidate => !candidate.attachmentOnly && (!scope || scope(candidate)));
               continue;
             }
             let response;
@@ -401,10 +371,9 @@
                 if (attachment) s.put(attachment);
                 return s.delete(row.id);
               });
-              if (attachment) notifyChanges([attachment], 'pending');
               window.dispatchEvent(new CustomEvent('p29-receipt-confirmed', { detail: { row, data } }));
               syncedRows.push(row);
-              batch = (await rows()).filter(candidate => !candidate.attachmentOnly);
+              batch = (await rows()).filter(candidate => !candidate.attachmentOnly && (!scope || scope(candidate)));
               continue;
             }
             if (row.json) window.dispatchEvent(new CustomEvent('p29-arqueo-confirmed', { detail: { row, data: await response.json() } }));
@@ -431,14 +400,13 @@
           }
           await store('readwrite', s => s.delete(row.id));
           syncedRows.push(row);
-          batch = (await rows()).filter(candidate => !candidate.attachmentOnly);
+          batch = (await rows()).filter(candidate => !candidate.attachmentOnly && (!scope || scope(candidate)));
         }
-        await processAttachments(token, syncedRows);
+        if (!scope) await processAttachments(token, syncedRows);
       };
       if (navigator.locks) await navigator.locks.request('p29-outbox', work); else await work();
       if (syncedRows.length) {
         window.dispatchEvent(new CustomEvent('p29-outbox-changed'));
-        notifyChanges(syncedRows, 'synced');
         const changes = syncedRows.map(row => ({
           id: row.id, date: row.date, description: describeChange(row), status: 'synced',
         }));
@@ -459,7 +427,6 @@
       const token = window.CSRF_TOKEN || await freshToken();
       const response = await send(row, token);
       await validateResponse(response, row);
-      notifyChanges([row], 'synced');
       if (row.json) {
         window.dispatchEvent(new CustomEvent('p29-arqueo-confirmed', { detail: { row, data: await response.clone().json() } }));
       }
@@ -502,7 +469,8 @@
       body: JSON.stringify({ client_uuid: id, fields }), preview: { ...preview, id: 'pending-' + id },
     });
   }
-  async function flush() {
+  async function flush(scope) {
+    if (!navigator.onLine) throw new Error("Sin conexión de red. Conéctate para sincronizar e imprimir.");
     const until = Date.now() + 15000;
     while ((running || onlineWrites) && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 100));
     if (running || onlineWrites) throw new Error('Espera a que termine el guardado antes de imprimir.');
@@ -512,8 +480,9 @@
       new Promise(resolve => setTimeout(resolve, Math.max(until - Date.now(), 0))),
     ]);
     if (!onlineSavesFinished) throw new Error('Espera a que termine el guardado antes de imprimir.');
-    await drain();
-    if ((await rows()).some(row => !row.attachmentOnly)) throw new Error('Sincroniza los cambios pendientes antes de imprimir.');
+    await drain(scope);
+    const remaining = (await rows()).filter(row => !row.attachmentOnly && (!scope || scope(row)));
+    if (remaining.length) throw new Error(remaining.find(row => row.blockedMessage)?.blockedMessage || 'No se pudo conectar con el servidor para sincronizar e imprimir. Tus cambios siguen guardados localmente.');
   }
   window.LocalFirst = {
     save, saveExpense, catalog, drain, rows, toast, status, flush, refreshToken: freshToken,
@@ -570,8 +539,7 @@
       window.dispatchEvent(new CustomEvent('p29-receipts-refresh'));
       return;
     }
-    if (Array.isArray(event.data.changes) && event.data.changes.length) notifyChangeRecords(event.data.changes);
-    else toast('Datos actualizados en otra pestaña');
+
   });
   document.addEventListener('DOMContentLoaded', async () => {
     window.addEventListener('p29-synced', async () => {
@@ -646,7 +614,12 @@
       // Open immediately to keep the browser's popup permission tied to the click.
       const preview = window.open('about:blank', '_blank');
       try {
-        await flush();
+        const detailIds = new Set(Array.from(document.querySelectorAll('.pedido-line-form')).map(line => line.elements.id_detalle.value));
+        await flush(row => {
+          if (new URL(row.url, location.href).pathname !== '/pedidos' || row.date !== window.OPERATION_DATE) return false;
+          const values = new Map(row.body);
+          return detailIds.has(values.get('id_detalle'));
+        });
         const target = new URL(form.action, location.href);
         target.searchParams.set('formato', form.elements.formato.value);
         document.querySelectorAll('.pedido-line-form').forEach(line => {

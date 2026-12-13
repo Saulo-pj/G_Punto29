@@ -266,7 +266,7 @@
 		<button type="button" id="new-detailed-expense" class="btn-outline is-active" role="tab" aria-selected="true" aria-controls="detailed-expense-panel" data-receipt-view="egreso" data-stage-view-control><span>+ Egreso Detallado</span></button>
 		<button type="button" id="new-detailed-income" class="btn-outline" role="tab" aria-selected="false" aria-controls="detailed-income-panel" data-receipt-view="ingreso" data-stage-view-control><span>+ Ingreso Rápido</span></button>
 	</div>
-	<span class="arqueo-role-indicator"><i aria-hidden="true"></i> Rol: {{ "Admin" if is_admin_general else "Cajero (Bloqueado)" }}</span>
+	<span class="arqueo-role-indicator"><i aria-hidden="true"></i> Rol: {{ "Admin" if is_admin_general else "Caja" }}</span>
 	<p id="receipt-edit-lock-help" class="muted" role="status" aria-live="polite" hidden></p>
 	<section id="detailed-expense-panel" class="card arqueo-detail-panel quick-legacy-ledger" role="tabpanel" aria-labelledby="new-detailed-expense" data-receipt-panel="egreso">
 		<div class="arqueo-detail-panel-heading">
@@ -1998,7 +1998,7 @@
 						? (typeof item.id === 'number' ? 'Sellado' : '🕒 Pendiente') : 'Anulado';
 					actions.appendChild(status);
 					if (item.estado === 'activo' && typeof item.id === 'number' && canEditReceipts &&
-						{{ 'true' if is_admin_general else 'false' }} && canEditReceiptKind(item.tipo_movimiento)) {
+						canEditReceiptKind(item.tipo_movimiento)) {
 						var editButton = document.createElement('button');
 						editButton.type = 'button';
 						editButton.className = 'btn-outline';
@@ -3265,12 +3265,8 @@
 						return;
 					}
 					var kind = button.dataset.confirmDetail;
-					if (kind === 'egreso' && hasPendingExpense()) {
-						showErrorToast('Espera a que se sincronicen los egresos pendientes antes de confirmar.');
-						return;
-					}
 					button.disabled = true;
-					postArqueoAction('confirmar_detallado', 2, {tipo_movimiento: kind}).then(function (result) {
+					Promise.resolve(window.LocalFirst ? window.LocalFirst.flush() : null).then(function () { return postArqueoAction('confirmar_detallado', 2, {tipo_movimiento: kind}); }).then(function (result) {
 						detailedExpensesClosed = Boolean(result.egresos_detallados_confirmados);
 						detailedIncomeClosed = Boolean(result.ingresos_detallados_confirmados);
 						updateStagePanels(false);
@@ -3506,7 +3502,6 @@
 						.then(function (result) {
 							var existingId = Number(data.get('id_comprobante'));
 							var preview = Object.assign({}, optimisticReceipts[0], {id: 'pending-' + result.id});
-							modal.hidden = true;
 							form.reset();
 							if (expenseGridRows) expenseGridRows.replaceChildren();
 							clearReceiptAttachment();
@@ -3523,14 +3518,15 @@
 							saveButton.disabled = false;
 							syncReceiptEditorAccess();
 							updateStagePanels(false);
+							if (canEditReceiptKind(movementKind)) openMovement(movementKind);
 						});
 					return;
 				}
 				renderReceipts(previousReceipts.concat(optimisticReceipts));
 				setStatus('Guardando en segundo plano. Puedes continuar usando la pantalla; no cierres la página hasta que se confirme.');
-				modal.hidden = true;
 
-				function sendReceipt(formData, attachment) {
+				function sendReceipt(formData, attachment, preview) {
+					if (window.LocalFirst) return window.LocalFirst.saveExpense(receiptApiUrl, formData, attachment, preview || {}).then(function (result) { return result; });
 					var isImage = attachment && ['image/jpeg', 'image/png', 'image/webp'].indexOf(attachment.type) !== -1;
 					return Promise.resolve().then(function () {
 						return isImage && window.comprimirImagen
@@ -3553,7 +3549,7 @@
 
 				var savedIncomeRows = 0;
 				var saveOperation = movementKind === 'ingreso'
-					? incomeRows.reduce(function (chain, row) {
+					? incomeRows.reduce(function (chain, row, index) {
 						return chain.then(function () {
 							var rowData = new FormData(form);
 							rowData.set('tipo_movimiento', 'ingreso');
@@ -3568,7 +3564,9 @@
 							rowData.set('quitar_adjunto', row.dataset.removeAttachment === 'true' ? '1' : '0');
 							rowData.delete('line_items_json');
 							var rowFile = row.receiptAttachment || row.querySelector('.income-line-file').files[0] || null;
-							return sendReceipt(rowData, rowFile).then(function (result) {
+							if (row.dataset.queuedId) return {};
+							return sendReceipt(rowData, rowFile, optimisticReceipts[index]).then(function (result) {
+								if (result.queued) row.dataset.queuedId = result.id;
 								if (result.item && result.item.id) row.dataset.savedId = String(result.item.id);
 								savedIncomeRows += 1;
 								return result;
@@ -3593,6 +3591,7 @@
 						clearReceiptAttachment();
 						setReceiptStatus('', false);
 						updateStagePanels(false);
+						if (canEditReceiptKind(movementKind)) openMovement(movementKind);
 						if (result.warning) {
 							setStatus(result.warning);
 							showErrorToast(result.warning);
@@ -3730,35 +3729,17 @@
 			if (saveStatus) saveStatus.textContent = message;
 		}
 
-		function showSuccessToast(message) {
-			if (window.LocalFirst) {
-				window.LocalFirst.toast(message || '¡Se guardó la caja con éxito!');
-				return;
-			}
-			var toast = document.getElementById('cierre-success-toast');
-			if (!toast) return;
-			var defaultMessage = '¡Se guardó la caja con éxito!';
-			toast.textContent = message || defaultMessage;
-			toast.classList.add('is-visible');
-			window.setTimeout(function () {
-				toast.classList.remove('is-visible');
-				toast.textContent = defaultMessage;
-			}, 5000);
-		}
-
+		function showSuccessToast(message) { setStatus(message); }
 		function showErrorToast(message) {
-			if (window.LocalFirst) {
-				window.LocalFirst.toast(message);
-				return;
+			var banner = document.getElementById('arqueo-validation-error');
+			if (!banner) {
+				banner = document.createElement('div');
+				banner.id = 'arqueo-validation-error';
+				banner.className = 'form-error';
+				banner.setAttribute('role', 'alert');
+				(document.querySelector('.arqueo-page') || document.querySelector('main') || document.body).prepend(banner);
 			}
-			var region = document.getElementById('toast-region');
-			if (!region) return;
-			var toast = document.createElement('div');
-			toast.className = 'app-toast';
-			toast.setAttribute('role', 'alert');
-			toast.textContent = message;
-			region.appendChild(toast);
-			window.setTimeout(function () { toast.remove(); }, 5000);
+			banner.textContent = message;
 		}
 
 		function renderProgress() {
@@ -3850,10 +3831,8 @@
 			document.querySelectorAll('[data-confirm-detail]').forEach(function (button) {
 				var kind = button.dataset.confirmDetail;
 				var confirmed = kind === 'egreso' ? detailedExpensesClosed : detailedIncomeClosed;
-				var ready = kind === 'egreso' ? detailedExpensesReady : detailedIncomeReady;
-				var hasActive = kind === 'egreso' ? detailedExpensesHaveActive : detailedIncomeHasActive;
-				button.hidden = confirmed || ready || !canEditStage(2) || !hasActive;
-				button.disabled = confirmed || ready || !canEditStage(2) || !hasActive || receiptSaveState !== 'idle' ||
+				button.hidden = confirmed || !canEditStage(2);
+				button.disabled = confirmed || !canEditStage(2) || receiptSaveState !== 'idle' ||
 					(kind === 'egreso' && detailedReceipts.some(function (item) { return item.tipo_movimiento === 'egreso' && typeof item.id !== 'number'; }));
 			});
 			var expenseConfirmationStatus = document.getElementById('expense-confirmation-status');
@@ -3943,22 +3922,14 @@
 			}, 3000);
 		}
 
-		function showArqueoValidationToast(message) {
-			var region = document.getElementById('toast-region') || document.body;
-			var toast = document.createElement('div');
-			toast.className = 'app-toast arqueo-validation-toast';
-			toast.setAttribute('role', 'alert');
-			toast.textContent = message;
-			region.appendChild(toast);
-			window.setTimeout(function () { toast.remove(); }, 5000);
-		}
+		function showArqueoValidationToast(message) { showErrorToast(message); }
 
 		function validarArqueoYContinuar() {
 			var posInput = document.getElementById('venta_sistema');
 			var channelNames = ['pos_tarjetas', 'yape', 'plin', 'efectivo'];
 			var channelInput = function (name) { return document.getElementById(name); };
-			if (!detailedExpensesReady || !detailedIncomeReady) {
-				var pendingKind = !detailedExpensesReady ? 'egreso' : 'ingreso';
+			if (!detailedExpensesClosed || !detailedIncomeClosed) {
+				var pendingKind = !detailedExpensesClosed ? 'egreso' : 'ingreso';
 				var pendingButton = document.querySelector('[data-confirm-detail="' + pendingKind + '"]');
 				showArqueoValidationToast('Confirma los comprobantes detallados pendientes antes de continuar.');
 				focusArqueoIssue(pendingButton || document.getElementById(pendingKind === 'egreso'
@@ -4153,12 +4124,6 @@
 
 		function updateGastosState(gastosList) {
 			if (!Array.isArray(gastosList) || !gastosList.length) return;
-			if (isAdminGeneral) {
-				list.querySelectorAll('.gasto-item').forEach(function (row, idx) {
-					if (gastosList[idx]) row.dataset.gastoId = gastosList[idx].id || ('gasto-' + idx);
-				});
-				return;
-			}
 			gastosList.forEach(function (g, idx) {
 				// Los gastos pueden omitirse, eliminarse u ordenarse: nunca asociarlos por posición.
 				var row = list.querySelector('.gasto-item[data-gasto-id="' + g.id + '"]');
@@ -4287,7 +4252,7 @@
 			return fetch(arqueoUrl, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': window.CSRF_TOKEN || '' },
-				body: JSON.stringify({ section: 'partial', stage: selectedStage, event: eventName, fields: fields })
+				body: JSON.stringify({ section: 'partial', stage: Object.keys(fields).every(function (name) { return ['efectivo_entregado', 'efectivo_dejado_caja_real'].includes(name); }) ? 3 : (Object.keys(fields).every(function (name) { return name === 'monto_inicial'; }) ? 1 : 2), event: eventName, fields: fields })
 			}).then(function (response) {
 				if (response.queued) return { queued: true };
 				return response.json().then(function (data) {
@@ -4309,8 +4274,10 @@
 				renderHistorial(data.logs);
 				updateSummary();
 				renderProgress();
-				clearPersistedArqueoFields(fields);
-				if (dirtyRevision === sentRevision) dirtyFields.clear();
+				if (dirtyRevision === sentRevision) {
+					clearPersistedArqueoFields(fields);
+					dirtyFields.clear();
+				}
 				setStatus('');
 			}).catch(function (error) {
 				setStatus('');
@@ -4796,9 +4763,6 @@
 				});
 			});
 			if (Array.isArray(fields.gastos)) {
-				list.querySelectorAll('.gasto-item').forEach(function (item) {
-					if (item.dataset.locked !== 'true' && !fields.gastos.some(function (g) { return g.id === item.dataset.gastoId; })) item.remove();
-				});
 				fields.gastos.forEach(function (g) {
 					var item = Array.from(list.querySelectorAll('.gasto-item')).find(function (item) { return item.dataset.gastoId === g.id; });
 					if (!item && !addBtn.disabled) { addBtn.click(); item = list.lastElementChild; item.dataset.gastoId = g.id; }

@@ -253,7 +253,7 @@ function visible(stage) {
   assert(!d.querySelector('#arqueo-confirm-operation').disabled,
     'Continue should stay enabled while its click performs validation');
   await click('#arqueo-confirm-operation');
-  assert.match(d.querySelector('.arqueo-validation-toast').textContent, /Confirma los comprobantes detallados/);
+  assert.match(d.querySelector('#arqueo-validation-error').textContent, /Confirma los comprobantes detallados/);
   assert.equal(d.activeElement, d.querySelector('[data-confirm-detail="egreso"]'),
     'A failed validation should focus the first pending operation');
   assert.equal(d.querySelector('[data-receipt-view="egreso"]').getAttribute('aria-selected'), 'true');
@@ -420,8 +420,8 @@ function visible(stage) {
   let finishCompression;
   w.comprimirImagen = file => new Promise(resolve => { finishCompression = () => resolve(file); });
   d.querySelector('#arqueo-comprobante-form').dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
-  assert(d.getElementById('arqueo-comprobante-editor').hidden,
-    'The inline form should collapse while image optimization runs');
+  assert(!d.getElementById('arqueo-comprobante-editor').hidden,
+    'The entry form must remain visible while saving');
   assert.match(d.getElementById('arqueo-save-status').textContent, /segundo plano/);
   assert.equal(receiptPosts, 0, 'Upload should wait for background optimization');
   await tick();
@@ -584,7 +584,7 @@ function visible(stage) {
     d.defaultView.localStorage.key(index).startsWith('punto29.arqueo.draft.v1:')),
   'Typing an operation amount should create a scoped local recovery draft');
   await click('#arqueo-confirm-operation');
-  const validationToasts = d.querySelectorAll('.arqueo-validation-toast');
+  const validationToasts = d.querySelectorAll('#arqueo-validation-error');
   assert.match(validationToasts[validationToasts.length - 1].textContent, /monto mayor a 0 en al menos un canal/);
   assert(requests.some(request => request.section === 'partial' && request.fields.venta_sistema === '320'),
     'Continue should save a typed POS amount before reporting the missing income channel');

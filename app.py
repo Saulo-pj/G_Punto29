@@ -931,65 +931,23 @@ def _process_arqueo_save(
 			current_gastos = []
 		current_gastos, _ = _normalizar_gastos_arqueo(current_gastos)
 
-		if is_admin_general or can_edit_confirmed_stage:
-			new_gastos_list = []
-			for idx, item in enumerate(incoming):
-				monto = _safe_float(item.get('monto'), 0.0)
-				nombre = str(item.get('nombre') or '').strip()
-				tipo = str(item.get('tipo') or 'Otros').strip()
-				if monto > 0 or nombre:
-					item_id = str(item.get('id') or f'gasto-{uuid.uuid4().hex}')
-					new_gastos_list.append({
-						'id': item_id,
-						'tipo': tipo,
-						'nombre': nombre,
-						'monto': monto if _gasto_has_amount(item) else None,
-						'bloqueado': _gasto_has_amount(item),
-					})
-			cierre.gastos_json = json.dumps(new_gastos_list, ensure_ascii=True)
-			gastos_antes, gastos_despues = _cambios_gastos_arqueo(current_gastos, new_gastos_list)
-			if gastos_antes or gastos_despues:
-				_audit('gastos', gastos_antes, gastos_despues)
-		else:
-			# Los borradores omitidos se pueden quitar; los gastos confirmados se conservan.
-			incoming_ids = {str(item.get('id')) for item in incoming if item.get('id') is not None}
-			by_id = {str(item.get('id')): dict(item) for item in current_gastos
-				if item.get('id') is not None and (item.get('bloqueado') or str(item.get('id')) in incoming_ids)}
-			for idx, item in enumerate(incoming):
-				monto = _safe_float(item.get('monto'), 0.0)
-				nombre = str(item.get('nombre') or '').strip()
-				tipo = str(item.get('tipo') or 'Otros').strip()
-				if monto <= 0 and not nombre:
-					continue
-				item_id = str(item.get('id') or f'gasto-{uuid.uuid4().hex[:8]}')
-				if item_id in by_id:
-					existing = by_id[item_id]
-					if existing.get('bloqueado'):
-						# Sólo la propina puede aumentar y únicamente antes del cierre definitivo.
-						if existing.get('tipo') == 'Propina' and not cierre.efectivo_dejado_guardado:
-							prev_monto = _safe_float(existing.get('monto'), 0.0)
-							if monto >= prev_monto:
-								existing['monto'] = monto
-								if nombre:
-									existing['nombre'] = nombre
-					else:
-						existing['tipo'] = tipo
-						existing['nombre'] = nombre
-						existing['monto'] = monto if _gasto_has_amount(item) else None
-						existing['bloqueado'] = _gasto_has_amount(item)
-				else:
-					by_id[item_id] = {
-						'id': item_id,
-						'tipo': tipo,
-						'nombre': nombre,
-						'monto': monto if _gasto_has_amount(item) else None,
-						'bloqueado': _gasto_has_amount(item),
-					}
-			cierre.gastos_json = json.dumps(list(by_id.values()), ensure_ascii=True)
-			gastos_finales = list(by_id.values())
-			gastos_antes, gastos_despues = _cambios_gastos_arqueo(current_gastos, gastos_finales)
-			if gastos_antes or gastos_despues:
-				_audit('gastos', gastos_antes, gastos_despues)
+		# A partial save is an upsert by stable ID, never a replacement snapshot.
+		by_id = {str(item['id']): dict(item) for item in current_gastos}
+		for item in incoming:
+			item_id = str(item.get('id') or f'gasto-{uuid.uuid4().hex}')
+			if item.get('deleted'):
+				by_id.pop(item_id, None)
+				continue
+			by_id[item_id] = {
+				'id': item_id, 'tipo': str(item.get('tipo') or 'Otros').strip(),
+				'nombre': str(item.get('nombre') or '').strip(),
+				'monto': _safe_float(item.get('monto'), 0.0) if _gasto_has_amount(item) else None,
+				'bloqueado': False,
+			}
+		cierre.gastos_json = json.dumps(list(by_id.values()), ensure_ascii=True)
+		gastos_antes, gastos_despues = _cambios_gastos_arqueo(current_gastos, list(by_id.values()))
+		if gastos_antes or gastos_despues:
+			_audit('gastos', gastos_antes, gastos_despues)
 
 	sede_obj = Sede.query.get(target_sede_id)
 	expected_base = _safe_float(sede_obj.monto_inicial_base_esperado if sede_obj else 0.0)
@@ -1289,7 +1247,7 @@ def _arqueo_scope(user, values):
 
 def _arqueo_readonly(user, closure, day):
 	return user.rol_nombre != 'admin_general' and (
-		day < _get_operation_date().date()
+		(day < _get_operation_date().date() and not closure)
 		or bool(closure and (closure.cerrado_en or closure.id_usuario != user.id_usuario))
 	)
 
@@ -1325,24 +1283,9 @@ def _can_edit_arqueo_stage(user):
 
 def _arqueo_active_stage(cierre, is_historical=False):
 	if cierre:
-		infer_legacy_historical_stage = bool(is_historical and not cierre.apertura_confirmada_en)
 		if cierre.cerrado_en or cierre.efectivo_dejado_guardado:
 			return 4
-		if cierre.efectivo_entregado_guardado:
-			return 3
-		if cierre.seccion_1_guardada:
-			return 3
-		if infer_legacy_historical_stage and _safe_float(cierre.efectivo_dejado_caja_real, 0.0) != 0:
-			return 4
-		if infer_legacy_historical_stage and (
-			_safe_float(cierre.efectivo_entregado, 0.0) != 0
-			or cierre.venta_sistema_guardada
-			or any(_safe_float(getattr(cierre, field), 0.0) != 0 for field in (
-				'pos_tarjetas', 'yape', 'plin', 'efectivo', 'venta_sistema',
-			))
-			or bool((cierre.gastos_json or '').strip() not in {'', '[]'})
-			or bool((cierre.observaciones or '').strip())
-		):
+		if cierre.efectivo_entregado_guardado or cierre.seccion_1_guardada:
 			return 3
 		if cierre.apertura_confirmada_en or _arqueo_has_legacy_progress(cierre):
 			return 2
@@ -1351,7 +1294,7 @@ def _arqueo_active_stage(cierre, is_historical=False):
 
 def _arqueo_detail_confirmations(cierre, is_historical=False):
 	legacy_operation_confirmed = bool(
-		cierre and _arqueo_active_stage(cierre, is_historical) > 2
+		cierre and cierre.cerrado_en
 	)
 	return {
 		'egresos': bool(cierre and (cierre.egresos_detallados_confirmados or legacy_operation_confirmed)),
@@ -5386,7 +5329,7 @@ def create_app():
 			client_uuid = payload.get('client_uuid') if isinstance(payload, dict) else None
 			if (not isinstance(client_uuid, str) or not re.fullmatch(r'[a-f0-9-]{36}', client_uuid)
 					or not isinstance(fields, dict) or any(not isinstance(value, str) for value in fields.values())
-					or fields.get('tipo_movimiento') != 'egreso' or fields.get('accion', 'guardar') != 'guardar'):
+					or fields.get('tipo_movimiento') not in ('egreso', 'ingreso') or fields.get('accion', 'guardar') != 'guardar'):
 				return jsonify(ok=False, message='Egreso pendiente inválido.'), 400
 			form = MultiDict(fields)
 		values = CombinedMultiDict([request.args, form])
@@ -5456,7 +5399,7 @@ def create_app():
 			item = db.session.get(ArqueoComprobante, origin.resultado_id, with_for_update=True) if (
 				origin and origin.id_usuario == current_user.id_usuario and origin.resultado_id
 			) else None
-			if not cierre or not item or item.id_arqueo != cierre.id_arqueo or item.tipo_movimiento != 'egreso' or item.estado != 'activo':
+			if not cierre or not item or item.id_arqueo != cierre.id_arqueo or item.estado != 'activo':
 				return jsonify(ok=False, message='El egreso asociado ya no está disponible.'), 409
 			attachment_uuid = form.get('client_uuid', '')
 			if not re.fullmatch(r'[a-f0-9-]{36}', attachment_uuid):
@@ -5538,8 +5481,8 @@ def create_app():
 		existing_id = form.get('id_comprobante', '').strip()
 		item = None
 		if existing_id:
-			if not is_admin:
-				return jsonify({'ok': False, 'message': 'Comprobante sellado. Solo Admin puede editar o anular.'}), 403
+			if not current_user.can_write('arqueo', 'update'):
+				return jsonify({'ok': False, 'message': 'No tienes permiso para editar comprobantes.'}), 403
 			if not existing_id.isdigit() or not cierre:
 				return jsonify({'ok': False, 'message': 'El comprobante no pertenece a este cierre.'}), 404
 			item = ArqueoComprobante.query.filter_by(
@@ -6274,25 +6217,11 @@ def create_app():
 					saved_fields = set()
 				if stage == 2:
 					detail_readiness = _arqueo_detail_readiness(cierre, is_historical)
-					if not all(item['ready'] for item in detail_readiness.values()):
+					if not all(item['confirmed'] for item in detail_readiness.values()):
 						return jsonify({
 							'ok': False,
-							'message': 'Confirma los egresos e ingresos que tienen comprobantes antes de continuar.',
+							'message': 'Confirma el cierre de egresos y el cierre de ingresos detallados antes de continuar, incluso si no tienen movimientos.',
 						}), 409
-					for kind, confirmation_field, audit_field in (
-						('egresos', 'egresos_detallados_confirmados', 'egresos_detallados'),
-						('ingresos', 'ingresos_detallados_confirmados', 'ingresos_detallados'),
-					):
-						if not detail_readiness[kind]['confirmed']:
-							setattr(cierre, confirmation_field, True)
-							_audit_arqueo_event_with_user(
-								cierre,
-								'DETALLADO_SIN_REGISTROS',
-								audit_field,
-								None,
-								datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
-								current_user.id_usuario,
-							)
 					has_saved_positive_channel = any(
 						field in saved_fields and _safe_float(getattr(cierre, field), 0.0) > 0
 						for field in ('pos_tarjetas', 'yape', 'plin', 'efectivo')
@@ -6352,7 +6281,7 @@ def create_app():
 				if cierre.etapa_edicion == 2:
 					existing_ids = {str(item.get('id')) for item in _safe_json_list(cierre.gastos_json)}
 					incoming_ids = [str(item.get('id')) for item in gastos]
-					if not existing_ids.issubset(incoming_ids) or len(incoming_ids) != len(set(incoming_ids)):
+					if len(incoming_ids) != len(set(incoming_ids)):
 						return jsonify({'ok': False, 'message': 'Conserva los identificadores y registros de gastos históricos.'}), 409
 			for name, value in fields.items():
 				if name in {'observaciones', 'gastos'} or value in ('', None):

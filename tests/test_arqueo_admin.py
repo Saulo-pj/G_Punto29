@@ -26,6 +26,9 @@ class TestArqueoAdmin(unittest.TestCase):
         cls.template = (Path(__file__).resolve().parents[1] / 'templates/dashboard/arqueo_caja.html').read_text(encoding='utf-8')
 
     def setUp(self):
+        clock = patch('app._get_operation_date', return_value=datetime(2026, 9, 16, 12))
+        clock.start()
+        self.addCleanup(clock.stop)
         with self.app.app_context():
             db.drop_all()
             db.create_all()
@@ -540,9 +543,9 @@ class TestArqueoAdmin(unittest.TestCase):
         expense['monto'] = '19.50'
         saved = self.autosave({'gastos': [expense]})
         self.assertEqual(saved['gastos'][0]['monto'], 19.50)
-        self.assertTrue(saved['gastos'][0]['bloqueado'])
+        self.assertFalse(saved['gastos'][0]['bloqueado'])
         saved = self.save(self.sala, '/arqueo', {'gastos': [expense]})
-        self.assertTrue(saved['gastos'][0]['bloqueado'])
+        self.assertFalse(saved['gastos'][0]['bloqueado'])
 
     def test_autosave_does_not_confirm_or_close_cash_delivery(self):
         self.save(self.sala, '/arqueo', {'efectivo': '200', 'venta_sistema': '200'})
@@ -557,14 +560,15 @@ class TestArqueoAdmin(unittest.TestCase):
         result = self.action('confirmar_cierre')
         self.assertTrue(result['closure_complete'])
 
-    def test_draft_expense_can_be_removed_but_confirmed_expense_is_preserved(self):
+    def test_omitted_expenses_survive_and_deletion_requires_explicit_id(self):
         confirmed = {'id': 'confirmed', 'tipo': 'Comida', 'nombre': 'Cena', 'monto': '20'}
         self.save(self.sala, '/arqueo', {'gastos': [confirmed]})
         draft = {'id': 'draft', 'tipo': 'Otros', 'nombre': 'En proceso', 'monto': ''}
         self.autosave({'gastos': [confirmed, draft]})
         saved = self.autosave({'gastos': []})
+        self.assertEqual([g['id'] for g in saved['gastos']], ['confirmed', 'draft'])
+        saved = self.autosave({'gastos': [{'id': 'draft', 'deleted': True}]})
         self.assertEqual([g['id'] for g in saved['gastos']], ['confirmed'])
-        self.assertTrue(saved['gastos'][0]['bloqueado'])
 
     def test_autosave_changes_active_channels_and_saves_allowed_tip_increase(self):
         tip = {'id': 'tip', 'tipo': 'Propina', 'nombre': 'Propina', 'monto': '10'}
@@ -578,11 +582,11 @@ class TestArqueoAdmin(unittest.TestCase):
         saved = self.save(self.sala, '/arqueo', {'gastos': [tip]})
         self.assertEqual(saved['gastos'][0]['monto'], 155)
 
-    def test_admin_autosave_preserves_expense_confirmation(self):
+    def test_admin_autosave_does_not_close_expenses(self):
         expense = {'id': 'confirmed', 'tipo': 'Comida', 'nombre': 'Cena', 'monto': '20'}
         self.save(self.sala, '/arqueo', {'gastos': [expense]})
         saved = self.autosave({'gastos': [expense]}, client=self.general, url='/arqueo?sede=2&turno=NOCHE')
-        self.assertTrue(saved['gastos'][0]['bloqueado'])
+        self.assertFalse(saved['gastos'][0]['bloqueado'])
 
     def test_typing_schedules_five_minute_draft_without_saving_on_focus(self):
         body = self.template.split('function markDirty(name) {', 1)[1].split("document.querySelectorAll('input, select, textarea')", 1)[0]
@@ -621,6 +625,7 @@ class TestArqueoAdmin(unittest.TestCase):
             function setStatus() {}
             function lockSavedFields() {}
             function updateGastosState() {}
+            function clearPersistedArqueoFields() {}
             function renderHistorial() {}
             function updateSummary() {}
             function renderProgress() {}
