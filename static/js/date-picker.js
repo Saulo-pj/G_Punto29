@@ -17,9 +17,22 @@
 	const monthFormatter = new Intl.DateTimeFormat('es-PE', { month: 'long', year: 'numeric' });
 	const dateFormatter = new Intl.DateTimeFormat('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 	const accessibleDateFormatter = new Intl.DateTimeFormat('es-PE', { dateStyle: 'full' });
-	const today = parseDate(input.dataset.today) || new Date();
-	const limit = input.max;
-	const unavailable = value => Boolean(limit && (value > limit || (value === limit && input.dataset.blockTomorrow === '1')));
+	function limaToday() {
+		const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+		const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+		return parseDate(`${values.year}-${values.month}-${values.day}`);
+	}
+	let today = limaToday();
+	let limit = input.max;
+	function refreshToday() {
+		today = limaToday();
+		if (limit) {
+			limit = dateValue(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+			input.max = limit;
+		}
+	}
+	refreshToday();
+	const unavailable = value => Boolean(limit && value > limit);
 	let selectedDate = parseDate(input.value) || new Date(today.getFullYear(), today.getMonth(), today.getDate());
 	let viewDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
 
@@ -86,6 +99,7 @@
 	}
 
 	function openCalendar() {
+		refreshToday();
 		viewDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
 		popover.hidden = false;
 		trigger.setAttribute('aria-expanded', 'true');
@@ -126,7 +140,7 @@
 		});
 	});
 
-	todayButton.addEventListener('click', () => selectDate(new Date()));
+	todayButton.addEventListener('click', () => { refreshToday(); selectDate(today); });
 
 	daysContainer.addEventListener('keydown', event => {
 		const currentButton = event.target.closest('button[data-date]');

@@ -22,7 +22,9 @@ async function submitAsync(form, formData) {
 		credentials: 'same-origin',
 	});
 	if (!response.ok || response.redirected || response.status !== 204) {
-		throw new Error('No se pudo guardar.');
+		let message = 'No se pudo guardar.';
+		try { message = (await response.json()).message || message; } catch (_) {}
+		throw new Error(message);
 	}
 }
 
@@ -163,6 +165,10 @@ function persistPedidoDraft() {
 }
 
 function restorePedidoDraft() {
+	if (['Enviado', 'Finalizado'].includes(document.querySelector('.pedidos-detail-card')?.dataset.estado)) {
+		try { localStorage.removeItem(pedidoDraftKey()); } catch (_) {}
+		return;
+	}
 	let lines;
 	try { lines = JSON.parse(localStorage.getItem(pedidoDraftKey()) || 'null'); } catch (_) {}
 	if (!Array.isArray(lines)) return;

@@ -1475,11 +1475,11 @@ def _apply_checklist_quantity(user, selected_date, form, values, check_expected=
 		if values.get('f_user'):
 			query = query.filter(DetallePedido.id_usuario == values['f_user'])
 	row = query.with_for_update().first()
-	if check_expected and not row:
+	if not row:
 		abort(409, description='La línea ya no está disponible en esta lista.')
 	if row:
 		detail, order = row
-		if user.rol_nombre == 'cocinero' and _checklist_warehouse_locked(order):
+		if action != 'confirm_item' and user.rol_nombre == 'cocinero' and _checklist_warehouse_locked(order):
 			abort(409, description='Bloqueado por Almacén. La lista está disponible solo para consulta.')
 		if action == 'confirm_item':
 			if detail.estado_sede == 'Recibido':
@@ -1528,7 +1528,7 @@ def _save_checklist_quantity(user, selected_date):
 	db.session.commit()
 	if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
 		return ('', 204)
-	return redirect(url_for('checklist', tab='list', pedido_id=request.values.get('pedido_id'), f_user=request.values.get('f_user')))
+	return redirect(url_for('checklist', tab=request.form.get('next_tab', 'list'), fecha=selected_date.isoformat(), pedido_id=request.values.get('pedido_id'), f_user=request.values.get('f_user')))
 
 
 def _pedido_turno_label(turno):
@@ -1555,21 +1555,15 @@ def _deduplicate_pedido_products(items):
 def _checklist_date_error(user, day, writing=False):
 	today = _get_operation_date().date()
 	if writing and user.rol_nombre in {'admin_sala', 'cocinero'} and day < today:
-		return 'Las listas de días pasados están disponibles solo para consulta.'
+		order = _get_visible_checklist(user, day)
+		if (not order or order.estado_general not in {'Pendiente', 'Enviado'}
+			or order.id_sede != user.id_sede or order.id_turno != user.id_turno):
+			return 'Las listas de días pasados están disponibles solo para consulta.'
 	if user.rol_nombre != 'cocinero' or day <= today:
 		return None
 	if day > today + timedelta(days=1):
 		return 'Aún no puedes hacer pedido para esa fecha. Solo puedes seleccionar hasta mañana.'
-	previous = _checklist_base_query(user, day - timedelta(days=1)).join(
-		DetallePedido, DetallePedido.id_pedido == ChecklistPedido.id_pedido,
-	).filter(
-		ChecklistPedido.estado_general.in_(['Pendiente', 'Enviado', 'Finalizado']),
-		DetallePedido.cantidad_pedida > 0,
-		or_(DetallePedido.id_usuario == user.id_usuario,
-			and_(DetallePedido.id_usuario.is_(None), ChecklistPedido.id_usuario == user.id_usuario)),
-	).first()
-	if not previous:
-		return 'Aún no puedes hacer pedido para esa fecha porque falta completar y enviar tu lista previa.'
+	# Tomorrow is independent of previous lists and warehouse confirmation.
 	return None
 
 
@@ -1579,13 +1573,17 @@ def _checklist_warehouse_locked(order):
 
 def _visible_checklist_scope(user, day):
 	if user.rol_nombre in {'admin_sala', 'cocinero'} and day and day < _get_operation_date().date():
-		return ChecklistPedido.query.filter(
+		query = ChecklistPedido.query.filter(
 			_lima_day_filter(ChecklistPedido.fecha, day),
 			or_(ChecklistPedido.id_usuario == user.id_usuario, ChecklistPedido.id_pedido.in_(
 				db.session.query(DetallePedido.id_pedido).filter(DetallePedido.id_usuario == user.id_usuario)
 			)),
 		)
-	return _checklist_base_query(user, day)
+	else:
+		query = _checklist_base_query(user, day)
+	if has_request_context() and request.values.get('pedido_id'):
+		query = query.filter(ChecklistPedido.id_pedido == _form_record_id('pedido_id', form=request.values))
+	return query
 
 
 def _get_active_checklist(user, selected_date=None):
@@ -1909,42 +1907,13 @@ def _sync_open_checklists_with_template(user, selected_date):
 
 
 def _consolidate_open_checklists_for_scope(user, selected_date):
-	"""Keep one editable Cocina order per site, shift, and operating date."""
-	open_checklists = _checklist_base_query(user, selected_date).filter(
+	"""Reuse the selected open list without merging independent orders."""
+	return _visible_checklist_scope(user, selected_date).filter(
 		ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente'])
-	).order_by(ChecklistPedido.id_pedido.desc()).with_for_update().all()
-	if not open_checklists:
-		return None
-
-	checklist = open_checklists[0]
-	seen_details = set()
-	for detail in DetallePedido.query.filter_by(id_pedido=checklist.id_pedido).order_by(
-		DetallePedido.id_detalle.asc()
-	).all():
-		owner_id = detail.id_usuario or checklist.id_usuario
-		detail.id_usuario = owner_id
-		seen_details.add((owner_id, detail.id_producto))
-
-	for duplicate in open_checklists[1:]:
-		if duplicate.estado_general == 'Pendiente':
-			checklist.estado_general = 'Pendiente'
-		for detail in DetallePedido.query.filter_by(id_pedido=duplicate.id_pedido).order_by(
-			DetallePedido.id_detalle.asc()
-		).all():
-			owner_id = detail.id_usuario or duplicate.id_usuario
-			detail_key = (owner_id, detail.id_producto)
-			if detail_key in seen_details:
-				db.session.delete(detail)
-				continue
-			detail.id_usuario = owner_id
-			detail.id_pedido = checklist.id_pedido
-			seen_details.add(detail_key)
-		db.session.delete(duplicate)
-
-	return checklist
+	).order_by(ChecklistPedido.id_pedido.desc()).with_for_update().first()
 
 
-def _build_checklist_from_template_if_needed(user, selected_date):
+def _build_checklist_from_template_if_needed(user, selected_date, force_new=False):
 	today = _get_operation_date().date()
 	if selected_date < today:
 		return None
@@ -1955,9 +1924,9 @@ def _build_checklist_from_template_if_needed(user, selected_date):
 			Usuario.id_turno == user.id_turno,
 		).order_by(Usuario.id_usuario.asc()).with_for_update().all()
 
-	current = _consolidate_open_checklists_for_scope(user, selected_date)
+	current = None if force_new else _consolidate_open_checklists_for_scope(user, selected_date)
 	template_product_ids = _get_template_product_ids(user)
-	if not template_product_ids:
+	if not template_product_ids and not force_new:
 		return current
 	if current:
 		_sync_checklist_items_with_template(current, template_product_ids, user.id_usuario)
@@ -1966,7 +1935,7 @@ def _build_checklist_from_template_if_needed(user, selected_date):
 	locked = _checklist_base_query(user, selected_date).filter(
 		ChecklistPedido.estado_general.in_(['Enviado', 'Finalizado'])
 	).first()
-	if locked:
+	if locked and not force_new:
 		return None
 
 	checklist = ChecklistPedido(
@@ -2511,7 +2480,7 @@ def create_app():
 		session['app_date'] = selected_date
 		referrer = urlsplit(request.referrer or '')
 		query = urlencode([(key, value) for key, value in parse_qsl(referrer.query)
-			if key not in {'fecha', 'cierre_id', 'etapa'}])
+			if key not in {'fecha', 'cierre_id', 'etapa', 'pedido_id'}])
 		path = referrer.path if referrer.path.startswith('/') and not referrer.path.startswith('//') else url_for('dashboard')
 		return redirect(path + ('?' + query if query else ''))
 
@@ -3707,8 +3676,10 @@ def create_app():
 						))
 						db.session.commit()
 						flash('Pedido enviado a sede. Cocina confirmara solo las lineas enviadas.', 'ok')
+				elif pedido and pedido.estado_general in {'Enviado', 'Finalizado'}:
+					return _pedidos_post_response(pedido.id_pedido)
 				else:
-					flash('No se pudo actualizar el pedido.', 'error')
+					return _pedidos_post_error('Pedido no encontrado o no disponible para confirmar.')
 				return _pedidos_post_response(pedido.id_pedido if pedido else pedido_id)
 			elif action == 'save_dispatch_line':
 				if not can_update:
@@ -3842,7 +3813,10 @@ def create_app():
 		).filter(
 			_lima_day_filter(ChecklistPedido.fecha, selected_date)
 		).group_by(ChecklistPedido.id_sede, shift_group)
-		pedidos_query = pedidos_query.filter(ChecklistPedido.id_pedido.in_(latest_per_shift))
+		pedidos_query = pedidos_query.filter(or_(
+			ChecklistPedido.id_pedido.in_(latest_per_shift),
+			ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente', 'Enviado']),
+		))
 		requested_site = request.args.get('sede', type=int)
 		if requested_site is not None:
 			pedidos_query = pedidos_query.filter(ChecklistPedido.id_sede == requested_site)
@@ -4011,8 +3985,16 @@ def create_app():
 				return jsonify(ok=False, message=message), 409
 			abort(409, description=message)
 		historical = selected_date < _get_operation_date().date()
-		if request.method == 'POST' and request.form.get('action') in {'qty_plus', 'qty_minus', 'qty_clear', 'qty_set'}:
+		if request.method == 'POST' and request.form.get('action') in {'qty_plus', 'qty_minus', 'qty_clear', 'qty_set', 'confirm_item'}:
 			return _save_checklist_quantity(current_user, selected_date)
+		if request.method == 'POST' and request.form.get('action') == 'new_list':
+			if not current_user.can_write('checklist', 'insert') or not current_user.id_sede or not current_user.id_turno:
+				abort(403)
+			order = _build_checklist_from_template_if_needed(current_user, selected_date, force_new=True)
+			if order is None:
+				abort(409)
+			db.session.commit()
+			return redirect(url_for('checklist', pedido_id=order.id_pedido, fecha=selected_date.isoformat(), tab='list'))
 		is_admin_general = current_user.rol_nombre == 'admin_general'
 		selected_pedido_raw = request.values.get('pedido_id', '').strip()
 		selected_pedido_id = int(selected_pedido_raw) if selected_pedido_raw.isdigit() else None
@@ -4030,7 +4012,12 @@ def create_app():
 		can_edit_selected_user = True
 
 		if not is_admin_general:
-			seeded_checklist = _build_checklist_from_template_if_needed(current_user, selected_date) if not historical else None
+			if selected_pedido_id and not _visible_checklist_scope(current_user, selected_date).filter(ChecklistPedido.id_pedido == selected_pedido_id).first():
+				abort(404)
+			selected_order = db.session.get(ChecklistPedido, selected_pedido_id) if selected_pedido_id else None
+			seeded_checklist = None
+			if not historical and not _checklist_warehouse_locked(selected_order):
+				seeded_checklist = _build_checklist_from_template_if_needed(current_user, selected_date)
 			if seeded_checklist is not None:
 				if request.method == 'GET':
 					if db.session.new or db.session.dirty or db.session.deleted:
@@ -4163,6 +4150,7 @@ def create_app():
 					url_for(
 						'checklist',
 						tab=request.form.get('next_tab', request.args.get('tab', 'view')).strip() or 'view',
+					fecha=selected_date.isoformat(),
 						q=request.form.get('q', request.args.get('q', '')).strip(),
 						f_user=selected_filter_user or None,
 					)
@@ -4329,24 +4317,6 @@ def create_app():
 					active_checklist.estado_general = 'Pendiente'
 					flash('Lista enviada. Esperando a almacén.', 'ok')
 
-			elif action == 'confirm_item':
-				if not active_checklist or active_checklist.estado_general != 'Enviado':
-					flash('Aun no puedes confirmar recepción.', 'error')
-				else:
-					detalle = _get_target_detail()
-					if detalle and (detalle.cantidad_entregada or 0) <= 0:
-						flash('Ese item no fue enviado por almacén.', 'error')
-					elif detalle and detalle.estado_sede != 'Recibido':
-						_apply_dispatch_inventory_delta(
-							active_checklist.id_sede,
-							detalle.id_producto,
-							-(_safe_float(detalle.cantidad_entregada, 0.0)),
-							detalle.id_pedido,
-							detalle.id_detalle,
-						)
-						detalle.estado_sede = 'Recibido'
-						_complete_checklist_if_all_received(active_checklist)
-						flash('Item recibido confirmado.', 'ok')
 
 			db.session.commit()
 			scroll_y = request.form.get('scroll_y', '').strip()
@@ -4358,7 +4328,7 @@ def create_app():
 					tab=request.form.get('next_tab', request.args.get('tab', 'view')).strip() or 'view',
 					q=request.form.get('q', request.args.get('q', '')).strip(),
 					scroll_y=scroll_y if scroll_y else None,
-					pedido_id=request.form.get('pedido_id', str(active_checklist.id_pedido if active_checklist else '')).strip() if is_admin_general else None,
+					pedido_id=request.form.get('pedido_id', str(active_checklist.id_pedido if active_checklist else '')).strip(),
 					f_turno=request.form.get('f_turno', selected_filter_turno).strip() if is_admin_general else None,
 					f_sede=request.form.get('f_sede', selected_filter_sede).strip() if is_admin_general else None,
 					f_area=request.form.get('f_area', selected_filter_area).strip() if is_admin_general else None,
@@ -4370,6 +4340,12 @@ def create_app():
 			active_checklist = _get_active_checklist(current_user, selected_date)
 			visible_checklist = active_checklist or _get_visible_checklist(current_user, selected_date)
 
+		if not is_admin_general:
+			selected_pedido_id = visible_checklist.id_pedido if visible_checklist else None
+			checklist_selector_options = [
+				{'id_pedido': order.id_pedido, 'label': f'Lista #{order.id_pedido} - {order.estado_general}'}
+				for order in _checklist_base_query(current_user, selected_date).order_by(ChecklistPedido.id_pedido.desc()).all()
+			]
 		checklist_items = _get_checklist_items(
 			visible_checklist,
 			include_all=is_admin_general,
@@ -4400,7 +4376,8 @@ def create_app():
 			selected_product_ids = _get_template_product_ids(current_user)
 		can_edit_selected_user = is_admin_general or not selected_filter_user or selected_filter_user == current_user.id_usuario
 		warehouse_locked = current_user.rol_nombre == 'cocinero' and _checklist_warehouse_locked(visible_checklist)
-		read_only = warehouse_locked or (historical and current_user.rol_nombre in {'admin_sala', 'cocinero'})
+		read_only = warehouse_locked or (historical and current_user.rol_nombre in {'admin_sala', 'cocinero'} and (not visible_checklist or visible_checklist.estado_general != 'Pendiente'))
+		can_receive = can_edit_selected_user and current_user.can_write('checklist', 'insert')
 		can_edit_selected_user = can_edit_selected_user and not read_only
 		selected_q = request.args.get('q', '').strip()
 		catalog_sede_id = current_user.id_sede
@@ -4441,6 +4418,7 @@ def create_app():
 			admin_user_options=admin_user_options,
 			checklist_user_options=checklist_user_options,
 			can_edit_selected_user=can_edit_selected_user,
+			can_receive=can_receive,
 			can_insert=not read_only and current_user.can_write('checklist', 'insert'),
 			read_only=read_only, warehouse_locked=warehouse_locked,
 		)
@@ -7943,8 +7921,6 @@ def create_app():
 			'calendar_today': _get_operation_date().date().isoformat(),
 			'calendar_max': (_get_operation_date().date() + timedelta(days=1)).isoformat()
 				if current_user.is_authenticated and current_user.rol_nombre == 'cocinero' else '',
-			'calendar_block_tomorrow': bool(current_user.is_authenticated and current_user.rol_nombre == 'cocinero'
-				and _checklist_date_error(current_user, _get_operation_date().date() + timedelta(days=1))),
 			'current_date_obj': app_date.date(),
 			'cierre_reminder': {'time': reminder.hora_cierre, 'sede': reminder.id_sede, 'turno': reminder.id_turno} if reminder else None,
 		}

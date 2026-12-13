@@ -28,7 +28,7 @@
     <script defer src="{{ url_for('static', filename='js/image-compression.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/local-first.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/inventario.js') }}"></script>
-    <script defer src="{{ url_for('static', filename='js/date-picker.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/date-picker.js', v='20261213-3') }}"></script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
     <svg class="icon-sprite" aria-hidden="true" focusable="false">
@@ -136,7 +136,7 @@
                 </div>
                 <form class="date-box-form" method="POST" action="{{ url_for('set_app_date') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input class="date-box" type="date" id="app-date-input" name="app_date" value="{{ today_value }}" data-today="{{ calendar_today }}" {% if calendar_max %}max="{{ calendar_max }}" data-block-tomorrow="{{ 1 if calendar_block_tomorrow else 0 }}"{% endif %} aria-label="Fecha de operación" onchange="this.form.submit()">
+                    <input class="date-box" type="date" id="app-date-input" name="app_date" value="{{ today_value }}" data-today="{{ calendar_today }}" {% if calendar_max %}max="{{ calendar_max }}"{% endif %} aria-label="Fecha de operación" onchange="this.form.submit()">
                     <button class="date-box date-picker-trigger" id="app-date-trigger" type="button" aria-label="Elegir fecha de operación" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-date-calendar" hidden>
                         <span id="app-date-label"></span>
                         <svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-calendar"></use></svg>

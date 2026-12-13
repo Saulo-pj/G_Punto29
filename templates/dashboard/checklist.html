@@ -5,11 +5,28 @@
 {% set estado = current_checklist.estado_general if current_checklist else 'Vacio' %}
 {% set estado_activo = active_checklist.estado_general if active_checklist else 'Vacio' %}
 <h1>Checklist de turno</h1>
+{% if not is_admin_general %}
+<form method="GET" class="checklist-admin-switcher">
+	<input type="hidden" name="fecha" value="{{ today_value }}">
+	<label for="kitchen-order-selector">Lista</label>
+	<select id="kitchen-order-selector" name="pedido_id" onchange="this.form.submit()">
+		{% for option in checklist_selector_options %}<option value="{{ option.id_pedido }}" {% if selected_pedido_id == option.id_pedido %}selected{% endif %}>{{ option.label }}</option>{% endfor %}
+	</select>
+</form>
+{% if current_user.can_write('checklist', 'insert') and today_value >= calendar_today %}
+<form method="POST" action="{{ url_for('checklist', fecha=today_value) }}">
+	<input type="hidden" name="pedido_id" value="{{ selected_pedido_id or '' }}">
+	<input type="hidden" name="action" value="new_list">
+	<button type="submit" class="btn-send">Nueva lista</button>
+</form>
+{% endif %}
+{% endif %}
 <p id="checklist-sync-health" class="muted" role="status" aria-live="polite" hidden></p>
 <p>Usuario: {{ current_user.username }} | Sede: {{ current_user.sede.nombre_sede if current_user.sede else '-' }} | Turno: {{ current_user.turno_nombre }}</p>
 {% if is_admin_general and admin_turno_options %}
 <form method="GET" class="checklist-admin-switcher">
 	<input type="hidden" name="tab" value="{{ active_tab }}">
+	<input type="hidden" name="fecha" value="{{ today_value }}">
 	<input type="hidden" name="q" value="{{ selected_q }}">
 	<label for="checklist-selector">Lista completada o en curso</label>
 	<select id="checklist-selector" name="pedido_id" onchange="this.form.submit()">
@@ -60,7 +77,7 @@
 	{% if not current_checklist %}
 		<div class="check-card empty">
 			<p>No hay lista para este turno.</p>
-			{% if not read_only %}<a class="btn-go-list" href="{{ url_for('checklist', tab='list', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Ir a Lista (+)</a>{% endif %}
+			{% if not read_only %}<a class="btn-go-list" href="{{ url_for('checklist', fecha=today_value, tab='list', pedido_id=selected_pedido_id, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Ir a Lista (+)</a>{% endif %}
 		</div>
 	{% else %}
 		<div class="check-card">
@@ -69,7 +86,7 @@
 				<span class="status-pill {% if estado == 'Finalizado' %}ok{% elif estado == 'Pendiente' %}warn{% elif estado == 'Enviado' %}info{% endif %}">{{ 'Bloqueado por Almacén' if warehouse_locked else estado }}</span>
 			</div>
 			<div class="check-go-list-row">
-				{% if not read_only %}<a class="btn-go-list" href="{{ url_for('checklist', tab='list', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Lista (+)</a>{% endif %}
+				{% if not read_only %}<a class="btn-go-list" href="{{ url_for('checklist', fecha=today_value, tab='list', pedido_id=selected_pedido_id, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Lista (+)</a>{% endif %}
 			</div>
 			<div class="check-list-view">
 				{% set _ns = namespace(prev_area=None) %}
@@ -82,15 +99,15 @@
 					{% set qty_pedida_txt = '%g'|format(item.cantidad_pedida or 0) %}
 					{% set qty_enviada_txt = '%g'|format(qty_enviada or 0) %}
 					<div data-view-detail="{{ item.id_detalle }}" {% if (item.cantidad_pedida or 0) <= 0 %}hidden{% endif %}>
-					{% if estado == 'Enviado' and not read_only %}
+					{% if estado == 'Enviado' and can_receive %}
 						{% if qty_enviada > 0 %}
 					<form method="POST" class="receive-form preserve-scroll-form">
+						<input type="hidden" name="pedido_id" value="{{ selected_pedido_id or '' }}">
 						<input type="hidden" name="action" value="confirm_item">
 						<input type="hidden" name="id_detalle" value="{{ item.id_detalle }}">
 						<input type="hidden" name="next_tab" value="view">
 						<input type="hidden" name="scroll_y" value="0">
 						{% if is_admin_general %}
-						<input type="hidden" name="pedido_id" value="{{ selected_pedido_id }}">
 						<input type="hidden" name="f_turno" value="{{ selected_filter_turno }}">
 						<input type="hidden" name="f_sede" value="{{ selected_filter_sede }}">
 						<input type="hidden" name="f_area" value="{{ selected_filter_area }}">
@@ -127,11 +144,11 @@
 			</div>
 			{% if estado == 'Borrador' and not read_only %}
 			<form method="POST" class="send-wrap preserve-scroll-form">
+				<input type="hidden" name="pedido_id" value="{{ selected_pedido_id or '' }}">
 				<input type="hidden" name="action" value="send_list">
 				<input type="hidden" name="next_tab" value="view">
 				<input type="hidden" name="scroll_y" value="0">
 				{% if is_admin_general %}
-				<input type="hidden" name="pedido_id" value="{{ selected_pedido_id }}">
 				<input type="hidden" name="f_turno" value="{{ selected_filter_turno }}">
 				<input type="hidden" name="f_sede" value="{{ selected_filter_sede }}">
 				<input type="hidden" name="f_area" value="{{ selected_filter_area }}">
@@ -158,7 +175,7 @@
 	<div class="check-card">
 		<div class="list-head-row">
 			<h3>Lista</h3>
-			{% if not read_only %}<a class="btn-edit-list" href="{{ url_for('checklist', tab='edit', q=selected_q, pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Editar lista</a>{% endif %}
+			{% if not read_only %}<a class="btn-edit-list" href="{{ url_for('checklist', fecha=today_value, tab='edit', q=selected_q, pedido_id=selected_pedido_id, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">Editar lista</a>{% endif %}
 		</div>
 		{% if not can_edit_selected_user %}
 		<p class="muted">Vista de solo lectura: para editar, cambia a tu usuario.</p>
@@ -173,11 +190,11 @@
 				{% set qty_pedida_txt = '%g'|format(item.cantidad_pedida or 0) %}
 				<div class="line-edit">
 				<form method="POST" class="qty-counter-form preserve-scroll-form">
+					<input type="hidden" name="pedido_id" value="{{ selected_pedido_id or '' }}">
 					<input type="hidden" name="id_detalle" value="{{ item.id_detalle }}">
 					<input type="hidden" name="next_tab" value="list">
 					<input type="hidden" name="scroll_y" value="0">
 					{% if is_admin_general %}
-					<input type="hidden" name="pedido_id" value="{{ selected_pedido_id }}">
 					<input type="hidden" name="f_turno" value="{{ selected_filter_turno }}">
 					<input type="hidden" name="f_sede" value="{{ selected_filter_sede }}">
 					<input type="hidden" name="f_area" value="{{ selected_filter_area }}">
@@ -200,12 +217,12 @@
 					{% endif %}
 				</form>
 				<form method="POST" class="qty-inline-form preserve-scroll-form" id="qty-edit-{{ item.id_detalle }}" hidden>
+					<input type="hidden" name="pedido_id" value="{{ selected_pedido_id or '' }}">
 					<input type="hidden" name="action" value="qty_set">
 					<input type="hidden" name="id_detalle" value="{{ item.id_detalle }}">
 					<input type="hidden" name="next_tab" value="list">
 					<input type="hidden" name="scroll_y" value="0">
 					{% if is_admin_general %}
-					<input type="hidden" name="pedido_id" value="{{ selected_pedido_id }}">
 					<input type="hidden" name="f_turno" value="{{ selected_filter_turno }}">
 					<input type="hidden" name="f_sede" value="{{ selected_filter_sede }}">
 					<input type="hidden" name="f_area" value="{{ selected_filter_area }}">
@@ -224,7 +241,7 @@
 		{% else %}
 		<p class="muted">La lista se bloquea cuando almacén marca Enviado.</p>
 		{% endif %}
-		<a class="btn-check p29-send-order-button" href="{{ url_for('checklist', tab='view', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">{{ send_button_content('Enviar') }}</a>
+		<a class="btn-check p29-send-order-button" href="{{ url_for('checklist', fecha=today_value, tab='view', pedido_id=selected_pedido_id, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">{{ send_button_content('Enviar') }}</a>
 	</div>
 </section>
 
@@ -238,7 +255,6 @@
 		<form method="GET" class="search-row search-autocomplete" autocomplete="off">
 			<input type="hidden" name="tab" value="edit">
 			{% if is_admin_general %}
-			<input type="hidden" name="pedido_id" value="{{ selected_pedido_id }}">
 			<input type="hidden" name="f_turno" value="{{ selected_filter_turno }}">
 			<input type="hidden" name="f_sede" value="{{ selected_filter_sede }}">
 			<input type="hidden" name="f_area" value="{{ selected_filter_area }}">
@@ -250,10 +266,10 @@
 		<div class="template-tools">
 			<a class="p29-download-button" href="{{ url_for('checklist_template_export', f_user=selected_filter_user or current_user.id_usuario) }}">{{ download_content('Exportar plantilla', 'code') }}</a>
 			<form method="POST" enctype="multipart/form-data" class="template-import-form">
+				<input type="hidden" name="pedido_id" value="{{ selected_pedido_id or '' }}">
 				<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 				<input type="hidden" name="action" value="import_template">
 				{% if is_admin_general %}
-				<input type="hidden" name="pedido_id" value="{{ selected_pedido_id }}">
 				<input type="hidden" name="f_turno" value="{{ selected_filter_turno }}">
 				<input type="hidden" name="f_sede" value="{{ selected_filter_sede }}">
 				<input type="hidden" name="f_area" value="{{ selected_filter_area }}">
@@ -277,11 +293,11 @@
 				<div class="quick-row" data-product-text="{{ (producto.nombre_producto ~ ' ' ~ (producto.id_producto or '') ~ ' ' ~ (producto.id_area or '') ~ ' ' ~ (producto.area or '') ~ ' ' ~ (producto.subarea or ''))|lower }}">
 				{% if can_edit_selected_user %}
 				<form method="POST" class="quick-add-form preserve-scroll-form">
+					<input type="hidden" name="pedido_id" value="{{ selected_pedido_id or '' }}">
 					<input type="hidden" name="id_producto" value="{{ producto.id_producto }}">
 					<input type="hidden" name="next_tab" value="edit">
 					<input type="hidden" name="scroll_y" value="0">
 					{% if is_admin_general %}
-					<input type="hidden" name="pedido_id" value="{{ selected_pedido_id }}">
 					<input type="hidden" name="f_turno" value="{{ selected_filter_turno }}">
 					<input type="hidden" name="f_sede" value="{{ selected_filter_sede }}">
 					<input type="hidden" name="f_area" value="{{ selected_filter_area }}">
@@ -314,7 +330,7 @@
 			<p class="muted">Sin resultados.</p>
 			{% endfor %}
 		</div>
-		<a class="btn-check p29-send-order-button p29-save-list-button" href="{{ url_for('checklist', tab='list', pedido_id=selected_pedido_id if is_admin_general else None, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">{{ send_button_content('Guardar', 'save') }}</a>
+		<a class="btn-check p29-send-order-button p29-save-list-button" href="{{ url_for('checklist', fecha=today_value, tab='list', pedido_id=selected_pedido_id, f_turno=selected_filter_turno if is_admin_general else None, f_sede=selected_filter_sede if is_admin_general else None, f_area=selected_filter_area if is_admin_general else None, f_user=selected_filter_user or None) }}">{{ send_button_content('Guardar', 'save') }}</a>
 	</div>
 </section>
 

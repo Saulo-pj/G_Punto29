@@ -69,6 +69,80 @@ class OperationalRegression(unittest.TestCase):
                                                      'cantidad_entregada': '0'}, 'late-dispatch')
         self.assertEqual(late.status_code, 409)
 
+
+    @patch('app._get_operation_date', return_value=datetime(2026, 10, 15, 12))
+    def test_independent_lists_and_pending_edits_survive_confirmation(self, _):
+        self.prepare_dispatch()
+        first = self.post(self.chef, '/checklist?fecha=2026-10-16', {'action': 'new_list'})
+        second = self.post(self.chef, '/checklist?fecha=2026-10-16', {'action': 'new_list'})
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 302)
+        self.assertNotEqual(first.location, second.location)
+        self.assertEqual(self.chef.get(first.location).status_code, 200)
+        self.assertEqual(self.chef.get(second.location).status_code, 200)
+        self.assertEqual(self.post(self.chef, '/checklist?pedido_id=1', {
+            'action': 'qty_set', 'id_detalle': '1', 'cantidad_pedida': '5'
+        }).status_code, 204)
+        self.assertEqual(self.post(self.warehouse, '/pedidos', {
+            'action': 'mark_sent', 'id_pedido': '1', 'dispatch_lines': json.dumps([
+                {'id_detalle': '1', 'selected': True, 'cantidad_entregada': '5'},
+                {'id_detalle': '2', 'selected': False, 'cantidad_entregada': '4'},
+            ])
+        }, 'confirm-independent').status_code, 204)
+        self.assertEqual(self.post(self.chef, '/checklist?pedido_id=1', {
+            'action': 'qty_set', 'id_detalle': '1', 'cantidad_pedida': '7'
+        }).status_code, 409)
+        third = self.post(self.chef, '/checklist', {'action': 'new_list'})
+        self.assertEqual(third.status_code, 302)
+        old = self.chef.get('/checklist?pedido_id=1').get_data(as_text=True)
+        self.assertIn('receive-form', old)
+        self.assertNotIn('qty-counter-form', old)
+        for operation in ('receive-1', 'receive-retry'):
+            response = self.post(self.chef, '/checklist?pedido_id=1', {
+                'action': 'confirm_item', 'id_detalle': '1',
+            }, operation)
+            self.assertEqual(response.status_code, 204, response.get_data(as_text=True))
+        with self.app.app_context():
+            self.assertEqual(db.session.get(ChecklistPedido, 1).estado_general, 'Finalizado')
+            self.assertEqual(db.session.get(InventarioSede, (2, 'P1')).stock_actual, 8)
+            self.assertEqual(ChecklistPedido.query.count(), 4)
+
+    @patch('app._get_operation_date', return_value=datetime(2026, 10, 16, 12))
+    def test_pending_previous_day_accepts_offline_edit_and_receipt(self, _):
+        self.prepare_dispatch()
+        response = self.post(self.chef, '/checklist?pedido_id=1&fecha=2026-10-15', {
+            'action': 'qty_set', 'id_detalle': '1', 'cantidad_pedida': '3',
+        }, 'delayed-edit')
+        self.assertEqual(response.status_code, 204)
+        self.assertIn('qty-counter-form', self.chef.get('/checklist?pedido_id=1&fecha=2026-10-15').get_data(as_text=True))
+        self.assertEqual(self.post(self.chef, '/checklist?fecha=2026-10-15', {'action': 'new_list'}).status_code, 409)
+
+    @patch('app._get_operation_date', return_value=datetime(2026, 10, 15, 12))
+    def test_calendar_change_drops_previous_order_selection(self, _):
+        response = self.chef.post('/set-app-date', data={'app_date': '2026-10-16'}, headers={
+            'X-CSRFToken': 'token', 'Referer': 'http://localhost/checklist?pedido_id=1&fecha=2026-10-15',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn('pedido_id', response.location)
+        self.assertEqual(self.chef.get(response.location).status_code, 200)
+
+    def test_missing_dispatch_is_an_error_even_without_offline_operation_id(self):
+        response = self.post(self.warehouse, '/pedidos', {'action': 'mark_sent', 'id_pedido': '999'})
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(response.json['ok'])
+
+    @patch('app._get_operation_date', return_value=datetime(2026, 10, 15, 12))
+    def test_cook_cannot_select_or_edit_another_site_order(self, _):
+        with self.app.app_context():
+            db.session.get(ChecklistPedido, 1).id_sede = 1
+            db.session.get(ChecklistPedido, 1).estado_general = 'Pendiente'
+            db.session.commit()
+        self.assertEqual(self.chef.get('/checklist?pedido_id=1').status_code, 404)
+        response = self.post(self.chef, '/checklist?pedido_id=1', {
+            'action': 'qty_set', 'id_detalle': '1', 'cantidad_pedida': '10',
+        })
+        self.assertEqual(response.status_code, 409)
+
     def test_dispatch_invalid_batch_rolls_back_all_lines_inventory_and_receipt(self):
         self.prepare_dispatch()
         for bad_line in [
@@ -178,7 +252,7 @@ class OperationalRegression(unittest.TestCase):
             order = db.session.get(ChecklistPedido, 1)
             order.estado_general = 'Borrador'
             db.session.commit()
-        self.assertIn('lista previa', self.chef.get('/checklist?fecha=' + day).get_data(as_text=True))
+        self.assertEqual(self.chef.get('/checklist?fecha=' + day).status_code, 200)
         self.assertEqual(self.chef.get('/checklist?fecha=2026-10-17').status_code, 409)
         with self.app.app_context():
             db.session.get(ChecklistPedido, 1).estado_general = 'Pendiente'
@@ -275,7 +349,7 @@ class OperationalRegression(unittest.TestCase):
         self.assertEqual(ticket.status_code,200)
         self.assertIn('max-width: 70mm',ticket.get_data(as_text=True))
 
-    def test_editing_consolidates_open_orders_for_the_same_site_and_shift(self):
+    def test_editing_preserves_independent_orders_for_the_same_site_and_shift(self):
         from app import _build_checklist_from_template_if_needed, _get_operation_date
 
         selected_date = _get_operation_date().date()
@@ -309,9 +383,9 @@ class OperationalRegression(unittest.TestCase):
             ).all()
             details = DetallePedido.query.filter_by(id_pedido=latest_id).all()
 
-            self.assertEqual([order.id_pedido for order in active_orders], [latest_id])
-            self.assertEqual(active_orders[0].estado_general, 'Pendiente')
-            self.assertEqual({detail.id_producto for detail in details}, {'P1', 'P2'})
+            self.assertEqual(len(active_orders), 2)
+            self.assertEqual(db.session.get(ChecklistPedido, latest_id).estado_general, 'Pendiente')
+            self.assertEqual({detail.id_producto for detail in details}, {'P1'})
             self.assertEqual(
                 next(detail.cantidad_pedida for detail in details if detail.id_producto == 'P1'),
                 5,
@@ -367,7 +441,7 @@ class OperationalRegression(unittest.TestCase):
             response = self.warehouse.get('/pedidos')
         self.assertEqual(response.status_code, 200)
         current_orders = contexts[-1]['pedido_rows']
-        self.assertEqual([row[0].id_pedido for row in current_orders], [4, 2])
+        self.assertEqual([row[0].id_pedido for row in current_orders], [4, 3, 2])
         self.assertEqual(len({row[0].id_sede for row in current_orders}), 2)
         self.assertEqual(contexts[-1]['selected_pedido'].id_pedido, 4)
         self.assertIn('/pedidos/4/imprimir', response.get_data(as_text=True))

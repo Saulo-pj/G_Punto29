@@ -103,7 +103,7 @@ class TestPostgresFormIds(unittest.TestCase):
             db.session.add(DetallePedido(id_detalle=778, id_pedido=42, id_usuario='admin',
                                          id_producto='BOLSA', cantidad_pedida=3))
             db.session.commit()
-        self.assertEqual(self.post('/checklist', 'qty_plus', id_detalle='778').status_code, 204)
+        self.assertEqual(self.post('/checklist', 'qty_plus', id_detalle='778').status_code, 409)
         with self.app.app_context():
             self.assertEqual(db.session.get(DetallePedido, 778).cantidad_pedida, 3)
 

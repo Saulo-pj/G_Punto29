@@ -19,11 +19,11 @@
 		</div>
 	</section>
 
-	<section class="pedidos-detail-card" {% if selected_pedido %}data-pedido-id="{{ selected_pedido.id_pedido }}"{% endif %}>
+	<section class="pedidos-detail-card" {% if selected_pedido %}data-pedido-id="{{ selected_pedido.id_pedido }}" data-estado="{{ selected_pedido.estado_general }}"{% endif %}>
 		{% if selected_pedido %}
 		<div class="pedidos-detail-head" data-sede="{{ selected_sede_nombre or '' }}" data-turno="{{ selected_turno_nombre or '' }}">
 			<h3>Pedido #{{ selected_pedido.id_pedido }}</h3>
-			<span class="status-pill {% if selected_pedido.estado_general == 'Enviado' %}info{% elif selected_pedido.estado_general == 'Pendiente' %}warn{% endif %}">{{ selected_pedido.estado_general }}</span>
+			<span class="status-pill {% if selected_pedido.estado_general == 'Enviado' %}info{% elif selected_pedido.estado_general == 'Pendiente' %}warn{% endif %}">{{ 'Confirmado por Almacén' if selected_pedido.estado_general == 'Enviado' else selected_pedido.estado_general }}</span>
 			<form class="pedidos-detail-actions" method="GET" action="{{ url_for('imprimir_pedido', id_pedido=selected_pedido.id_pedido) }}" target="_blank">
 				<select name="formato" title="Formato de impresión">
 					<option value="A4">A4</option>
@@ -51,7 +51,7 @@
 				<input type="hidden" name="id_detalle" value="{{ detalle.id_detalle }}">
 				<input type="hidden" name="scroll_y" value="0">
 				<label class="pedido-line-left">
-					<input class="pedidos-line-check" type="checkbox" name="enviar_linea" {% if (detalle.cantidad_entregada or 0) > 0 %}checked{% endif %}>
+					<input class="pedidos-line-check" type="checkbox" name="enviar_linea" {% if not can_update or selected_pedido.estado_general in ['Enviado', 'Finalizado'] %}disabled{% endif %} {% if (detalle.cantidad_entregada or 0) > 0 %}checked{% endif %}>
 					<span class="pedido-line-text">
 						<strong class="pedido-line-name">{{ producto.nombre_producto }}</strong>
 						<small>Destino: {{ detalle.area_destino|title }} · Solicitó: {{ detalle.rol_solicitante }}</small>
@@ -66,7 +66,7 @@
 					</span>
 				</label>
 				<div class="pedido-line-right">
-					<input class="pedidos-line-qty" type="number" step="0.01" min="0" name="cantidad_entregada" value="{{ qty_envio_text }}">
+					<input class="pedidos-line-qty" type="number" step="0.01" min="0" name="cantidad_entregada" {% if not can_update or selected_pedido.estado_general in ['Enviado', 'Finalizado'] %}disabled{% endif %} value="{{ qty_envio_text }}">
 				</div>
 			</form>
 			{% else %}
@@ -74,7 +74,7 @@
 			{% endfor %}
 		</div>
 
-		{% if can_update and selected_pedido.estado_general != 'Enviado' %}
+		{% if can_update and selected_pedido.estado_general in ['Borrador', 'Pendiente'] %}
 		<form method="POST" class="pedidos-send-form pedidos-auto-form">
 			<input type="hidden" name="action" value="mark_sent">
 			<input type="hidden" name="id_pedido" value="{{ selected_pedido.id_pedido }}">
@@ -96,5 +96,5 @@
 		{% endif %}
 	</section>
 </div>
-<script defer src="{{ url_for('static', filename='js/pedidos.js', v='20261213-1') }}"></script>
+<script defer src="{{ url_for('static', filename='js/pedidos.js', v='20261213-3') }}"></script>
 {% endblock %}
