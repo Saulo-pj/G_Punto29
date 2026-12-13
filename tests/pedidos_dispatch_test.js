@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const {JSDOM, VirtualConsole} = require('../.codex-test-deps/node/node_modules/jsdom');
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
 
-async function scenario(rejectSend) {
+async function scenario(rejectSend, blockedArqueo = false) {
   const navigation = [], errors = [], requests = [], records = new Map();
   const vc = new VirtualConsole();
   vc.on('jsdomError', error => { if (error.message.includes('navigation')) navigation.push(error); else errors.push(error); });
@@ -19,7 +19,6 @@ async function scenario(rejectSend) {
   const w = dom.window, d = w.document;
   let acknowledge, stream;
   w.CURRENT_USER = 'warehouse'; w.OPERATION_DATE = '2026-12-13'; w.CSRF_TOKEN = 'token';
-  w.restoreScrollFromQuery = () => {};
   w.Request = Request; w.Headers = Headers;
   w.addEventListener('error', event => errors.push(event.error));
   w.addEventListener('unhandledrejection', event => errors.push(event.reason));
@@ -39,6 +38,12 @@ async function scenario(rejectSend) {
   // A pending record exercises startup restoration (and catches removed toast references).
   records.set('old', {id: 'old', owner: 'warehouse', date: w.OPERATION_DATE, created: 1,
     url: w.location.href, body: [['action', 'save_dispatch_line'], ['id_detalle', '1'], ['cantidad_entregada', '2']]});
+  if (blockedArqueo) records.set('cash-conflict', {
+    id: 'cash-conflict', owner: 'warehouse', date: w.OPERATION_DATE, created: 0,
+    url: 'https://example.test/arqueo', json: true, blocked: true,
+    blockedMessage: 'La etapa confirmada está en solo lectura o no es la etapa habilitada.',
+    body: JSON.stringify({section: 'partial', stage: 1, fields: {monto_apertura: 100}}),
+  });
   w.localStorage.setItem('p29-dispatch:warehouse:865', JSON.stringify([
     {id_detalle: '1', selected: true, cantidad_entregada: '4'},
     {id_detalle: '2', selected: false, cantidad_entregada: '2'},
@@ -53,6 +58,7 @@ async function scenario(rejectSend) {
   w.eval(fs.readFileSync('static/js/local-first.js', 'utf8'));
   w.eval(fs.readFileSync('static/js/pedidos.js', 'utf8'));
   await tick(); await tick();
+  assert.deepEqual(errors, [], 'Pedidos must initialize without helpers from Checklist');
   const checks = d.querySelectorAll('.pedidos-line-check'), quantities = d.querySelectorAll('.pedidos-line-qty');
   assert.equal(checks[0].checked, true, 'Outbox restoration must not overwrite a newer UI draft');
   assert.equal(quantities[0].value, '4');
@@ -80,7 +86,13 @@ async function scenario(rejectSend) {
     assert.equal(w.localStorage.getItem('p29-dispatch:warehouse:865'), null);
   }
   assert.deepEqual(errors, []);
+  if (blockedArqueo) assert(records.has('cash-conflict'), 'Dispatch must preserve unrelated pending cash changes');
   w.close();
 }
-(async () => { await scenario(false); await scenario(true); console.log('Pedidos: live snapshot, draft restore, non-destructive sync, send acknowledgment and error preservation passed.'); })()
+(async () => {
+  await scenario(false);
+  await scenario(true);
+  await scenario(false, true);
+  console.log('Pedidos: standalone initialization, checkbox snapshot, draft restore, dispatch with blocked Arqueo, acknowledgment and error preservation passed.');
+})()
   .catch(error => { console.error(error); process.exit(1); });

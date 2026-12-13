@@ -320,8 +320,13 @@ function showSentModal(title, subtitle, items) {
 	document.body.appendChild(overlay);
 }
 
+function restorePedidoScroll() {
+	const y = Number.parseInt(new URLSearchParams(window.location.search).get('scroll_y'), 10);
+	if (Number.isFinite(y)) window.scrollTo({ top: Math.max(y, 0), behavior: 'auto' });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
-	restoreScrollFromQuery();
+	restorePedidoScroll();
 	restorePedidoDraft();
 	const statusLines = document.querySelectorAll('.pedido-line-form .pedido-line-status');
 	for (const status of statusLines) {
