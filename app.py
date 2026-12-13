@@ -717,7 +717,7 @@ def _apply_dispatch_inventory_delta(id_sede, id_producto, delta, pedido_id, deta
 	if not id_sede or not id_producto or delta == 0:
 		return
 
-	row = InventarioSede.query.filter_by(id_sede=id_sede, id_producto=id_producto).first()
+	row = InventarioSede.query.filter_by(id_sede=id_sede, id_producto=id_producto).with_for_update().first()
 	if not row:
 		row = InventarioSede(id_sede=id_sede, id_producto=id_producto, stock_actual=0.0, punto_minimo=0.0)
 		db.session.add(row)
@@ -3656,6 +3656,42 @@ def create_app():
 				if pedido and current_user.rol_nombre not in {'admin_general', 'admin_almacen', 'personal_prod'} and pedido.id_sede != current_user.id_sede:
 					abort(403)
 				if pedido and pedido.estado_general in {'Pendiente', 'Borrador'}:
+					# The send request carries the UI snapshot; save it and dispatch atomically.
+					if 'dispatch_lines' in request.form:
+						try:
+							lines = json.loads(request.form['dispatch_lines'])
+							if not isinstance(lines, list) or not lines or len(lines) > 2000:
+								raise ValueError('La selección del pedido no es válida.')
+							updates, seen = [], set()
+							for line in lines:
+								if not isinstance(line, dict) or type(line.get('selected')) is not bool:
+									raise ValueError('La selección del pedido no es válida.')
+								line_id = str(line.get('id_detalle', ''))
+								if not line_id.isdigit() or not 0 < int(line_id) <= 2147483647 or int(line_id) in seen:
+									raise ValueError('La selección contiene líneas inválidas o repetidas.')
+								seen.add(int(line_id))
+								detail = DetallePedido.query.filter_by(id_detalle=int(line_id), id_pedido=pedido.id_pedido).with_for_update().populate_existing().first()
+								if not detail or detail.estado_sede == 'Recibido':
+									raise ValueError('Una línea ya no está disponible para enviar. Revisa el pedido.')
+								quantity = float(line.get('cantidad_entregada', 0))
+								if not isfinite(quantity) or quantity < 0 or (line['selected'] and quantity <= 0):
+									raise ValueError('Las líneas seleccionadas deben tener una cantidad mayor a cero.')
+								quantity = quantity if line['selected'] else 0.0
+								updates.append((detail, quantity, quantity - (detail.cantidad_entregada or 0)))
+							if not any(quantity > 0 for _, quantity, _ in updates):
+								raise ValueError('Selecciona al menos una línea antes de enviar el pedido.')
+							InventarioSede.query.filter(
+								InventarioSede.id_sede == current_user.id_sede,
+								InventarioSede.id_producto.in_({detail.id_producto for detail, _, _ in updates}),
+							).order_by(InventarioSede.id_producto).with_for_update().populate_existing().all()
+							# Return deselected stock before allocating the selected lines.
+							for detail, quantity, delta in sorted(updates, key=lambda item: (item[2] > 0, item[0].id_producto, item[0].id_detalle)):
+								_apply_dispatch_inventory_delta(current_user.id_sede, detail.id_producto, delta, pedido.id_pedido, detail.id_detalle)
+								detail.cantidad_entregada = quantity
+								detail.estado_sede = 'Pendiente'
+						except (ValueError, TypeError, OverflowError) as exc:
+							db.session.rollback()
+							return _pedidos_post_error(str(exc) or 'La selección del pedido no es válida.')
 					total = DetallePedido.query.filter(
 						DetallePedido.id_pedido == pedido.id_pedido,
 						DetallePedido.cantidad_entregada > 0,
@@ -3682,7 +3718,8 @@ def create_app():
 					flash('Linea no encontrada.', 'error')
 					return _pedidos_post_response(request.form.get('pedido_id'))
 
-				pedido = ChecklistPedido.query.get(detalle.id_pedido)
+				pedido = db.session.get(ChecklistPedido, detalle.id_pedido, with_for_update=True, populate_existing=True)
+				db.session.refresh(detalle)
 				if not pedido:
 					flash('Pedido no encontrado.', 'error')
 					return _pedidos_post_response(request.form.get('pedido_id'))
@@ -3690,6 +3727,8 @@ def create_app():
 					abort(403)
 				if pedido.estado_general == 'Finalizado' or detalle.estado_sede == 'Recibido':
 					return _pedidos_post_error('No se puede modificar una linea ya recibida.')
+				if pedido.estado_general == 'Enviado':
+					return _pedidos_post_error('El envío ya fue confirmado. No se pueden aplicar cambios pendientes anteriores.')
 				if pedido.estado_general not in {'Borrador', 'Pendiente', 'Enviado'}:
 					return _pedidos_post_error('El pedido no permite cambios en su estado actual.')
 				if pedido.estado_general == 'Finalizado' or detalle.estado_sede == 'Recibido':

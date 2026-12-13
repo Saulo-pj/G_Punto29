@@ -239,5 +239,28 @@ function quantity(value) { const form = new FormData(); form.set('action','qty_s
   await income.local.saveExpense('/api/arqueo/comprobantes', incomeForm, null, {importe: 10});
   await income.local.saveExpense('/api/arqueo/comprobantes', incomeForm, null, {importe: 10});
   assert.equal((await browser('income').local.rows()).length, 2, 'Separate income records survive reload');
+  const dispatch = browser('dispatch-snapshot');
+  const oldLine = new FormData();
+  oldLine.set('action', 'save_dispatch_line'); oldLine.set('id_detalle', '17');
+  oldLine.set('pedido_id', '865'); oldLine.set('cantidad_entregada', '0');
+  await dispatch.local.save('/pedidos', {body: oldLine});
+  const oldId = (await dispatch.local.rows())[0].id;
+  records.get(oldId).blocked = true;
+  records.get(oldId).blockedMessage = 'Old line conflict';
+  const unrelatedDispatch = {...records.get(oldId), id: randomUUID(),
+    body: [['action', 'save_dispatch_line'], ['pedido_id', '866'], ['id_detalle', '99']]};
+  records.set(unrelatedDispatch.id, unrelatedDispatch);
+  const dispatchBatch = new FormData();
+  dispatchBatch.set('action', 'mark_sent'); dispatchBatch.set('id_pedido', '865');
+  dispatchBatch.set('dispatch_lines', JSON.stringify([{id_detalle: '17', selected: true, cantidad_entregada: '7'}]));
+  const queuedDispatch = await dispatch.local.save('/pedidos', {body: dispatchBatch});
+  assert(queuedDispatch.queued);
+  const persistedDispatch = await browser('dispatch-snapshot').local.rows();
+  assert.equal(persistedDispatch.length, 2);
+  assert(!persistedDispatch.some(row => row.id === oldId), 'The durable snapshot supersedes the obsolete line write');
+  assert(persistedDispatch.some(row => row.id === unrelatedDispatch.id), 'Other orders are preserved');
+  dispatch.navigator.onLine = true;
+  await dispatch.local.drain(row => row.id === queuedDispatch.id);
+  assert(!(await dispatch.local.rows()).some(row => row.id === queuedDispatch.id), 'The order can send despite unrelated blocked operations');
   console.log('Local-first: persistence, user isolation, reconnection, lost acknowledgments and conflicts passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

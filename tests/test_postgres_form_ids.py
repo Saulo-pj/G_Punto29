@@ -20,6 +20,9 @@ class TestPostgresFormIds(unittest.TestCase):
         cls.app.config['TESTING'] = True
 
     def setUp(self):
+        clock = patch('app._get_operation_date', return_value=datetime(2026, 10, 12, 12))
+        clock.start()
+        self.addCleanup(clock.stop)
         from app import db, _seed_catalogs
         from database import Rol, Sede, Usuario, Producto, ChecklistPedido, DetallePedido, InventarioSede
         with self.app.app_context():
@@ -131,6 +134,9 @@ class TestPostgresFormIds(unittest.TestCase):
         from database import ChecklistPedido, DetallePedido, PlantillaChecklistItem
         operation_date = _get_operation_date().date()
         with self.app.app_context():
+            # This case tests creation, not reuse of the order from setUp.
+            DetallePedido.query.filter_by(id_pedido=42).delete()
+            ChecklistPedido.query.filter_by(id_pedido=42).delete()
             db.session.add(PlantillaChecklistItem(
                 id_usuario='sala',
                 id_sede=self.sede_id,

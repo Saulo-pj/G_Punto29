@@ -1,0 +1,86 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const {JSDOM, VirtualConsole} = require('../.codex-test-deps/node/node_modules/jsdom');
+const tick = () => new Promise(resolve => setTimeout(resolve, 20));
+
+async function scenario(rejectSend) {
+  const navigation = [], errors = [], requests = [], records = new Map();
+  const vc = new VirtualConsole();
+  vc.on('jsdomError', error => { if (error.message.includes('navigation')) navigation.push(error); else errors.push(error); });
+  const line = id => `<form method="POST" class="pedido-line-form pedidos-auto-form">
+    <input name="action" value="save_dispatch_line" type="hidden"><input name="pedido_id" value="865" type="hidden">
+    <input name="id_detalle" value="${id}" type="hidden"><input class="pedidos-line-check" name="enviar_linea" type="checkbox">
+    <input class="pedidos-line-qty" name="cantidad_entregada" value="2" type="number">
+    <span class="pedido-line-meta">kg | pedido: 2</span><span class="pedido-line-status muted">No enviado</span></form>`;
+  const dom = new JSDOM(`<main><section class="pedidos-detail-card" data-pedido-id="865">${line(1)}${line(2)}
+    <form method="POST" class="pedidos-send-form pedidos-auto-form"><input type="hidden" name="action" value="mark_sent">
+    <input type="hidden" name="id_pedido" value="865"><button>Enviar</button></form></section></main>`,
+    {url: 'https://example.test/pedidos?pedido_id=865', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc});
+  const w = dom.window, d = w.document;
+  let acknowledge, stream;
+  w.CURRENT_USER = 'warehouse'; w.OPERATION_DATE = '2026-12-13'; w.CSRF_TOKEN = 'token';
+  w.restoreScrollFromQuery = () => {};
+  w.Request = Request; w.Headers = Headers;
+  w.addEventListener('error', event => errors.push(event.error));
+  w.addEventListener('unhandledrejection', event => errors.push(event.reason));
+  w.EventSource = class { constructor() { stream = this; } addEventListener() {} close() {} };
+  w.indexedDB = {open() {
+    const request = {};
+    queueMicrotask(() => {
+      request.result = {transaction() {
+        const tx = {objectStore: () => ({
+          getAll: () => ({result: [...records.values()]}),
+          put: row => { records.set(row.id, row); return {}; },
+          delete: id => { records.delete(id); return {}; },
+        })}; queueMicrotask(() => tx.oncomplete?.()); return tx;
+      }}; request.onsuccess();
+    }); return request;
+  }};
+  // A pending record exercises startup restoration (and catches removed toast references).
+  records.set('old', {id: 'old', owner: 'warehouse', date: w.OPERATION_DATE, created: 1,
+    url: w.location.href, body: [['action', 'save_dispatch_line'], ['id_detalle', '1'], ['cantidad_entregada', '2']]});
+  w.localStorage.setItem('p29-dispatch:warehouse:865', JSON.stringify([
+    {id_detalle: '1', selected: true, cantidad_entregada: '4'},
+    {id_detalle: '2', selected: false, cantidad_entregada: '2'},
+  ]));
+  w.fetch = async (url, init) => {
+    if (String(url).includes('/api/session/csrf')) return Response.json({user: 'warehouse', token: 'token'});
+    const values = Object.fromEntries(init.body.entries()); requests.push(values);
+    if (values.action === 'mark_sent') return new Promise(resolve => { acknowledge = () => resolve(
+      rejectSend ? Response.json({ok: false, message: 'Stock insuficiente'}, {status: 409}) : new Response(null, {status: 204})); });
+    return new Response(null, {status: 204});
+  };
+  w.eval(fs.readFileSync('static/js/local-first.js', 'utf8'));
+  w.eval(fs.readFileSync('static/js/pedidos.js', 'utf8'));
+  await tick(); await tick();
+  const checks = d.querySelectorAll('.pedidos-line-check'), quantities = d.querySelectorAll('.pedidos-line-qty');
+  assert.equal(checks[0].checked, true, 'Outbox restoration must not overwrite a newer UI draft');
+  assert.equal(quantities[0].value, '4');
+  checks[1].checked = true;
+  checks[1].dispatchEvent(new w.Event('change', {bubbles: true}));
+  quantities[1].value = '7'; quantities[1].dispatchEvent(new w.Event('input', {bubbles: true}));
+  const sendForm = d.querySelector('.pedidos-send-form');
+  sendForm.dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
+  await tick(); await tick();
+  w.dispatchEvent(new w.CustomEvent('p29-synced', {detail: {changes: []}}));
+  await stream.onmessage({data: JSON.stringify({module: 'pedidos', source: 'another-client'}), lastEventId: '1'});
+  assert.equal(navigation.length, 0, 'Neither sync nor SSE may reload while dispatch is awaiting confirmation');
+  assert.equal(checks[0].checked, true); assert.equal(checks[1].checked, true);
+  const snapshot = JSON.parse(requests.find(row => row.action === 'mark_sent').dispatch_lines);
+  assert.deepEqual(snapshot.map(row => [row.selected, row.cantidad_entregada]), [[true, '4'], [true, '7']]);
+  assert(w.localStorage.getItem('p29-dispatch:warehouse:865'));
+  acknowledge(); await tick(); await tick();
+  if (rejectSend) {
+    assert.equal(navigation.length, 0); assert.equal(sendForm.querySelector('button').disabled, false);
+    assert.equal(checks[1].checked, true); assert.equal(quantities[1].value, '7');
+    assert(w.localStorage.getItem('p29-dispatch:warehouse:865'));
+    assert.match(d.querySelector('#sync-validation').textContent, /Stock insuficiente/);
+  } else {
+    assert.equal(navigation.length, 1, 'Reload occurs only after the backend acknowledges the complete send');
+    assert.equal(w.localStorage.getItem('p29-dispatch:warehouse:865'), null);
+  }
+  assert.deepEqual(errors, []);
+  w.close();
+}
+(async () => { await scenario(false); await scenario(true); console.log('Pedidos: live snapshot, draft restore, non-destructive sync, send acknowledgment and error preservation passed.'); })()
+  .catch(error => { console.error(error); process.exit(1); });

@@ -142,101 +142,96 @@ function applyLineOptimisticState(form) {
 	setLineStatus(form, 'muted', 0);
 }
 
-function bindPedidosAsyncForms() {
-	const forms = document.querySelectorAll('.pedido-line-form.pedidos-auto-form, .pedidos-send-form.pedidos-auto-form');
-	for (const form of forms) {
-		form.addEventListener('submit', async (event) => {
-			if (form.dataset.forceSyncSubmit === '1') {
-				delete form.dataset.forceSyncSubmit;
-				return;
-			}
-			if ((form.method || 'POST').toUpperCase() !== 'POST') {
-				return;
-			}
+function pedidoDraftKey() {
+	const order = document.querySelector('.pedidos-detail-card')?.dataset.pedidoId;
+	return order ? `p29-dispatch:${window.CURRENT_USER}:${order}` : null;
+}
 
+function collectDispatchLines() {
+	return Array.from(document.querySelectorAll('.pedido-line-form')).map(form => ({
+		id_detalle: form.querySelector('[name="id_detalle"]').value,
+		selected: form.querySelector('.pedidos-line-check').checked,
+		cantidad_entregada: form.querySelector('.pedidos-line-qty').value,
+	}));
+}
+
+function persistPedidoDraft() {
+	const key = pedidoDraftKey();
+	if (!key) return;
+	try { localStorage.setItem(key, JSON.stringify(collectDispatchLines())); }
+	catch (_) { window.LocalFirst?.toast('No se pudo conservar el borrador del pedido en este dispositivo.'); }
+}
+
+function restorePedidoDraft() {
+	let lines;
+	try { lines = JSON.parse(localStorage.getItem(pedidoDraftKey()) || 'null'); } catch (_) {}
+	if (!Array.isArray(lines)) return;
+	for (const form of document.querySelectorAll('.pedido-line-form')) {
+		const saved = lines.find(line => line.id_detalle === form.querySelector('[name="id_detalle"]').value);
+		if (!saved) continue;
+		form.dataset.localEdited = '1';
+		form.querySelector('.pedidos-line-check').checked = saved.selected;
+		form.querySelector('.pedidos-line-qty').value = saved.cantidad_entregada;
+	}
+}
+
+function bindPedidosAsyncForms() {
+	let sendPending = false, confirmed = false;
+	const sendForm = document.querySelector('.pedidos-send-form.pedidos-auto-form');
+	const lineForms = Array.from(document.querySelectorAll('.pedido-line-form.pedidos-auto-form'));
+	function lockSend(busy) {
+		sendPending = busy;
+		if (sendForm) setBusy(sendForm, busy);
+		lineForms.forEach(form => setBusy(form, busy));
+	}
+	function finishSend() {
+		if (confirmed) return;
+		confirmed = true;
+		try { localStorage.removeItem(pedidoDraftKey()); } catch (_) {}
+		window.location.reload();
+	}
+	window.addEventListener('p29-pending-dispatch', event => {
+		const row = event.detail.row;
+		const values = new Map(row.body);
+		if (!row.blocked && !sendPending && values.get('id_pedido') === document.querySelector('.pedidos-detail-card')?.dataset.pedidoId) lockSend(true);
+	});
+	window.addEventListener('p29-operation-confirmed', event => {
+		const row = event.detail.row;
+		if (row.json || new URL(row.url, location.href).pathname !== '/pedidos') return;
+		const values = new Map(row.body);
+		if (values.get('action') === 'mark_sent' && values.get('id_pedido') === document.querySelector('.pedidos-detail-card')?.dataset.pedidoId) finishSend();
+	});
+	window.addEventListener('p29-operation-rejected', event => {
+		const values = new Map(event.detail.row.body);
+		if (values.get('action') === 'mark_sent' && values.get('id_pedido') === document.querySelector('.pedidos-detail-card')?.dataset.pedidoId && sendPending) lockSend(false);
+	});
+	for (const form of [...lineForms, ...(sendForm ? [sendForm] : [])]) {
+		form.addEventListener('submit', async event => {
 			event.preventDefault();
+			if (sendPending) return;
+			const isSend = form === sendForm;
 			setFormScroll(form);
-			const formData = new FormData(form);
-			if (event.submitter && event.submitter.name) {
-				formData.set(event.submitter.name, event.submitter.value || '');
-			}
-			let shouldFallbackSyncSubmit = false;
-			let saveSucceeded = false;
-			let queued = false;
-			const lineSnapshot = form.classList.contains('pedido-line-form') ? snapshotLineState(form) : null;
-			if (lineSnapshot) {
+			if (!isSend) {
 				applyLineOptimisticState(form);
+				form.dataset.localEdited = '1';
 			}
-			setBusy(form, true);
+			persistPedidoDraft();
+			// Read live controls before disabling them or waiting on any network work.
+			const formData = new FormData(form);
+			if (isSend) {
+				formData.set('dispatch_lines', JSON.stringify(collectDispatchLines()));
+				lockSend(true);
+			}
 			try {
 				const result = await submitAsync(form, formData);
-				queued = Boolean(result && result.queued);
-				saveSucceeded = true;
-			} catch (error) {
-				if (lineSnapshot) {
-					restoreLineState(form, lineSnapshot);
-				}
-				window.LocalFirst?.toast(error.message || 'No se pudo guardar.');
-			} finally {
-				setBusy(form, false);
-			}
-
-			if (!saveSucceeded) return;
-
-			if (shouldFallbackSyncSubmit) {
-				form.dataset.forceSyncSubmit = '1';
-				if (typeof form.requestSubmit === 'function') {
-					form.requestSubmit(event.submitter || undefined);
-				} else {
-					form.submit();
-				}
-				return;
-			}
-
-			if (form.classList.contains('pedidos-send-form')) {
-				if (queued) {
+				if (!isSend) return;
+				if (result?.queued) {
 					const button = form.querySelector('button');
-					if (button) { button.disabled = true; button.textContent = 'Envío pendiente de sincronización'; }
-					return;
-				}
-				const statusPill = document.querySelector('.pedidos-detail-head .status-pill');
-				if (statusPill) {
-					statusPill.textContent = 'Enviado';
-					statusPill.classList.remove('warn');
-					statusPill.classList.add('info');
-				}
-
-				// Construir resumen de productos enviados
-				try {
-					const detailCard = document.querySelector('.pedidos-detail-card');
-					const header = detailCard ? detailCard.querySelector('.pedidos-detail-head h3') : null;
-					const pedidoText = header ? header.textContent.trim() : '';
-					const items = [];
-					const headEl = detailCard ? detailCard.querySelector('.pedidos-detail-head') : null;
-					const subtitleEl = headEl ? headEl.querySelector('.status-pill') : null;
-					const sedeName = headEl ? (headEl.dataset.sede || '') : '';
-					const turnoName = headEl ? (headEl.dataset.turno || '') : '';
-					const subtitleText = subtitleEl ? subtitleEl.textContent.trim() : '';
-					const sentSubtitle = subtitleText + (sedeName || turnoName ? (' | ' + sedeName + (sedeName && turnoName ? ' / ' : '') + turnoName) : '');
-					const lines = detailCard ? detailCard.querySelectorAll('.pedidos-lines .pedido-line-text') : [];
-					for (const line of lines) {
-						const nameEl = line.querySelector('.pedido-line-name');
-						const metaEl = line.querySelector('.pedido-line-meta');
-						if (!nameEl) continue;
-						const name = nameEl.textContent.trim();
-						let qty = '';
-						if (metaEl) {
-							const m = (metaEl.textContent || '').match(/pedido:\s*([\d.,]+)/i);
-							qty = m ? m[1].trim() : (metaEl.textContent || '').trim();
-						}
-						items.push({ name, qty });
-					}
-					showSentModal('PRODUCTOS ENVIADOS', pedidoText + ' | ' + sentSubtitle, items);
-				} catch (e) {
-					// silencioso
-				}
-
-				form.remove();
+					if (button) button.textContent = 'Envío pendiente de sincronización';
+				} else finishSend();
+			} catch (error) {
+				if (isSend) lockSend(false);
+				window.LocalFirst?.toast(error.message || 'No se pudo guardar. La selección se conserva.');
 			}
 		});
 	}
@@ -321,6 +316,7 @@ function showSentModal(title, subtitle, items) {
 
 document.addEventListener('DOMContentLoaded', () => {
 	restoreScrollFromQuery();
+	restorePedidoDraft();
 	const statusLines = document.querySelectorAll('.pedido-line-form .pedido-line-status');
 	for (const status of statusLines) {
 		const lineForm = status.closest('.pedido-line-form');
@@ -335,6 +331,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	for (const form of lineForms) {
 		const checkbox = form.querySelector('.pedidos-line-check');
 		const qtyInput = form.querySelector('.pedidos-line-qty');
+		form.addEventListener('input', () => { form.dataset.localEdited = '1'; persistPedidoDraft(); });
 
 		if (checkbox) {
 			checkbox.addEventListener('change', () => {

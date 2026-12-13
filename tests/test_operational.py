@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import unittest
 from datetime import datetime
@@ -39,6 +40,67 @@ class OperationalRegression(unittest.TestCase):
         headers = {'X-CSRFToken':'token', 'X-Requested-With':'XMLHttpRequest'}
         if operation: headers['X-Operation-ID'] = operation
         return client.post(url, data=data, headers=headers)
+
+    def prepare_dispatch(self):
+        with self.app.app_context():
+            db.session.get(ChecklistPedido, 1).estado_general = 'Pendiente'
+            db.session.get(DetallePedido, 1).cantidad_entregada = 0
+            db.session.add(DetallePedido(id_detalle=2, id_pedido=1, id_usuario='chef',
+                                         id_producto='P2', cantidad_pedida=4, cantidad_entregada=0))
+            db.session.add(InventarioSede(id_sede=1, id_producto='P2', stock_actual=10))
+            db.session.commit()
+
+    def test_dispatch_saves_live_selection_and_send_atomically_with_idempotent_retry(self):
+        self.prepare_dispatch()
+        data = {'action': 'mark_sent', 'id_pedido': '1', 'dispatch_lines': json.dumps([
+            {'id_detalle': '1', 'selected': True, 'cantidad_entregada': '3'},
+            {'id_detalle': '2', 'selected': True, 'cantidad_entregada': '5'},
+        ])}
+        for _ in range(2):
+            response = self.post(self.warehouse, '/pedidos', data, 'dispatch-snapshot')
+            self.assertEqual(response.status_code, 204, response.get_data(as_text=True))
+        with self.app.app_context():
+            self.assertEqual(db.session.get(ChecklistPedido, 1).estado_general, 'Enviado')
+            self.assertEqual(db.session.get(DetallePedido, 1).cantidad_entregada, 3)
+            self.assertEqual(db.session.get(DetallePedido, 2).cantidad_entregada, 5)
+            self.assertEqual(db.session.get(InventarioSede, (1, 'P1')).stock_actual, 17)
+            self.assertEqual(db.session.get(InventarioSede, (1, 'P2')).stock_actual, 5)
+        late = self.post(self.warehouse, '/pedidos', {'action': 'save_dispatch_line', 'id_detalle': '1',
+                                                     'cantidad_entregada': '0'}, 'late-dispatch')
+        self.assertEqual(late.status_code, 409)
+
+    def test_dispatch_invalid_batch_rolls_back_all_lines_inventory_and_receipt(self):
+        self.prepare_dispatch()
+        for bad_line in [
+            {'id_detalle': '2', 'selected': True, 'cantidad_entregada': '999'},
+            {'id_detalle': '9999', 'selected': True, 'cantidad_entregada': '1'},
+            {'id_detalle': '1', 'selected': True, 'cantidad_entregada': '1'},
+            {'id_detalle': '2', 'selected': True, 'cantidad_entregada': 'NaN'},
+        ]:
+            data = {'action': 'mark_sent', 'id_pedido': '1', 'dispatch_lines': json.dumps([
+                {'id_detalle': '1', 'selected': True, 'cantidad_entregada': '3'}, bad_line,
+            ])}
+            self.assertEqual(self.post(self.warehouse, '/pedidos', data, 'invalid-batch').status_code, 409)
+            with self.app.app_context():
+                self.assertEqual(db.session.get(ChecklistPedido, 1).estado_general, 'Pendiente')
+                self.assertEqual(db.session.get(DetallePedido, 1).cantidad_entregada, 0)
+                self.assertEqual(db.session.get(InventarioSede, (1, 'P1')).stock_actual, 20)
+                self.assertIsNone(db.session.get(OperacionLocal, 'invalid-batch'))
+
+    def test_dispatch_validates_actual_empty_selection_instead_of_old_server_values(self):
+        self.prepare_dispatch()
+        with self.app.app_context():
+            db.session.get(DetallePedido, 1).cantidad_entregada = 2
+            db.session.commit()
+        response = self.post(self.warehouse, '/pedidos', {
+            'action': 'mark_sent', 'id_pedido': '1', 'dispatch_lines': json.dumps([
+                {'id_detalle': '1', 'selected': False, 'cantidad_entregada': '2'},
+                {'id_detalle': '2', 'selected': False, 'cantidad_entregada': '4'},
+            ]),
+        })
+        self.assertEqual(response.status_code, 409)
+        with self.app.app_context():
+            self.assertEqual(db.session.get(ChecklistPedido, 1).estado_general, 'Pendiente')
 
     def test_final_checklist_admin_edit_and_idempotent_retry(self):
         page = self.general.get('/checklist?pedido_id=1&tab=list').get_data(as_text=True)

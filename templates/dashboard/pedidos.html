@@ -19,7 +19,7 @@
 		</div>
 	</section>
 
-	<section class="pedidos-detail-card">
+	<section class="pedidos-detail-card" {% if selected_pedido %}data-pedido-id="{{ selected_pedido.id_pedido }}"{% endif %}>
 		{% if selected_pedido %}
 		<div class="pedidos-detail-head" data-sede="{{ selected_sede_nombre or '' }}" data-turno="{{ selected_turno_nombre or '' }}">
 			<h3>Pedido #{{ selected_pedido.id_pedido }}</h3>
@@ -96,5 +96,5 @@
 		{% endif %}
 	</section>
 </div>
-<script defer src="{{ url_for('static', filename='js/pedidos.js', v='20260827-2') }}"></script>
+<script defer src="{{ url_for('static', filename='js/pedidos.js', v='20261213-1') }}"></script>
 {% endblock %}
