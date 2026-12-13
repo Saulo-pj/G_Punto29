@@ -5,17 +5,22 @@ const { randomUUID } = require('node:crypto');
 
 const records = new Map(), applied = new Set();
 let changes = 0, loseAcknowledgment = false, conflict = false, badArqueoStage = false;
+let checklistNetworkDown = false;
 const arqueoStages = [];
 const checklistBatches = [];
 const receiptRequests = [];
 const database = {
   transaction() {
     const tx = { objectStore: () => ({
-      getAll: () => ({ result: structuredClone([...records.values()]) }),
+      getAll: () => {
+        const request = { result: structuredClone([...records.values()]) };
+        queueMicrotask(() => request.onsuccess?.());
+        return request;
+      },
       put: row => { records.set(row.id, structuredClone(row)); return {}; },
       delete: id => { records.delete(id); return {}; },
     }) };
-    queueMicrotask(() => tx.oncomplete?.());
+    queueMicrotask(() => queueMicrotask(() => tx.oncomplete?.()));
     return tx;
   },
 };
@@ -63,6 +68,7 @@ function browser(owner) {
       const pathname = new URL(url, 'https://example.test').pathname;
       if (pathname === '/api/session/csrf') return { ok: true, redirected: false, json: async () => ({ token: 'fresh', user: owner }) };
       if (pathname === '/api/checklist/batch') {
+        if (checklistNetworkDown) throw new TypeError('Network unavailable');
         const { changes: batch } = JSON.parse(init.body);
         checklistBatches.push(batch);
         assert.equal(init.headers['X-Operation-Date'], '2026-10-15');
@@ -262,5 +268,35 @@ function quantity(value) { const form = new FormData(); form.set('action','qty_s
   dispatch.navigator.onLine = true;
   await dispatch.local.drain(row => row.id === queuedDispatch.id);
   assert(!(await dispatch.local.rows()).some(row => row.id === queuedDispatch.id), 'The order can send despite unrelated blocked operations');
+  const compact = browser('compact');
+  const qty = (id, before, after) => {
+    const data = quantity(String(after)); data.set('id_detalle', id); data.set('pedido_id', '9');
+    data.set('expected_qty', String(before)); return data;
+  };
+  await compact.local.save('/checklist', {body: qty('a', 0, 1)});
+  await compact.local.save('/checklist', {body: qty('b', 0, 1)});
+  await compact.local.save('/checklist', {body: qty('a', 1, 2)});
+  assert.equal((await compact.local.rows()).length, 2, 'Unsent quantity changes compact across other products');
+  await compact.local.save('/checklist', {body: qty('a', 2, 0)});
+  assert.equal((await compact.local.rows()).length, 1, 'Returning to the server baseline removes the unsent change');
+  await compact.local.save('/checklist', {body: qty('b', 1, 0)});
+  assert.equal((await compact.local.rows()).length, 0, 'No ghost operations remain after canceling both products');
+  await compact.local.save('/checklist', {body: qty('a', 5, 0)});
+  assert.equal((await compact.local.rows()).length, 1, 'Removing an existing server quantity still needs a write');
+  const indicator = element('p'); indicator.id = 'checklist-sync-health'; indicator.hidden = true;
+  compact.document.body.append(indicator);
+  compact.navigator.onLine = true; checklistNetworkDown = true;
+  await compact.local.drain(); assert.equal(indicator.hidden, true);
+  await compact.local.drain(); assert.equal(indicator.hidden, true);
+  await compact.local.drain(); assert.equal(indicator.hidden, false, 'Only repeated network failures show the global status');
+  assert.equal(compact.toastRegion.children.length, 0);
+  const attemptedId = (await compact.local.rows())[0].id;
+  await compact.local.save('/checklist', {body: qty('a', 0, 5)});
+  assert.equal((await compact.local.rows()).length, 2, 'An attempted write cannot be discarded even when the UI returns to its original value');
+  assert((await compact.local.rows()).some(row => row.id === attemptedId && row.attempted));
+  checklistNetworkDown = false;
+  await compact.local.drain();
+  assert.equal((await compact.local.rows()).length, 0);
+  assert.equal(indicator.hidden, true, 'Recovery clears the global indicator');
   console.log('Local-first: persistence, user isolation, reconnection, lost acknowledgments and conflicts passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

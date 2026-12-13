@@ -37,6 +37,29 @@
   async function rows() {
     return (await store('readonly', s => s.getAll())).filter(r => r.owner === owner).sort((a,b) => a.created - b.created);
   }
+  // Read and change the outbox in one IDB transaction, including across tabs.
+  async function mutateRows(change) {
+    await ready;
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction('outbox', 'readwrite');
+      const objectStore = tx.objectStore('outbox');
+      const request = objectStore.getAll();
+      let result;
+      request.onsuccess = () => { result = change(request.result, objectStore); };
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  let checklistNetworkFailures = 0;
+  function checklistNetworkHealth(failed) {
+    checklistNetworkFailures = failed ? checklistNetworkFailures + 1 : 0;
+    const indicator = document.getElementById('checklist-sync-health');
+    if (indicator) {
+      indicator.hidden = checklistNetworkFailures < 3;
+      indicator.textContent = indicator.hidden ? '' : 'Conexión inestable. Los cambios están guardados; seguimos reintentando.';
+    }
+  }
   function toast(text, action) {
     let region = document.getElementById('sync-validation');
     if (!region) {
@@ -123,7 +146,9 @@
     return `${moduleName} · ${action}${fields.length ? ` · ${[...new Set(fields)].join(', ')}` : ''}`;
   }
   async function status() {
-    pending = (await rows()).length;
+    const current = await rows();
+    pending = current.length;
+    if (!current.some(row => row.checklistBatch)) checklistNetworkHealth(false);
   }
   async function reviewPending() {
     const dialog = document.createElement('dialog');
@@ -220,7 +245,33 @@
     return true;
   }
   async function queue(row) {
-    await store('readwrite', s => s.put(row));
+    if (row.checklistBatch && new Map(row.body).get('action') === 'qty_set') {
+      await mutateRows((all, s) => {
+        const values = new Map(row.body);
+        let previous;
+        const ordered = all.filter(item => item.owner === owner).sort((a, b) => b.created - a.created);
+        for (const candidate of ordered) {
+          if (!candidate.checklistBatch || candidate.attempted || candidate.blocked ||
+              candidate.source !== row.source || candidate.date !== row.date || candidate.url !== row.url) break;
+          const fields = new Map(candidate.body);
+          if (fields.get('action') !== 'qty_set') break;
+          if (fields.get('id_detalle') === values.get('id_detalle') && fields.get('pedido_id') === values.get('pedido_id')) {
+            previous = candidate; break;
+          }
+        }
+        const old = previous && !previous.json ? new Map(previous.body) : null;
+        if (previous && previous.checklistBatch && !previous.attempted && !previous.blocked &&
+            previous.source === row.source && previous.date === row.date && previous.url === row.url &&
+            old.get('action') === 'qty_set' && old.get('id_detalle') === values.get('id_detalle') &&
+            old.get('pedido_id') === values.get('pedido_id') && old.has('expected_qty') && values.has('expected_qty') &&
+            Number(old.get('cantidad_pedida')) === Number(values.get('expected_qty'))) {
+          values.set('expected_qty', old.get('expected_qty'));
+          row.body = [...values];
+          s.delete(previous.id);
+        }
+        if (!values.has('expected_qty') || Number(values.get('cantidad_pedida')) !== Number(values.get('expected_qty'))) s.put(row);
+      });
+    } else await store('readwrite', s => s.put(row));
     void status().catch(() => {});
     window.dispatchEvent(new CustomEvent('p29-outbox-changed'));
     if (navigator.onLine && !drainTimer) drainTimer = setTimeout(() => {
@@ -230,6 +281,18 @@
     return { queued: true, ok: true, status: 202, id: row.id };
   }
   async function sendChecklistBatch(batch, token) {
+    // Claim immutable operation IDs before the network request. Never compact an
+    // attempted operation: its acknowledgment may be lost after a server commit.
+    batch = await mutateRows((all, s) => {
+      const live = new Map(all.map(row => [row.id, row]));
+      return batch.filter(row => live.has(row.id)).map(row => {
+        const current = live.get(row.id);
+        current.attempted = true;
+        s.put(current);
+        return current;
+      });
+    });
+    if (!batch.length) return { applied: [], superseded: true };
     const response = await nativeFetch('/api/checklist/batch', {
       method: 'POST',
       headers: {
@@ -242,7 +305,9 @@
       })) }),
     });
     await validateResponse(response, { json: true });
-    return response.json();
+    checklistNetworkHealth(false);
+    const result = await response.json();
+    return { ...result, submittedIds: batch.map(row => row.id) };
   }
   async function processAttachments(token) {
     for (const row of await rows()) {
@@ -291,7 +356,10 @@
         try {
           token = await freshToken();
         } catch (error) {
-          if (error instanceof TypeError || error.name === 'TypeError') return;
+          if (error instanceof TypeError || error.name === 'TypeError') {
+            if (batch.some(row => row.checklistBatch)) checklistNetworkHealth(true);
+            return;
+          }
           blocked = true;
           toast(error.message || 'Inicia sesión para sincronizar los cambios.');
           return;
@@ -324,6 +392,8 @@
                 group.push(candidate);
               }
               const result = await sendChecklistBatch(group, token);
+              if (result.superseded) { batch = (await rows()).filter(candidate => !candidate.attachmentOnly && (!scope || scope(candidate))); continue; }
+              group.splice(0, group.length, ...group.filter(candidate => result.submittedIds.includes(candidate.id)));
               if (!Array.isArray(result.applied) || (!result.message && result.applied.length !== group.length)) {
                 throw new Error('No se pudo verificar el resultado del lote de checklist.');
               }
@@ -379,6 +449,7 @@
             if (row.json) window.dispatchEvent(new CustomEvent('p29-arqueo-confirmed', { detail: { row, data: await response.json() } }));
           }
           catch (error) {
+            if (row.checklistBatch && (error.status >= 500 || error instanceof TypeError || error.name === 'TypeError')) checklistNetworkHealth(true);
             if (error.response) {
               row.blocked = true;
               row.blockedMessage = error.message;
@@ -387,13 +458,13 @@
               blocked = true;
               blockedNotified = true;
               toast(error.message, { label: 'Revisar', run: reviewPending });
-            } else if (error.status >= 500) {
+            } else if (error.status >= 500 && !row.checklistBatch) {
               if (!row.serverErrorNotified) {
                 row.serverErrorNotified = true;
                 await store('readwrite', s => s.put(row));
                 toast('No se pudo sincronizar; se volverá a intentar automáticamente.');
               }
-            } else if (!(error instanceof TypeError) && error.name !== 'TypeError') {
+            } else if (!(error instanceof TypeError) && error.name !== 'TypeError' && !(row.checklistBatch && error.status >= 500)) {
               blocked = true;
               toast(error.message || 'No se pudieron sincronizar los cambios.');
             }

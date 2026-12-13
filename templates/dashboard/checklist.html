@@ -5,6 +5,7 @@
 {% set estado = current_checklist.estado_general if current_checklist else 'Vacio' %}
 {% set estado_activo = active_checklist.estado_general if active_checklist else 'Vacio' %}
 <h1>Checklist de turno</h1>
+<p id="checklist-sync-health" class="muted" role="status" aria-live="polite" hidden></p>
 <p>Usuario: {{ current_user.username }} | Sede: {{ current_user.sede.nombre_sede if current_user.sede else '-' }} | Turno: {{ current_user.turno_nombre }}</p>
 {% if is_admin_general and admin_turno_options %}
 <form method="GET" class="checklist-admin-switcher">
@@ -317,5 +318,5 @@
 	</div>
 </section>
 
-<script defer src="{{ url_for('static', filename='js/checklist.js') }}"></script>
+<script defer src="{{ url_for('static', filename='js/checklist.js', v='20261213-2') }}"></script>
 {% endblock %}

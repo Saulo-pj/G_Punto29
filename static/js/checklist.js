@@ -166,34 +166,6 @@ function updateQtyVisualInCounterForm(form, qty) {
 	}
 }
 
-async function updateChecklistPending() {
-		if (!window.LocalFirst || window.location.pathname !== '/checklist') return;
-		const pending = new Set();
-		for (const row of await window.LocalFirst.rows()) {
-			if (row.date !== window.OPERATION_DATE || new URL(row.url).pathname !== '/checklist') continue;
-			const fields = new Map(row.body);
-			if (fields.has('id_detalle')) pending.add('detail:' + fields.get('id_detalle'));
-			if (fields.has('id_producto')) pending.add('product:' + fields.get('id_producto'));
-		}
-		document.querySelectorAll('.qty-counter-form, .receive-form, .quick-add-form').forEach(form => {
-			const detail = form.querySelector('[name="id_detalle"]');
-			const product = form.querySelector('[name="id_producto"]');
-			const key = detail ? 'detail:' + detail.value : product ? 'product:' + product.value : '';
-			const indicator = form.querySelector('.checklist-pending');
-			if (!pending.has(key)) {
-				indicator?.remove();
-			} else if (!indicator) {
-				const clock = document.createElement('span');
-				clock.className = 'checklist-pending';
-				clock.textContent = '🕒';
-				clock.setAttribute('role', 'status');
-				clock.setAttribute('aria-label', 'Pendiente de sincronización');
-				clock.title = 'Pendiente de sincronización';
-				form.append(clock);
-			}
-		});
-	}
-
 function bindChecklistAsyncForms() {
 	const asyncForms = document.querySelectorAll('.qty-counter-form, .qty-inline-form, .quick-add-form, .receive-form, .send-wrap');
 
@@ -756,7 +728,6 @@ document.addEventListener('click', event => {
 	event.preventDefault();
 	showChecklistTab(tab);
 	if (window.CHECKLIST_MEMBERSHIP_DIRTY && window.LocalFirst && navigator.onLine) {
-		window.LocalFirst.toast('Preparando los productos añadidos…');
 		window.LocalFirst.flush().then(() => { window.location.href = target.href; }).catch(error => window.LocalFirst.toast(error.message));
 		return;
 	}
@@ -774,9 +745,6 @@ document.addEventListener('DOMContentLoaded', () => {
 	bindQuantityEdit();
 	setupAutocomplete();
 	bindChecklistAsyncForms();
-	const updatePending = () => updateChecklistPending().catch(() => {});
-	window.addEventListener('p29-outbox-changed', updatePending);
-	void updatePending();
 
 	const input = document.getElementById('edit-search-input');
 	if (!input) {
