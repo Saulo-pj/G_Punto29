@@ -45,8 +45,8 @@ class TestAjustes(unittest.TestCase):
             db.session.add_all([
                 Usuario(id_usuario='admin', username='admin', password_hash='unused',
                         id_rol=1, id_sede=1, id_turno='NA'),
-                Usuario(id_usuario='empleado', username='empleado', password_hash=self.password_hash,
-                        id_rol=2, id_sede=1, id_turno='NA', dni='12345678',
+                Usuario(id_usuario='12345678', username='12345678', password_hash=self.password_hash,
+                        id_rol=2, id_sede=1, id_turno='NA', dni='12345678', nombres='Ana', apellidos='Pérez', nombre_completo='Ana Pérez',
                         fecha_nacimiento=date(1990, 1, 2), email='ejemplo@example.test',
                         telefono='999999999', direccion='Direccion de prueba', bio='Perfil de prueba'),
             ])
@@ -58,9 +58,9 @@ class TestAjustes(unittest.TestCase):
             session['_csrf_token'] = 'test-token'
 
     def post_update(self, **overrides):
-        data = dict(tipo_form='update_usuario', old_id_usuario='empleado',
-                    id_usuario='empleado', username='empleado', password='',
-                    id_rol='2', id_sede='1', id_turno='NA', csrf_token='test-token')
+        data = dict(tipo_form='update_usuario', old_id_usuario='12345678',
+                    id_usuario='12345678', username='12345678', password='',
+                    id_rol='2', id_sede='1', id_turno='NA', nombres='Ana', apellidos='Pérez', email='ejemplo@example.test', csrf_token='test-token')
         data.update(overrides)
         return self.client.post('/admin/ajustes', data=data)
 
@@ -68,75 +68,76 @@ class TestAjustes(unittest.TestCase):
         response = self.post_update(username='editado', id_rol='1', id_sede='2', id_turno='NOCHE')
         self.assertEqual(response.status_code, 302)
         with self.app.app_context():
-            user = db.session.get(Usuario, 'empleado')
+            user = db.session.get(Usuario, '12345678')
             self.assertEqual((user.username, user.id_rol, user.id_sede, user.id_turno),
                              ('editado', 1, 2, 'NOCHE'))
             self.assertEqual(user.password_hash, self.password_hash)
 
     def test_change_password(self):
-        self.post_update(password='nueva-password')
+        self.post_update(password='nueva-password123')
         with self.app.app_context():
-            self.assertTrue(check_password_hash(db.session.get(Usuario, 'empleado').password_hash,
-                                                'nueva-password'))
+            self.assertTrue(check_password_hash(db.session.get(Usuario, '12345678').password_hash,
+                                                'nueva-password123'))
 
     def test_rename_preserves_profile_and_all_foreign_keys(self):
         with self.app.app_context():
-            user = db.session.get(Usuario, 'empleado')
+            user = db.session.get(Usuario, '12345678')
             before = {c.name: getattr(user, c.name) for c in Usuario.__table__.columns}
             db.session.add(Producto(id_producto='P1', nombre_producto='Producto'))
             db.session.flush()
-            pedido = ChecklistPedido(id_usuario='empleado', id_sede=1, id_turno='NA')
+            pedido = ChecklistPedido(id_usuario='12345678', id_sede=1, id_turno='NA')
             arqueo = ArqueoCaja(
-                id_usuario='empleado', id_sede=1, id_turno='NA',
-                cerrado_por='empleado', apertura_confirmada_por='empleado',
+                id_usuario='12345678', id_sede=1, id_turno='NA',
+                cerrado_por='12345678', apertura_confirmada_por='12345678',
             )
             db.session.add_all([pedido, arqueo])
             db.session.flush()
             db.session.add_all([
-                DetallePedido(id_pedido=pedido.id_pedido, id_usuario='empleado', id_producto='P1', cantidad_pedida=1),
-                PlantillaChecklistItem(id_usuario='empleado', id_sede=1, id_turno='NA', id_producto='P1'),
-                MovimientoInventario(id_usuario='empleado', id_sede=1, id_producto='P1', cantidad=1),
-                ArqueoCajaHistorial(id_arqueo=arqueo.id_arqueo, usuario_id='empleado', accion='prueba'),
-                Merma(id_usuario='empleado', id_sede=1, id_producto='P1', mes='2026-09', turno='NA',
-                      area='cocina', tipo_merma='prueba', cantidad=1, unidad='kg', responsable='empleado'),
-                Incidencia(id_usuario='empleado', id_sede=1, mes='2026-09', incidencia='prueba',
-                           responsable='empleado', encargado='admin'),
-                AgendaAuditoria(id_usuario='empleado', accion='prueba', entidad='prueba'),
-                AgendaPersistencia(actualizado_por='empleado'),
+                DetallePedido(id_pedido=pedido.id_pedido, id_usuario='12345678', id_producto='P1', cantidad_pedida=1),
+                PlantillaChecklistItem(id_usuario='12345678', id_sede=1, id_turno='NA', id_producto='P1'),
+                MovimientoInventario(id_usuario='12345678', id_sede=1, id_producto='P1', cantidad=1),
+                ArqueoCajaHistorial(id_arqueo=arqueo.id_arqueo, usuario_id='12345678', accion='prueba'),
+                Merma(id_usuario='12345678', id_sede=1, id_producto='P1', mes='2026-09', turno='NA',
+                      area='cocina', tipo_merma='prueba', cantidad=1, unidad='kg', responsable='12345678'),
+                Incidencia(id_usuario='12345678', id_sede=1, mes='2026-09', incidencia='prueba',
+                           responsable='12345678', encargado='admin'),
+                AgendaAuditoria(id_usuario='12345678', accion='prueba', entidad='prueba'),
+                AgendaPersistencia(actualizado_por='12345678'),
             ])
             db.session.commit()
-        response = self.post_update(id_usuario='nuevo-id')
+        response = self.post_update(id_usuario='23456789')
         self.assertEqual(response.status_code, 302)
         with self.app.app_context():
-            self.assertIsNone(db.session.get(Usuario, 'empleado'))
-            user = db.session.get(Usuario, 'nuevo-id')
-            before['id_usuario'] = 'nuevo-id'
+            self.assertIsNone(db.session.get(Usuario, '12345678'))
+            user = db.session.get(Usuario, '23456789')
+            before['id_usuario'] = '23456789'
+            before['dni'] = '23456789'
             self.assertEqual({c.name: getattr(user, c.name) for c in Usuario.__table__.columns}, before)
             for table in db.metadata.sorted_tables:
                 for fk in table.foreign_keys:
                     if fk.target_fullname == 'usuarios.id_usuario':
                         values = db.session.execute(db.select(fk.parent)).scalars().all()
-                        self.assertNotIn('empleado', values, table.name)
+                        self.assertNotIn('12345678', values, table.name)
 
     def test_rename_current_admin_keeps_session(self):
-        self.post_update(old_id_usuario='admin', id_usuario='admin-nuevo', username='admin', id_rol='1')
+        self.post_update(old_id_usuario='admin', id_usuario='87654321', username='admin', id_rol='1')
         with self.client.session_transaction() as session:
-            self.assertEqual(session['_user_id'], 'admin-nuevo')
+            self.assertEqual(session['_user_id'], '87654321')
         self.assertEqual(self.client.get('/admin/ajustes').status_code, 200)
 
     def test_duplicate_id_or_username_does_not_modify_user(self):
         for changes in ({'id_usuario': 'admin'}, {'username': 'ADMIN'}):
             with self.subTest(changes=changes):
-                self.assertEqual(self.post_update(**changes).status_code, 302)
+                self.assertEqual(self.post_update(**changes).status_code, 422)
                 with self.app.app_context():
-                    self.assertEqual(db.session.get(Usuario, 'empleado').username, 'empleado')
+                    self.assertEqual(db.session.get(Usuario, '12345678').username, '12345678')
 
     def test_invalid_assignments_do_not_modify_user(self):
         for changes in ({'id_rol': ''}, {'id_sede': '999'}, {'id_turno': 'missing'}):
             with self.subTest(changes=changes):
-                self.assertEqual(self.post_update(username='editado', **changes).status_code, 302)
+                self.assertEqual(self.post_update(username='editado', **changes).status_code, 422)
                 with self.app.app_context():
-                    self.assertEqual(db.session.get(Usuario, 'empleado').username, 'empleado')
+                    self.assertEqual(db.session.get(Usuario, '12345678').username, '12345678')
 
     def test_failed_rename_rolls_back_every_change(self):
         with self.app.app_context():
@@ -144,11 +145,11 @@ class TestAjustes(unittest.TestCase):
                 BEGIN SELECT RAISE(ABORT, 'forced failure'); END"""))
             db.session.commit()
         with self.assertLogs(self.app.logger, level='ERROR'):
-            response = self.post_update(id_usuario='nuevo-id', username='editado')
-        self.assertEqual(response.status_code, 302)
+            response = self.post_update(id_usuario='23456789', username='editado')
+        self.assertEqual(response.status_code, 422)
         with self.app.app_context():
-            self.assertIsNone(db.session.get(Usuario, 'nuevo-id'))
-            self.assertEqual(db.session.get(Usuario, 'empleado').username, 'empleado')
+            self.assertIsNone(db.session.get(Usuario, '23456789'))
+            self.assertEqual(db.session.get(Usuario, '12345678').username, '12345678')
         with self.client.session_transaction() as session:
             self.assertFalse(any(category == 'ok' for category, _ in session.get('_flashes', [])))
 
@@ -192,14 +193,14 @@ class TestAjustes(unittest.TestCase):
                     self.current = None
 
         parser = Forms()
-        parser.feed(self.client.get('/admin/ajustes').get_data(as_text=True))
+        parser.feed(self.client.get('/admin/usuarios').get_data(as_text=True))
         edits = [f for f in parser.forms if f.get('tipo_form') == 'update_usuario']
         self.assertEqual(len(edits), 2)
         for form in edits:
             self.assertEqual(form.get('csrf_token'), 'test-token')
 
     def test_create_user_modal_and_live_filters_render(self):
-        response = self.client.get('/admin/ajustes')
+        response = self.client.get('/admin/usuarios')
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
         for marker in ('id="create-user-dialog"', 'id="open-create-user"', 'id="user-search"',
@@ -208,9 +209,9 @@ class TestAjustes(unittest.TestCase):
         created = self.client.post('/admin/ajustes', data={
             'csrf_token': 'test-token',
             'tipo_form': 'usuario',
-            'id_usuario': 'nuevo-empleado',
+            'id_usuario': '34567890',
             'username': 'nuevo-empleado',
-            'nombre_completo': 'Nuevo empleado',
+            'nombres': 'Nuevo', 'apellidos': 'empleado',
             'email': 'nuevo@example.test',
             'password': 'clave-segura-123',
             'id_rol': '2',
@@ -219,7 +220,7 @@ class TestAjustes(unittest.TestCase):
         })
         self.assertIn(created.status_code, (200, 302))
         with self.app.app_context():
-            user = db.session.get(Usuario, 'nuevo-empleado')
+            user = db.session.get(Usuario, '34567890')
             self.assertEqual(user.nombre_completo, 'Nuevo empleado')
             self.assertTrue(user.activo)
 
@@ -285,7 +286,7 @@ class TestAjustes(unittest.TestCase):
             try:
                 saved = self.client.post('/perfil', data={
                     'csrf_token': 'test-token',
-                    'nombre_completo': 'Admin de prueba',
+                    'nombres': 'Admin', 'apellidos': 'de prueba',
                     'dni': '12345678',
                     'fecha_nacimiento': '',
                     'email': 'admin@example.test',

@@ -5,7 +5,10 @@
 .ticket-80mm .ticket-section:last-child { border-bottom:0; }
 .ticket-80mm .ticket-row { padding:2px 0; }
 .ticket-80mm .thermal-expense, .ticket-80mm #ticket-gastos-list > div { display:flex; justify-content:space-between; gap:6px; }
-.ticket-80mm .ticket-expense-description { display:flex; flex-direction:column; min-width:0; overflow-wrap:anywhere; }
+.ticket-80mm .ticket-expense-description { display:flex; flex-direction:row; align-items:baseline; gap:4px; min-width:0; overflow-wrap:anywhere; flex:1; }
+.ticket-80mm .ticket-expense-document { flex-shrink:0; }
+.ticket-80mm #ticket-gastos-list > div { align-items:baseline; }
+.ticket-80mm #ticket-gastos-list > div > strong { flex-shrink:0; white-space:nowrap; }
 .ticket-80mm .ticket-expense-document { font-size:.85em; }
 .ticket-80mm [hidden] { display:none!important; }
 .ticket-80mm [class~="text-center"] {text-align:center}

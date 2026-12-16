@@ -54,7 +54,7 @@
 					<input class="pedidos-line-check" type="checkbox" name="enviar_linea" {% if not can_update or selected_pedido.estado_general in ['Enviado', 'Finalizado'] %}disabled{% endif %} {% if (detalle.cantidad_entregada or 0) > 0 %}checked{% endif %}>
 					<span class="pedido-line-text">
 						<strong class="pedido-line-name">{{ producto.nombre_producto }}</strong>
-						<small>Destino: {{ detalle.area_destino|title }} · Solicitó: {{ detalle.rol_solicitante }}</small>
+						<small>Destino: {{ detalle.area_destino|title }} · Solicitó: {{ detalle.rol_solicitante|role_label }}</small>
 						<small class="pedido-line-meta">{{ producto.unidad or 'unidad' }} | pedido: {{ qty_pedida_text }}</small>
 						{% if (detalle.cantidad_entregada or 0) > 0 and detalle.estado_sede == 'Recibido' %}
 						<small class="pedido-line-status ok">Cocina confirmo recepcion: {{ qty_enviada_text }}</small>

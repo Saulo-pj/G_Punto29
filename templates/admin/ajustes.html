@@ -13,7 +13,6 @@
 	</header>
 	<nav class="settings-page-navigation" aria-label="Secciones de configuración">
 		<a href="#settings-sites">Sedes</a>
-		<a href="#settings-users">Usuarios</a>
 		<a href="#settings-cash">Caja</a>
 		<a href="#settings-reminders">Recordatorios</a>
 		{% if current_user.rol_nombre == 'admin_general' %}<a href="#settings-providers">Proveedores</a>{% endif %}
@@ -50,45 +49,7 @@
 	</div>
 </section>
 
-{% if current_user.rol_nombre == 'admin_general' %}
-<section class="card settings-create-user" id="settings-users">
-	<div>
-		<h3>Usuarios</h3>
-		<p class="muted">Crea y administra accesos del personal.</p>
-	</div>
-	<button type="button" id="open-create-user" class="btn-primary">Crear usuario</button>
-</section>
-<dialog id="create-user-dialog" class="settings-dialog" aria-labelledby="create-user-title">
-	<form method="POST" class="settings-dialog-form">
-		<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-		<input type="hidden" name="tipo_form" value="usuario">
-		<header class="settings-dialog-header">
-			<div>
-				<h2 id="create-user-title">Crear usuario</h2>
-				<p class="muted">Completa los datos de acceso y asignación.</p>
-			</div>
-			<button type="button" class="icon-action" data-close-create-user aria-label="Cerrar"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-close"></use></svg></button>
-		</header>
-		<div class="grid-2">
-			<label>ID de usuario<input type="text" name="id_usuario" maxlength="50" autocomplete="off" required></label>
-			<label>Nombre de usuario<input type="text" name="username" maxlength="50" autocomplete="off" required></label>
-			<label>Nombre completo<input type="text" name="nombre_completo" maxlength="120" autocomplete="name"></label>
-			<label>Correo<input type="email" name="email" maxlength="120" autocomplete="email"></label>
-			<label>Contraseña inicial<input type="password" name="password" minlength="8" autocomplete="new-password" required></label>
-			<label>Rol<select name="id_rol" required>{% for r in roles %}<option value="{{ r.id_rol }}">{{ r.nombre_rol }}</option>{% endfor %}</select></label>
-			<label>Sede<select name="id_sede" required>{% for s in sedes %}<option value="{{ s.id_sede }}">{{ s.nombre_sede }}</option>{% endfor %}</select></label>
-			<label>Turno<select name="id_turno" required>{% for t in turnos %}<option value="{{ t.id_turno }}">{{ t.nombre_turno }}</option>{% endfor %}</select></label>
-					<input type="hidden" name="scope_flags" value="1">
-					<label class="user-scope-switch"><input type="checkbox" role="switch" name="puede_cambiar_turno"> Puede cambiar turno</label>
-					<label class="user-scope-switch"><input type="checkbox" role="switch" name="puede_cambiar_sede"> Puede cambiar sede</label>
-		</div>
-		<footer class="settings-dialog-actions">
-			<button type="button" class="btn-outline" data-close-create-user>Cancelar</button>
-			<button type="submit" class="btn-primary">Guardar usuario</button>
-		</footer>
-	</form>
-</dialog>
-{% endif %}
+
 
 <section id="settings-cash">
 	<h3>Monto base esperado en caja por Sede</h3>
@@ -126,66 +87,7 @@
 	</div>
 </section>
 
-{% if current_user.rol_nombre == 'admin_general' %}
-<section class="card settings-users-section">
-	<div class="settings-section-heading">
-		<div><h3>Gestionar usuarios</h3><p class="muted">Busca y filtra por datos personales, rol, sede, turno o estado.</p></div>
-	</div>
-	<div class="settings-user-filters">
-		<label>Buscar usuario<input id="user-search" type="search" placeholder="Nombre, correo, usuario o documento" autocomplete="off"></label>
-		<label>Rol<select id="user-role-filter"><option value="">Todos los roles</option>{% for r in roles %}<option value="{{ r.id_rol }}">{{ r.nombre_rol }}</option>{% endfor %}</select></label>
-		<label>Sede<select id="user-site-filter"><option value="">Todas las sedes</option>{% for s in sedes %}<option value="{{ s.id_sede }}">{{ s.nombre_sede }}</option>{% endfor %}</select></label>
-		<label>Turno<select id="user-shift-filter"><option value="">Todos los turnos</option>{% for t in turnos %}<option value="{{ t.id_turno }}">{{ t.nombre_turno }}</option>{% endfor %}</select></label>
-		<label>Estado<select id="user-state-filter"><option value="">Todos los estados</option><option value="active">Activos</option><option value="inactive">Inactivos</option></select></label>
-	</div>
-	<div id="user-active-filters" class="settings-filter-chips" aria-live="polite"></div>
-	<p id="user-filter-count" class="muted" role="status" aria-live="polite"></p>
-	<div class="inventory-table-wrap">
-		<table class="inventory-table">
-			<thead><tr><th>ID</th><th>Usuario</th><th>Nombre y correo</th><th>Rol</th><th>Sede</th><th>Turno</th><th>Estado</th><th>Acciones</th></tr></thead>
-			<tbody id="user-table-body">
-				{% for u in usuarios %}
-				{% set edit_id = 'edit-user-' ~ loop.index %}
-				{% set search_text = [u.id_usuario, u.username, u.nombre_completo or '', u.dni or '', u.email or '', u.telefono or '', u.rol_nombre or '', u.sede.nombre_sede if u.sede else 'Sin sede', u.turno.nombre_turno if u.turno else 'Sin turno', 'activo' if u.activo else 'inactivo']|join(' ')|lower %}
-				<tr data-user-row data-search="{{ search_text }}" data-role="{{ u.id_rol or '' }}" data-site="{{ u.id_sede or '' }}" data-shift="{{ u.id_turno or '' }}" data-state="{{ 'active' if u.activo else 'inactive' }}" data-user-id="{{ u.id_usuario }}">
-					<td>{{ u.id_usuario }}</td><td>{{ u.username }}</td><td>{{ u.nombre_completo or '—' }}<small class="muted settings-user-email">{{ u.email or 'Sin correo' }}</small></td>
-					<td>{{ u.rol_nombre or '—' }}</td><td>{{ u.sede.nombre_sede if u.sede else 'Sin sede' }}</td><td>{{ u.turno.nombre_turno if u.turno else 'Sin turno' }}</td>
-					<td><span class="status-pill {{ 'ok' if u.activo else 'muted' }}">{{ 'Activo' if u.activo else 'Inactivo' }}</span></td>
-					<td class="settings-user-actions">
-						<a class="icon-action icon-edit" href="#{{ edit_id }}" title="Editar usuario" aria-label="Editar usuario"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-edit"></use></svg></a>
-						<form method="POST" class="mini-form" onsubmit="return confirm('¿Cambiar el estado de este usuario?');">
-							<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tipo_form" value="toggle_usuario_estado"><input type="hidden" name="id_usuario" value="{{ u.id_usuario }}"><input type="hidden" name="activo" value="{{ '0' if u.activo else '1' }}">
-							<button type="submit" class="btn-outline">{{ 'Desactivar' if u.activo else 'Activar' }}</button>
-						</form>
-						<form method="POST" class="mini-form" onsubmit="return confirm('¿Eliminar definitivamente este usuario y conservar sus registros operativos?');">
-							<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tipo_form" value="delete_usuario"><input type="hidden" name="id_usuario" value="{{ u.id_usuario }}">
-							<button type="submit" class="btn-danger" aria-label="Eliminar usuario"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-trash"></use></svg></button>
-						</form>
-					</td>
-				</tr>
-				<tr id="{{ edit_id }}" class="settings-edit-row is-hidden" data-user-edit-row="{{ u.id_usuario }}"><td colspan="8"><form method="POST" class="grid-2">
-					<input type="hidden" name="tipo_form" value="update_usuario"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="old_id_usuario" value="{{ u.id_usuario }}">
-					<label>ID de usuario<input type="text" name="id_usuario" value="{{ u.id_usuario }}" maxlength="50" required></label>
-					<label>Nombre de usuario<input type="text" name="username" value="{{ u.username }}" maxlength="50" required></label>
-					<label>Nombre completo<input type="text" name="nombre_completo" value="{{ u.nombre_completo or '' }}" maxlength="120"></label>
-					<label>Correo<input type="email" name="email" value="{{ u.email or '' }}" maxlength="120"></label>
-					<label>Nueva contraseña (opcional)<input type="password" name="password" minlength="8" autocomplete="new-password"></label>
-					<label>Rol<select name="id_rol" required>{% for r in roles %}<option value="{{ r.id_rol }}" {% if u.id_rol == r.id_rol %}selected{% endif %}>{{ r.nombre_rol }}</option>{% endfor %}</select></label>
-					<label>Sede<select name="id_sede" required>{% for s in sedes %}<option value="{{ s.id_sede }}" {% if u.id_sede == s.id_sede %}selected{% endif %}>{{ s.nombre_sede }}</option>{% endfor %}</select></label>
-					<label>Turno<select name="id_turno" required>{% for t in turnos %}<option value="{{ t.id_turno }}" {% if u.id_turno == t.id_turno %}selected{% endif %}>{{ t.nombre_turno }}</option>{% endfor %}</select></label>
-					<input type="hidden" name="scope_flags" value="1">
-					<label class="user-scope-switch"><input type="checkbox" role="switch" name="puede_cambiar_turno" {% if u.puede_cambiar_turno %}checked{% endif %}> Puede cambiar turno</label>
-					<label class="user-scope-switch"><input type="checkbox" role="switch" name="puede_cambiar_sede" {% if u.puede_cambiar_sede %}checked{% endif %}> Puede cambiar sede</label>
-					<div class="settings-dialog-actions"><button type="submit">Guardar cambios</button><a class="btn-outline" href="#">Cancelar</a></div>
-				</form></td></tr>
-				{% else %}<tr><td colspan="8">Sin usuarios</td></tr>{% endfor %}
-				<tr id="user-no-filter-results" hidden><td colspan="8">No hay usuarios que coincidan con estos filtros.</td></tr>
-			</tbody>
-		</table>
-	</div>
-</section>
-<script defer src="{{ url_for('static', filename='js/admin-users.js') }}"></script>
-{% endif %}
+
 
 {% if current_user.rol_nombre == 'admin_general' %}
 <section class="card settings-provider-section" id="settings-providers">

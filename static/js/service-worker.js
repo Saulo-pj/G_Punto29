@@ -116,7 +116,7 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (['/logout', '/login', '/api/login'].includes(url.pathname)) {
+  if (['/logout', '/login', '/api/login', '/sesion/ubicacion'].includes(url.pathname)) {
     warmup = null;
     owners.clear();
     identityChanging++;

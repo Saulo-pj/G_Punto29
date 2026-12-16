@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl, urlencode
 from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
+from user_management import register_users, role_label, can_change_site, can_change_shift, apply_session_scope, valid_password, migrate_user_settings, canonical_shifts
 from operational import register_operations, is_warehouse, begin_local_operation, reserve_client_operation, revoke_camera_pairing
 from io import BytesIO
 from datetime import date, datetime, timedelta, timezone
@@ -190,6 +191,7 @@ def _allowed_views(user):
 		('incidencias', 'Incidencias'),
 		('cupones', 'Validador de cupones'),
 		('horarios', 'Gestion de Personal y Horarios'),
+		('usuarios', 'Usuarios'),
 		('ajustes', 'Ajustes'),
 	]
 	allowed = [item for item in view_order if user.can_view(item[0])]
@@ -205,16 +207,17 @@ def _allowed_views(user):
 
 def _seed_catalogs():
 	if Rol.query.count() == 0:
-		for name in ['admin_general', 'admin_almacen', 'personal_prod', 'admin_sala', 'cocinero']:
+		for name in ['admin_general', 'admin_almacen', 'personal_prod', 'admin_sala', 'cocinero', 'cajera', 'bartender']:
 			db.session.add(Rol(nombre_rol=name))
+
+	for name in ['cajera', 'bartender']:
+		if not Rol.query.filter_by(nombre_rol=name).first():
+			db.session.add(Rol(nombre_rol=name))
+	migrate_user_settings()
 
 	# Solo inicializar una instalacion nueva; las sedes existentes las administra el usuario.
 	if Sede.query.count() == 0:
 		db.session.add(Sede(nombre_sede='Almacen'))
-
-	if Turno.query.count() == 0:
-		for code, name in [('MANANA', 'Manana'), ('NOCHE', 'Noche'), ('NA', 'N/A')]:
-			db.session.add(Turno(id_turno=code, nombre_turno=name))
 
 	if Categoria.query.count() == 0:
 		for name in ['Carnes', 'Pollos', 'Condimentos', 'Abarrotes', 'Preparados']:
@@ -239,6 +242,12 @@ def _seed_catalogs():
 			db.session.add(Area(nombre_area=name))
 
 	db.session.flush()
+	cashier = Rol.query.filter_by(nombre_rol='cajera').first()
+	site_admin = Rol.query.filter_by(nombre_rol='admin_sala').first()
+	if cashier and site_admin:
+		for scope in AreaSedeRol.query.filter_by(id_rol=site_admin.id_rol).all():
+			if not db.session.get(AreaSedeRol, (scope.id_sede, scope.id_area, cashier.id_rol)):
+				db.session.add(AreaSedeRol(id_sede=scope.id_sede, id_area=scope.id_area, id_rol=cashier.id_rol))
 	for area_name, subareas in DEFAULT_AREAS.items():
 		area = Area.query.filter(db.func.lower(Area.nombre_area) == area_name).first()
 		if area:
@@ -287,7 +296,9 @@ def _seed_catalogs():
 @login_manager.user_loader
 def load_user(user_id):
 	user = db.session.get(Usuario, user_id, options=[joinedload(Usuario.rol), joinedload(Usuario.sede), joinedload(Usuario.turno)])
-	return user if user and user.activo else None
+	if user and user.activo:
+		return apply_session_scope(user)
+	return None
 
 
 def _forbidden_redirect():
@@ -1081,13 +1092,6 @@ def _audit_actor_map(logs):
 	actor_ids = {log.usuario_id for log in logs if log.usuario_id}
 	if not actor_ids:
 		return {}
-	role_labels = {
-		'admin_general': 'Administrador General',
-		'admin_almacen': 'Almacén',
-		'personal_prod': 'Producción',
-		'admin_sala': 'Cajero / Administrador de Sala',
-		'cocinero': 'Cocina',
-	}
 	rows = db.session.query(
 		Usuario.id_usuario, Usuario.nombre_completo, Usuario.username, Rol.nombre_rol
 	).outerjoin(Rol, Rol.id_rol == Usuario.id_rol).filter(
@@ -1096,7 +1100,7 @@ def _audit_actor_map(logs):
 	return {
 		user_id: (
 			full_name or username or user_id,
-			role_labels.get((role_name or '').casefold(), (role_name or 'Sin rol').replace('_', ' ').title()),
+			role_label(role_name),
 		)
 		for user_id, full_name, username, role_name in rows
 	}
@@ -1146,7 +1150,7 @@ def _audit_log_payload(log, actors):
 		'rol_nombre': role_name,
 		'rol_clase': (
 			'role-admin-general' if role_name == 'Administrador General'
-			else 'role-cashier' if role_name in {'Caja', 'Cajero', 'Administrador de Sala', 'Cajero / Administrador de Sala'}
+			else 'role-cashier' if role_name in {'Caja', 'Cajero', 'Cajera', 'Administrador de Sede'}
 			else ''
 		),
 		'tipo_evento': _AUDIT_EVENT_LABELS.get(event, event.replace('_', ' ').title()),
@@ -1235,8 +1239,8 @@ def _arqueo_scope(user, values):
 		abort(400, description='Selecciona una sede y un turno válidos.')
 	site = int(site)
 	if not admin and (
-		(site != user.id_sede and not user.puede_cambiar_sede)
-		or (shift != user.id_turno and not user.puede_cambiar_turno)
+		(site != user.id_sede and not can_change_site(user))
+		or (shift != user.id_turno and not can_change_shift(user))
 	):
 		abort(403, description='No tienes permiso para cambiar a esa sede o turno.')
 	sede = db.session.get(Sede, site)
@@ -1700,7 +1704,7 @@ def _preferred_area_for_user(user):
 def _preferred_area_for_role_name(role_name):
 	if role_name == 'cocinero':
 		return 'cocina'
-	if role_name == 'admin_sala':
+	if role_name in {'admin_sala', 'cajera', 'bartender'}:
 		return 'sala'
 	return ''
 
@@ -2102,6 +2106,10 @@ def _ensure_inventory_schema(app):
 		},
 		'usuarios': {
 			'foto_perfil_url': 'VARCHAR(500)',
+			'nombres': 'VARCHAR(120)',
+			'apellidos': 'VARCHAR(120)',
+			'subarea': 'VARCHAR(40)',
+			'puede_cambiar_turno_sede': 'BOOLEAN NOT NULL DEFAULT FALSE',
 			'nombre_completo': 'VARCHAR(120)',
 			'activo': 'BOOLEAN NOT NULL DEFAULT TRUE',
 			'puede_cambiar_turno': 'BOOLEAN NOT NULL DEFAULT FALSE',
@@ -2210,6 +2218,8 @@ def _rename_usuario_id(usuario, new_id):
 			if foreign_key.target_fullname == 'usuarios.id_usuario':
 				column = foreign_key.parent
 				db.session.execute(table.update().where(column == old_id).values({column.name: new_id}))
+	for model in (OperacionLocal, EventoSistema):
+		db.session.execute(model.__table__.update().where(model.id_usuario == old_id).values(id_usuario=new_id))
 	db.session.execute(users.delete().where(users.c.id_usuario == old_id))
 	db.session.expunge(usuario)
 	db.session.expire_all()
@@ -2415,6 +2425,7 @@ def create_app():
 				return redirect(request.referrer or url_for('dashboard'))
 
 	register_operations(app, _get_csrf_token)
+	register_users(app, _rename_usuario_id, _allowed_views)
 
 	@app.after_request
 	def disable_browser_cache(response):
@@ -2964,9 +2975,18 @@ def create_app():
 					flash('La foto de perfil debe ser una imagen JPG, PNG o WEBP.', 'error')
 					return redirect(url_for('perfil'))
 
-			current_user.dni = request.form.get('dni', '').strip() or None
-			current_user.nombre_completo = request.form.get('nombre_completo', '').strip()[:120] or None
-			current_user.email = request.form.get('email', '').strip() or None
+			nombres = request.form.get('nombres', '').strip()
+			apellidos = request.form.get('apellidos', '').strip()
+			email = request.form.get('email', '').strip()
+			if not nombres or not apellidos or len(nombres + ' ' + apellidos) > 120:
+				flash('Nombres y apellidos son obligatorios y juntos admiten hasta 120 caracteres.', 'error')
+				return redirect(url_for('perfil'))
+			if email and (len(email) > 120 or not re.fullmatch(r'[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+', email)):
+				flash('Escribe un correo válido, con @ y un dominio con punto.', 'error')
+				return redirect(url_for('perfil'))
+			current_user.nombres, current_user.apellidos = nombres, apellidos
+			current_user.nombre_completo = nombres + ' ' + apellidos
+			current_user.email = email or None
 			current_user.telefono = request.form.get('telefono', '').strip() or None
 			current_user.direccion = request.form.get('direccion', '').strip() or None
 			current_user.bio = request.form.get('bio', '').strip() or None
@@ -2994,6 +3014,10 @@ def create_app():
 					return redirect(url_for('perfil'))
 				if nueva_password != confirm_password:
 					flash('La confirmación de contraseña no coincide.', 'error')
+					return redirect(url_for('perfil'))
+				if not valid_password(nueva_password):
+					db.session.rollback()
+					flash('La contraseña debe tener al menos 8 caracteres e incluir letras y números.', 'error')
 					return redirect(url_for('perfil'))
 				current_user.password_hash = generate_password_hash(nueva_password)
 
@@ -4626,7 +4650,7 @@ def create_app():
 	def horarios_catalogos():
 		if not current_user.can_view('horarios'):
 			return jsonify({'error': 'forbidden'}), 403
-		turnos = Turno.query.filter(Turno.id_turno != 'NA').order_by(Turno.id_turno).all()
+		turnos = [turno for turno in canonical_shifts() if turno.id_turno != 'NA']
 		registro = db.session.get(AgendaPersistencia, 1)
 		persistidos = json.loads(registro.datos_json) if registro and registro.datos_json else {}
 		config_sedes = {str(item.get('id')): item for item in persistidos.get('sedes', []) if isinstance(item, dict)}
@@ -4806,7 +4830,7 @@ def create_app():
 		catalog_sheet = workbook.create_sheet('Catalogos')
 		catalog_sheet.append(['Campo', 'Valores validos'])
 		catalog_sheet.append(['Sede', ' | '.join(sede.nombre_sede for sede in Sede.query.order_by(Sede.nombre_sede).all())])
-		catalog_sheet.append(['Turno', ' | '.join(turno.nombre_turno for turno in Turno.query.filter(Turno.id_turno != 'NA').order_by(Turno.nombre_turno).all())])
+		catalog_sheet.append(['Turno', ' | '.join(turno.nombre_turno for turno in canonical_shifts() if turno.id_turno != 'NA')])
 		catalog_sheet.append(['Area', 'Usa los nombres configurados en la Agenda'])
 		catalog_sheet.append(['Cargo principal / Otros cargos', 'Usa los cargos configurados en la Agenda'])
 		for cell in catalog_sheet[1]:
@@ -4870,7 +4894,7 @@ def create_app():
 				sede_nombre = str(item.get('sede', '')).strip().lower().replace('_', ' ')
 				turno_nombre = str(item.get('turno', '')).strip().lower()
 				worker['sedeId'] = next((s.id_sede for s in Sede.query.all() if s.nombre_sede.lower().replace('_', ' ') == sede_nombre), worker.get('sedeId'))
-				turnos_validos = Turno.query.filter(Turno.id_turno != 'NA').all()
+				turnos_validos = [turno for turno in canonical_shifts() if turno.id_turno != 'NA']
 				worker['turnoId'] = next((1 if turno.id_turno == 'MANANA' else 2 if turno.id_turno == 'NOCHE' else 1000 + sum((index + 1) * ord(char) for index, char in enumerate(turno.id_turno)) % 8000 for turno in turnos_validos if turno.nombre_turno.lower() == turno_nombre), worker.get('turnoId'))
 				areas = payload.get('areas', [])
 				cargos = payload.get('cargos', [])
@@ -5059,7 +5083,7 @@ def create_app():
 			except ValueError: pass
 		history = query.order_by(Merma.fecha.desc(), Merma.id_merma.desc()).all()
 		catalogs['responsable'] = [row.nombre for row in CatalogoMerma.query.filter_by(categoria='responsable', activo=True).order_by(CatalogoMerma.nombre).all()]
-		return render_template('dashboard/mermas.html', history=history, products_url=url_for('mermas_productos', sede=target_sede), catalogs=catalogs, sedes=Sede.query.order_by(Sede.nombre_sede).all(), turnos=Turno.query.order_by(Turno.nombre_turno).all(), target_sede=target_sede, target_turno=target_turno, month=month, is_admin_general=is_admin_general, can_insert=current_user.can_write('mermas', 'insert'), allowed_views=_allowed_views(current_user))
+		return render_template('dashboard/mermas.html', history=history, products_url=url_for('mermas_productos', sede=target_sede), catalogs=catalogs, sedes=Sede.query.order_by(Sede.nombre_sede).all(), turnos=canonical_shifts(), target_sede=target_sede, target_turno=target_turno, month=month, is_admin_general=is_admin_general, can_insert=current_user.can_write('mermas', 'insert'), allowed_views=_allowed_views(current_user))
 
 	@app.route('/incidencias', methods=['GET', 'POST'])
 	@login_required
@@ -6184,7 +6208,7 @@ def create_app():
 					redirect_url = None
 					if morning.id_usuario == current_user.id_usuario:
 						redirect_url = url_for('arqueo', sede=morning.id_sede, turno=morning.id_turno, fecha=selected_date.isoformat())
-						if current_user.puede_cambiar_turno or morning.id_turno == current_user.id_turno:
+						if can_change_shift(current_user) or morning.id_turno == current_user.id_turno:
 							flash(message, 'warning')
 						else:
 							redirect_url = None
@@ -6618,13 +6642,13 @@ def create_app():
 		turnos_disponibles = []
 		target_sede = Sede.query.get(target_sede_id)
 		target_turno = Turno.query.get(target_turno_id)
-		can_switch_site = is_admin_general or current_user.puede_cambiar_sede
-		can_switch_shift = is_admin_general or current_user.puede_cambiar_turno
+		can_switch_site = is_admin_general or can_change_site(current_user)
+		can_switch_shift = is_admin_general or can_change_shift(current_user)
 		if can_switch_site:
 			sedes_disponibles = [site for site in Sede.query.order_by(Sede.nombre_sede).all()
 				if is_admin_general or not is_warehouse(site)]
 		if can_switch_shift:
-			turnos_disponibles = Turno.query.order_by(Turno.nombre_turno).all()
+			turnos_disponibles = canonical_shifts()
 
 		return render_template(
 			'dashboard/arqueo_caja.html',
@@ -6960,7 +6984,7 @@ def create_app():
 			chart_ganancia_gastos=chart_ganancia_gastos,
 			comparacion_turnos=comparacion_turnos,
 			sedes_disponibles=Sede.query.order_by(Sede.nombre_sede.asc()).all() if is_admin_general else [],
-			turnos_disponibles=Turno.query.order_by(Turno.nombre_turno.asc()).all() if is_admin_general else [],
+			turnos_disponibles=canonical_shifts() if is_admin_general else [],
 		)
 
 	@app.route('/arqueo/dashboard/data', methods=['GET'])
@@ -7671,183 +7695,8 @@ def create_app():
 				recordatorio = RecordatorioCierre.query.get(recordatorio_id)
 				if recordatorio:
 					db.session.delete(recordatorio)
-			elif tipo_form == 'usuario':
-				if current_user.rol_nombre != 'admin_general':
-					return _forbidden_redirect()
-				new_id = request.form.get('id_usuario', '').strip()
-				new_username = request.form.get('username', '').strip()
-				new_password = request.form.get('password', '')
-				if not new_id or not new_username:
-					flash('ID y username son obligatorios.', 'error')
-					return redirect(url_for('ajustes'))
-				if len(new_id) > 50 or len(new_username) > 50:
-					flash('ID y username deben tener como máximo 50 caracteres.', 'error')
-					return redirect(url_for('ajustes'))
-				if len(new_password) < 8:
-					flash('La contraseña inicial debe tener al menos 8 caracteres.', 'error')
-					return redirect(url_for('ajustes'))
-				if Usuario.query.filter_by(id_usuario=new_id).first():
-					flash('El ID de usuario ya existe.', 'error')
-					return redirect(url_for('ajustes'))
-				if Usuario.query.filter(db.func.lower(Usuario.username) == new_username.lower()).first():
-					flash('El username ya existe.', 'error')
-					return redirect(url_for('ajustes'))
-				try:
-					id_rol = int(request.form.get('id_rol', ''))
-					id_sede = int(request.form.get('id_sede', ''))
-				except (TypeError, ValueError):
-					flash('Selecciona un rol y una sede válidos.', 'error')
-					return redirect(url_for('ajustes'))
-				id_turno = request.form.get('id_turno', '').strip()
-				if not db.session.get(Rol, id_rol) or not db.session.get(Sede, id_sede) or not db.session.get(Turno, id_turno):
-					flash('El rol, la sede o el turno seleccionado ya no existe.', 'error')
-					return redirect(url_for('ajustes'))
-				full_name = request.form.get('nombre_completo', '').strip()
-				email = request.form.get('email', '').strip()
-				if len(full_name) > 120 or len(email) > 120:
-					flash('El nombre completo o correo supera el máximo permitido.', 'error')
-					return redirect(url_for('ajustes'))
-				db.session.add(
-					Usuario(
-						id_usuario=new_id,
-						username=new_username,
-						password_hash=generate_password_hash(new_password),
-						nombre_completo=full_name or None,
-						email=email or None,
-						id_rol=id_rol,
-						id_sede=id_sede,
-						id_turno=id_turno,
-						puede_cambiar_turno=request.form.get('puede_cambiar_turno') == 'on',
-						puede_cambiar_sede=request.form.get('puede_cambiar_sede') == 'on',
-					)
-				)
-			elif tipo_form == 'update_usuario':
-				if current_user.rol_nombre != 'admin_general':
-					return _forbidden_redirect()
-				old_id = request.form.get('old_id_usuario', '').strip()
-				new_id = request.form.get('id_usuario', '').strip()
-				new_username = request.form.get('username', '').strip()
-				new_password = request.form.get('password', '')
-
-				if not old_id or not new_id or not new_username:
-					flash('ID actual, nuevo ID y username son obligatorios.', 'error')
-					return redirect(url_for('ajustes'))
-
-				usuario = Usuario.query.filter_by(id_usuario=old_id).first()
-				if not usuario:
-					flash('No se encontro el usuario a actualizar.', 'error')
-					return redirect(url_for('ajustes'))
-
-				id_in_use = Usuario.query.filter(Usuario.id_usuario == new_id, Usuario.id_usuario != old_id).first()
-				if id_in_use:
-					flash('El nuevo ID ya esta en uso.', 'error')
-					return redirect(url_for('ajustes'))
-
-				username_in_use = Usuario.query.filter(
-					db.func.lower(Usuario.username) == new_username.lower(),
-					Usuario.id_usuario != old_id,
-				).first()
-				if username_in_use:
-					flash('El username ya esta en uso.', 'error')
-					return redirect(url_for('ajustes'))
-
-				full_name = request.form.get('nombre_completo', '').strip()
-				email = request.form.get('email', '').strip()
-				if len(new_id) > 50 or len(new_username) > 50:
-					flash('ID y username deben tener como máximo 50 caracteres.', 'error')
-					return redirect(url_for('ajustes'))
-				if len(full_name) > 120 or len(email) > 120:
-					flash('El nombre completo o correo supera el máximo permitido.', 'error')
-					return redirect(url_for('ajustes'))
-				if new_password and len(new_password) < 8:
-					flash('La nueva contraseña debe tener al menos 8 caracteres.', 'error')
-					return redirect(url_for('ajustes'))
-				try:
-					id_rol = int(request.form.get('id_rol', usuario.id_rol))
-					id_sede = int(request.form.get('id_sede', usuario.id_sede))
-					id_turno = request.form.get('id_turno', usuario.id_turno)
-				except (TypeError, ValueError):
-					flash('Selecciona un rol y una sede validos.', 'error')
-					return redirect(url_for('ajustes'))
-				if not db.session.get(Rol, id_rol) or not db.session.get(Sede, id_sede) or not id_turno or not db.session.get(Turno, id_turno):
-					flash('El rol, la sede o el turno seleccionado ya no existe.', 'error')
-					return redirect(url_for('ajustes'))
-
-				editing_self = current_user.id_usuario == old_id
-				try:
-					usuario.username = new_username
-					if 'nombre_completo' in request.form:
-						usuario.nombre_completo = full_name or None
-					if 'email' in request.form:
-						usuario.email = email or None
-					usuario.id_rol = id_rol
-					usuario.id_sede = id_sede
-					usuario.id_turno = id_turno
-					if request.form.get('scope_flags') == '1':
-						usuario.puede_cambiar_turno = request.form.get('puede_cambiar_turno') == 'on'
-						usuario.puede_cambiar_sede = request.form.get('puede_cambiar_sede') == 'on'
-					if new_password:
-						usuario.password_hash = generate_password_hash(new_password)
-					if new_id != old_id:
-						usuario = _rename_usuario_id(usuario, new_id)
-					db.session.commit()
-				except IntegrityError:
-					db.session.rollback()
-					app.logger.exception('No se pudo actualizar el usuario %s', old_id)
-					flash('No se pudo actualizar: hay datos duplicados o referencias en conflicto.', 'error')
-					return redirect(url_for('ajustes'))
-
-				if editing_self and new_id != old_id:
-					login_user(usuario, remember=True, fresh=session.get('_fresh', False))
-				flash('Usuario actualizado correctamente.', 'ok')
-				return redirect(url_for('ajustes'))
-			elif tipo_form == 'toggle_usuario_estado':
-				if current_user.rol_nombre != 'admin_general':
-					return _forbidden_redirect()
-				user_id = request.form.get('id_usuario', '').strip()
-				active_value = request.form.get('activo', '').strip().lower()
-				if active_value not in {'0', '1'}:
-					flash('El estado de usuario no es válido.', 'error')
-					return redirect(url_for('ajustes'))
-				usuario = db.session.get(Usuario, user_id) if user_id else None
-				if not usuario:
-					flash('No se encontró el usuario.', 'error')
-					return redirect(url_for('ajustes'))
-				if user_id == current_user.id_usuario and active_value == '0':
-					flash('No puedes desactivar tu propio usuario mientras tienes la sesión abierta.', 'error')
-					return redirect(url_for('ajustes'))
-				usuario.activo = active_value == '1'
-				flash('Estado del usuario actualizado.', 'ok')
-			elif tipo_form == 'delete_usuario':
-				if current_user.rol_nombre != 'admin_general':
-					return _forbidden_redirect()
-				user_id = request.form.get('id_usuario', '').strip()
-				if not user_id:
-					flash('Usuario invalido.', 'error')
-					return redirect(url_for('ajustes'))
-				if user_id == current_user.id_usuario:
-					flash('No puedes eliminar tu propio usuario mientras estas logueado.', 'error')
-					return redirect(url_for('ajustes'))
-
-				usuario = Usuario.query.filter_by(id_usuario=user_id).first()
-				if not usuario:
-					flash('No se encontro el usuario.', 'error')
-					return redirect(url_for('ajustes'))
-
-				ChecklistPedido.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
-				MovimientoInventario.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
-				ArqueoCaja.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
-				ArqueoCaja.query.filter_by(cerrado_por=user_id).update({'cerrado_por': None})
-				ArqueoCaja.query.filter_by(apertura_confirmada_por=user_id).update({'apertura_confirmada_por': None})
-				ArqueoComprobante.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
-				ArqueoComprobanteHistorial.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
-				ArqueoCajaHistorial.query.filter_by(usuario_id=user_id).update({'usuario_id': None})
-				PlantillaChecklistItem.query.filter_by(id_usuario=user_id).delete()
-				DetallePedido.query.filter_by(id_usuario=user_id).update({'id_usuario': None})
-				db.session.delete(usuario)
-				db.session.commit()
-				flash('Usuario eliminado correctamente.', 'ok')
-				return redirect(url_for('ajustes'))
+			elif tipo_form in {'usuario', 'update_usuario', 'toggle_usuario_estado', 'delete_usuario'}:
+				return app.view_functions['usuarios']()
 			elif tipo_form in {'proveedor_atajo_add', 'proveedor_atajo_delete'}:
 				if current_user.rol_nombre != 'admin_general':
 					return _forbidden_redirect()
@@ -8016,7 +7865,7 @@ def create_app():
 
 		sedes = Sede.query.order_by(Sede.nombre_sede).all()
 		roles = Rol.query.order_by(Rol.nombre_rol).all()
-		turnos = Turno.query.order_by(Turno.nombre_turno).all()
+		turnos = canonical_shifts()
 		usuarios = Usuario.query.order_by(Usuario.username).all()
 		recordatorios = RecordatorioCierre.query.order_by(RecordatorioCierre.id_sede, RecordatorioCierre.id_turno).all()
 		proveedores = Proveedor.query.order_by(Proveedor.nombre_razon_social).all()

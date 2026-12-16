@@ -63,7 +63,7 @@ function browser(owner) {
     querySelectorAll: () => [],
     addEventListener() {},
   };
-  const window = { CURRENT_USER: owner, OPERATION_DATE: '2026-10-15', CSRF_TOKEN: 'old',
+  const window = { CURRENT_USER: owner, CURRENT_SITE: 2, CURRENT_SHIFT: 'NOCHE', OPERATION_DATE: '2026-10-15', CSRF_TOKEN: 'old',
     addEventListener() {}, dispatchEvent() {},
     fetch: async (url, init) => {
       const pathname = new URL(url, 'https://example.test').pathname;
@@ -263,6 +263,27 @@ function quantity(value) { const form = new FormData(); form.set('action','qty_s
   await Promise.all([printer.local.flush(scope), printer.local.flush(scope)]);
   assert(!(await printer.local.rows()).some(scope), 'Print waits for its order to synchronize');
   assert((await printer.local.rows()).some(row => row.id === unrelated.id), 'Unrelated pending records are preserved');
+  const cash = browser('cash-scope');
+  cash.navigator.onLine = true;
+  const unrelatedCashQueue = {
+    id: randomUUID(), owner: 'cash-scope', created: 1, date: '2026-10-15',
+    url: 'https://example.test/checklist', json: false, body: [['action', 'qty_set']],
+    site: 2, shift: 'NOCHE', blocked: true, blockedMessage: 'Checklist necesita revisión',
+  };
+  const pendingCashAttachment = {
+    id: randomUUID(), owner: 'cash-scope', created: 2, date: '2026-10-15',
+    url: 'https://example.test/api/arqueo/comprobantes?sede=2&turno=NOCHE',
+    site: 2, shift: 'NOCHE', attachmentOnly: true, blocked: true,
+  };
+  records.set(unrelatedCashQueue.id, unrelatedCashQueue);
+  records.set(pendingCashAttachment.id, pendingCashAttachment);
+  const cashSave = await cash.fetch('/arqueo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ section: 'partial', stage: 2, fields: { efectivo: 50 } }),
+  });
+  assert.equal((await cashSave.json()).ok, true, 'An unrelated blocked queue must not prevent an online cash save');
+  assert.equal((await cash.local.rows()).length, 2, 'Unrelated changes and optional evidence remain available for review');
   const income = browser('income');
   const incomeForm = new FormData(); incomeForm.set('tipo_movimiento', 'ingreso'); incomeForm.set('importe', '10');
   await income.local.saveExpense('/api/arqueo/comprobantes', incomeForm, null, {importe: 10});

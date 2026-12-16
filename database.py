@@ -93,7 +93,7 @@ class EventoSistema(db.Model):
 
 class Turno(db.Model):
 	__tablename__ = 'turnos'
-	id_turno = db.Column(db.String(20), primary_key=True)  # Manana, Noche, N/A
+	id_turno = db.Column(db.String(20), primary_key=True)  # MANANA, NOCHE, NA; legacy IDs retained for history.
 	nombre_turno = db.Column(db.String(50), nullable=False)
 
 
@@ -144,6 +144,11 @@ class Usuario(UserMixin, db.Model):
 	username = db.Column(db.String(50), unique=True, nullable=False)
 	password_hash = db.Column(db.Text, nullable=False)
 	nombre_completo = db.Column(db.String(120))
+	nombres = db.Column(db.String(120))
+	apellidos = db.Column(db.String(120))
+	subarea = db.Column(db.String(40))
+	# Deprecated migration input; never used to authorize session changes.
+	puede_cambiar_turno_sede = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 	dni = db.Column(db.String(20))
 	fecha_nacimiento = db.Column(db.Date)
 	email = db.Column(db.String(120))
@@ -186,6 +191,8 @@ class Usuario(UserMixin, db.Model):
 		return cache[self.id_rol].get(modulo)
 
 	def can_view(self, vista):
+		if vista == 'usuarios':
+			return self.rol_nombre == 'admin_general'
 		if vista == 'arqueo' and self.rol_nombre != 'admin_general' and self.sede and self.sede.nombre_sede.strip().casefold() in {'almacen', 'almacén'}:
 			return False
 		if self.rol_nombre == 'admin_general':
@@ -198,6 +205,8 @@ class Usuario(UserMixin, db.Model):
 			'admin_almacen': {'inventario', 'movimientos', 'pedidos', 'horarios', 'dashboard'},
 			'personal_prod': {'inventario', 'movimientos', 'pedidos', 'dashboard'},
 			'admin_sala': {'checklist', 'arqueo', 'mermas', 'incidencias', 'horarios', 'cupones', 'dashboard'},
+			'cajera': {'arqueo', 'mermas', 'incidencias', 'dashboard'},
+			'bartender': {'checklist', 'dashboard'},
 			'cocinero': {'checklist', 'dashboard'},
 		}
 		return vista in permissions.get(self.rol_nombre, set())
@@ -212,6 +221,8 @@ class Usuario(UserMixin, db.Model):
 			return custom.escritura and action in {'insert', 'update', 'delete'}
 		full = {'insert', 'update', 'delete'}
 		write_rules = {
+			'cajera': {'arqueo': full},
+			'bartender': {'checklist': {'insert'}},
 			'admin_general': {
 				'inventario': full,
 				'movimientos': full,

@@ -339,7 +339,7 @@ class OperationalRegression(unittest.TestCase):
         self.assertEqual(response.status_code,200)
         page=response.get_data(as_text=True)
         self.assertIn('Arroz',page)
-        self.assertIn('cocinero',page)
+        self.assertIn('Cocinero',page)
         self.assertIn('Destino: Cocina',page)
         self.assertIn('@media print',page)
         self.assertIn('break-inside: avoid',page)

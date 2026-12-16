@@ -9,10 +9,27 @@
   const channel = 'BroadcastChannel' in window ? new BroadcastChannel('p29-sync') : null;
   let database, running = false, onlineWrites = 0, pending = 0, blocked = false, blockedNotified = false, dirty = false;
   const receiptPath = '/api/arqueo/comprobantes';
+  const cashPaths = new Set(['/arqueo', receiptPath]);
   const quantityActions = new Set(['qty_set', 'qty_plus', 'qty_minus', 'qty_clear', 'confirm_item']);
   let drainTimer, sendingAttachments = false;
   let onlineTail = Promise.resolve();
   const catalogKey = `p29-offline-catalog:${owner}`;
+  function sameOperationScope(candidate, operation) {
+    if (candidate.attachmentOnly || candidate.date !== operation.date) return false;
+    const candidateUrl = new URL(candidate.url, location.href);
+    const operationUrl = new URL(operation.url, location.href);
+    const candidatePath = candidateUrl.pathname;
+    const operationPath = operationUrl.pathname;
+    const isCashOperation = cashPaths.has(candidatePath) && cashPaths.has(operationPath);
+    if (!isCashOperation && candidatePath !== operationPath) return false;
+    const scopeValue = (row, url, key) => {
+      const property = key === 'site' ? 'site' : 'shift';
+      const parameter = key === 'site' ? 'sede' : 'turno';
+      return row[property] == null ? url.searchParams.get(parameter) : String(row[property]);
+    };
+    return ['site', 'shift'].every(key =>
+      scopeValue(candidate, candidateUrl, key) === scopeValue(operation, operationUrl, key));
+  }
   function catalog() {
     try { return JSON.parse(localStorage.getItem(catalogKey) || 'null'); } catch (_) { return null; }
   }
@@ -194,6 +211,8 @@
   }
   async function send(row, token) {
     const headers = { 'X-CSRFToken': token, 'X-Requested-With': 'XMLHttpRequest', 'X-Operation-ID': row.id, 'X-Operation-Date': row.date, 'X-Client-ID': row.source || clientId };
+    if (row.site !== undefined) headers['X-Operation-Site'] = String(row.site || '');
+    if (row.shift !== undefined) headers['X-Operation-Shift'] = String(row.shift || '');
     let body;
     if (row.json) { headers['Content-Type'] = 'application/json'; body = row.body; }
     else { body = new FormData(); row.body.forEach(([k,v]) => body.append(k,v)); body.set('csrf_token', token); }
@@ -283,6 +302,9 @@
     return { queued: true, ok: true, status: 202, id: row.id };
   }
   async function sendChecklistBatch(batch, token) {
+    if (batch.some(row => row.site !== undefined && (String(row.site) !== String(window.CURRENT_SITE) || row.shift !== window.CURRENT_SHIFT))) {
+      throw new Error('Vuelve a la sede y turno originales para sincronizar estas operaciones.');
+    }
     // Claim immutable operation IDs before the network request. Never compact an
     // attempted operation: its acknowledgment may be lost after a server commit.
     batch = await mutateRows((all, s) => {
@@ -300,6 +322,7 @@
       headers: {
         'Content-Type': 'application/json', 'X-CSRFToken': token,
         'X-Operation-Date': batch[0].date, 'X-Client-ID': batch[0].source || clientId,
+        ...(batch[0].site !== undefined ? { 'X-Operation-Site': String(batch[0].site || ''), 'X-Operation-Shift': String(batch[0].shift || '') } : {}),
       },
       body: JSON.stringify({ changes: batch.map(row => ({
         client_uuid: row.id,
@@ -492,9 +515,10 @@
   }
   async function saveOnline(row, allowPending = false) {
     if (!navigator.onLine) return queue(row);
-    if (!allowPending && (await rows()).length) {
-      await drain();
-      if ((await rows()).length) return queue(row);
+    const sameScope = candidate => sameOperationScope(candidate, row);
+    if (!allowPending && (await rows()).some(sameScope)) {
+      await drain(sameScope);
+      if ((await rows()).some(sameScope)) return queue(row);
     }
     if (!navigator.onLine) return queue(row);
     onlineWrites++;
@@ -536,6 +560,8 @@
     if (!json && body.some(([,v]) => typeof v !== 'string')) throw new Error('Las importaciones requieren conexión.');
     nextCreated = Math.max(nextCreated + 1, Date.now() * 1000);
     const row = { id: crypto.randomUUID(), owner, source: clientId, url: target.href, date: window.OPERATION_DATE, body, json, created: nextCreated };
+    row.site = window.CURRENT_SITE;
+    row.shift = window.CURRENT_SHIFT;
     if (target.pathname === '/pedidos' && !json && new Map(body).get('action') === 'mark_sent' && new Map(body).has('dispatch_lines')) {
       const operation = onlineTail.then(() => saveDispatchSnapshot(row));
       onlineTail = operation.catch(() => {});
@@ -585,6 +611,7 @@
     nextCreated = Math.max(nextCreated + 1, Date.now() * 1000);
     const row = {
       id, owner, date: window.OPERATION_DATE, source: clientId, url: target.href,
+      site: window.CURRENT_SITE, shift: window.CURRENT_SHIFT,
       created: nextCreated, json: true, receipt: true, file, attachmentId: file && crypto.randomUUID(),
       body: JSON.stringify({ client_uuid: id, fields }), preview: { ...preview, id: 'pending-' + id },
     };
@@ -634,6 +661,8 @@
     const headers = new Headers(init.headers || {});
     headers.set('X-CSRFToken', window.CSRF_TOKEN);
     headers.set('X-Client-ID', clientId);
+    if (window.CURRENT_SITE !== undefined) headers.set('X-Operation-Site', String(window.CURRENT_SITE || ''));
+    if (window.CURRENT_SHIFT !== undefined) headers.set('X-Operation-Shift', String(window.CURRENT_SHIFT || ''));
     const response = await nativeFetch(url, { ...init, headers });
     if (response.status === 403) {
       let data; try { data = await response.clone().json(); } catch (_) {}
@@ -650,6 +679,12 @@
       let source = form.querySelector('[name="_client_id"]');
       if (!source) { source = document.createElement('input'); source.type = 'hidden'; source.name = '_client_id'; form.append(source); }
       source.value = clientId;
+      [['site', window.CURRENT_SITE], ['shift', window.CURRENT_SHIFT]].forEach(([key, value]) => {
+        if (value === undefined) return;
+        let scope = form.querySelector(`[name="_operation_${key}"]`);
+        if (!scope) { scope = document.createElement('input'); scope.type = 'hidden'; scope.name = `_operation_${key}`; form.append(scope); }
+        scope.value = String(value || '');
+      });
     }
   }, true);
   window.addEventListener('online', () => { blocked = false; void drain(); });
@@ -666,6 +701,14 @@
 
   });
   document.addEventListener('DOMContentLoaded', async () => {
+    document.querySelectorAll('.session-scope-form').forEach(form => form.addEventListener('submit', async event => {
+      event.preventDefault();
+      try {
+        if (dirty) throw new Error('Guarda los cambios de esta página antes de cambiar de sede o turno.');
+        await flush();
+        form.submit();
+      } catch (error) { toast(error.message); }
+    }));
     window.addEventListener('p29-synced', async () => {
       if (location.pathname === '/pedidos') return;
       if (!(await rows()).some(row => !row.attachmentOnly) && document.querySelector('.send-wrap button[data-queued]')) location.reload();
@@ -756,7 +799,7 @@
         if (preview) preview.location.href = target.href; else location.href = target.href;
       } catch (error) { preview?.close(); toast(error.message); }
     }));
-    const draftKey = `p29-draft:${owner}:${window.OPERATION_DATE}:${location.pathname}${location.search}`;
+    const draftKey = `p29-draft:${owner}:${window.CURRENT_SITE}:${window.CURRENT_SHIFT}:${window.OPERATION_DATE}:${location.pathname}${location.search}`;
     if (location.pathname === '/arqueo') {
       let draft = {};
       try { draft = JSON.parse(localStorage.getItem(draftKey) || '{}'); } catch (_) {}

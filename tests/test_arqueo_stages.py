@@ -550,6 +550,7 @@ class TestArqueoStages(unittest.TestCase):
         headers = {'X-CSRFToken': 'test-token'}
         morning_url = '/arqueo?sede=2&turno=MANANA'
         with self.app.app_context():
+            db.session.get(Rol, 3).nombre_rol = 'cajera'
             if not db.session.get(Turno, 'MANANA'):
                 db.session.add(Turno(id_turno='MANANA', nombre_turno='Mañana'))
             db.session.commit()
@@ -892,6 +893,16 @@ class TestArqueoStages(unittest.TestCase):
         page = self.cash.get(self.url).get_data(as_text=True)
         result = subprocess.run(['node', 'tests/arqueo_dom_test.js'],
             input=json.dumps({'html': page, 'mode': 'readonly'}), text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_reloaded_completed_operation_can_continue_to_audit(self):
+        self.operation()
+        self.post('confirmar_detallado', {'tipo_movimiento': 'egreso'}, 2)
+        self.post('confirmar_detallado', {'tipo_movimiento': 'ingreso'}, 2)
+        page = self.cash.get(self.url + '&etapa=2').get_data(as_text=True)
+        result = subprocess.run(['node', 'tests/arqueo_dom_test.js'],
+            input=json.dumps({'html': page, 'mode': 'resume-operation', 'active_stage': 2}),
+            text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_receipt_image_optimization_uses_background_worker(self):

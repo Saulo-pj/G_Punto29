@@ -42,6 +42,8 @@ assert(style.textContent.includes('--p29-canvas: #f4eee1'), 'Shared design token
 const errors = [], requests = [], downloads = [], captures = [];
 let receiptPosts = 0;
 let localFirstFlushedBeforeClose = false;
+let cashCleanEvents = 0;
+w.addEventListener('p29-cash-clean', () => { cashCleanEvents += 1; });
 w.addEventListener('error', e => errors.push(e.error));
 w.HTMLElement.prototype.scrollIntoView = function () {};
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -83,14 +85,32 @@ w.print = () => {
   assert.equal(d.getElementById('thermal-print-root'), null);
 };
 w.html2canvas = async node => {
+  assert.equal(node.id, 'arqueo-image-preview');
+  assert.equal(node.style.width, '600px');
+  assert(!node.classList.contains('ticket-80mm'));
+  assert(node.querySelector('.ticket-logo'));
+  assert(node.querySelector('.ticket-cash-delivery'));
+  assert(node.querySelector('.ticket-cash-left'));
+  assert.equal(node.querySelector('[data-ticket-source="ticket-total-medios"]').textContent,
+    d.getElementById('ticket-total-medios').textContent);
   captures.push(node.textContent);
   return {toDataURL: type => 'data:' + type + ';base64,AA==', toBlob: cb => cb(new w.Blob())};
 };
-let current = 1;
+let current = Number(input.active_stage || 1);
 let saved = {
   ok: true, locked_fields: [], gastos: [], logs: [], venta_sistema_guardada: false,
   egresos_detallados_confirmados: false, ingresos_detallados_confirmados: false
 };
+if (input.mode === 'resume-operation') {
+  saved = {
+    ...saved,
+    locked_fields: ['efectivo', 'venta_sistema'],
+    venta_sistema_guardada: true,
+    egresos_detallados_confirmados: true,
+    ingresos_detallados_confirmados: true,
+    seccion_1_guardada: false,
+  };
+}
 w.fetch = async (url, init = {}) => {
   if (!init.method || init.method === 'GET') {
     if (String(url).includes('/api/arqueo/catalogos')) {
@@ -142,6 +162,17 @@ w.fetch = async (url, init = {}) => {
   }
   return {ok: true, json: async () => ({...saved, active_stage: current})};
 };
+const cashLocalFirst = {
+  rows: async () => [],
+  flush: async scope => {
+    assert.equal(typeof scope, 'function', 'Cash stage actions must flush only their operation scope');
+    assert(scope({date: '2026-09-16', url: '/arqueo?sede=2&turno=NOCHE'}));
+    assert(scope({date: '2026-09-16', url: '/api/arqueo/comprobantes?sede=2&turno=NOCHE'}));
+    assert(!scope({date: '2026-09-16', url: '/checklist'}));
+    assert(!scope({date: '2026-09-16', url: '/arqueo?sede=3&turno=NOCHE'}));
+    localFirstFlushedBeforeClose = true;
+  }
+};
 const script = [...d.scripts].find(s => s.textContent.includes('function renderProgress()'));
 assert(script);
 w.eval(script.textContent);
@@ -185,6 +216,21 @@ function visible(stage) {
 
 (async () => {
   await tick();
+  if (input.mode === 'resume-operation') {
+    visible(2);
+    const continueButton = d.getElementById('arqueo-confirm-operation');
+    assert(!continueButton.hidden);
+    assert(!continueButton.disabled, 'A complete, persisted Operation must remain actionable after reload');
+    await click('#arqueo-confirm-operation');
+    for (let attempt = 0; attempt < 20 && !requests.some(request => request.section === 'confirmar_operacion'); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    assert(requests.some(request => request.section === 'confirmar_operacion'));
+    visible(3);
+    assert.deepEqual(errors, []);
+    dom.window.close();
+    return;
+  }
   const savedPhotoLink = d.querySelector('#quick-ledger-body a[aria-label="Ver foto o adjunto del comprobante"]');
   assert(savedPhotoLink && savedPhotoLink.textContent === 'Ver foto',
     'Movements with evidence must expose a working Ver foto link');
@@ -583,6 +629,7 @@ function visible(stage) {
   d.querySelector('[name="medio_pago"][value="yape"]').click();
   assert(operationField.classList.contains('is-highlighted'));
   await click('[data-close-comprobante-editor]');
+  w.LocalFirst = cashLocalFirst;
   await click('[data-confirm-detail="egreso"]');
   assert(d.getElementById('add-detailed-expense').disabled,
     'Confirmed expenses must remain locked until Admin General edits Operation');
@@ -590,6 +637,8 @@ function visible(stage) {
     'A closed movement form must not remain submittable');
   assert(d.querySelector('[name="efectivo"]').disabled);
   await click('[data-confirm-detail="ingreso"]');
+  for (let attempt = 0; attempt < 5; attempt++) await tick();
+  w.LocalFirst = undefined;
   assert(!d.querySelector('[name="efectivo"]').disabled);
   fill('venta_sistema', '320');
   assert([...Array(d.defaultView.localStorage.length)].some((_, index) =>
@@ -600,6 +649,7 @@ function visible(stage) {
   assert.match(validationToasts[validationToasts.length - 1].textContent, /monto mayor a 0 en al menos un canal/);
   assert(requests.some(request => request.section === 'partial' && request.fields.venta_sistema === '320'),
     'Continue should save a typed POS amount before reporting the missing income channel');
+  assert(cashCleanEvents > 0, 'Confirmed server saves must clear the local-first recovery draft');
   assert(![...Array(d.defaultView.localStorage.length)].some((_, index) =>
     d.defaultView.localStorage.key(index).startsWith('punto29.arqueo.draft.v1:')),
   'A successfully synchronized POS draft should be removed from local storage');
@@ -655,7 +705,7 @@ function visible(stage) {
   assert(cashLabelCapture.includes('EN CAJA (REAL)'));
   assert(cashLabelCapture.includes('Recom.'));
   assert(!cashLabelCapture.includes('Gerencia'));
-  w.LocalFirst = {flush: async () => { localFirstFlushedBeforeClose = true; }};
+  w.LocalFirst = cashLocalFirst;
   await click('#arqueo-confirm-close');
   assert(d.getElementById('arqueo-confirm-close').hidden);
   assert(requests.some(r => r.section === 'confirmar_cierre'));

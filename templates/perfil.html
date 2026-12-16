@@ -40,12 +40,18 @@
 			<input id="profile-username" type="text" value="{{ current_user.username }}" disabled>
 		</div>
 		<div>
-			<label for="nombre_completo">Nombre completo</label>
-			<input id="nombre_completo" type="text" name="nombre_completo" maxlength="120" value="{{ current_user.nombre_completo or '' }}" autocomplete="name">
+			<label for="nombres">Nombres</label>
+			<input id="nombres" name="nombres" maxlength="60" value="{{ current_user.nombres or '' }}" autocomplete="given-name" required>
+		</div>
+		<div>
+			<label for="apellidos">Apellidos</label>
+			<input id="apellidos" name="apellidos" maxlength="59" value="{{ current_user.apellidos or '' }}" autocomplete="family-name" required>
+			{% if not current_user.nombres or not current_user.apellidos %}<small>Nombre anterior: {{ current_user.nombre_completo or 'Sin registrar' }}</small>{% endif %}
 		</div>
 		<div>
 			<label for="dni">DNI</label>
-			<input id="dni" type="text" name="dni" inputmode="numeric" maxlength="8" value="{{ current_user.dni or '' }}" placeholder="Ej: 12345678">
+			<input id="dni" type="text" value="{{ current_user.dni or current_user.id_usuario }}" readonly>
+			<small>El Administrador General puede actualizar tu DNI desde Usuarios.</small>
 		</div>
 		<div>
 			<label for="fecha_nacimiento">Fecha de nacimiento</label>
@@ -83,4 +89,5 @@
 	<button type="submit">Guardar mi perfil</button>
 </form>
 <script defer src="{{ url_for('static', filename='js/profile.js') }}"></script>
+<script defer src="{{ url_for('static', filename='js/admin-users.js') }}"></script>
 {% endblock %}

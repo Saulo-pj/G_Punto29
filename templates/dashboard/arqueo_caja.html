@@ -5,6 +5,7 @@
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/quick-capture.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/thermal-tickets.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/arqueo-image.css') }}">
 <h1>Cierre de caja</h1>
 <div id="cierre-success-toast" class="cierre-success-toast" role="status" aria-live="polite">¡Se guardó la caja con éxito!</div>
 <div id="arqueo-save-status" class="muted" role="status" aria-live="polite"></div>
@@ -933,6 +934,81 @@
 
   </div>
 
+<div id="arqueo-image-preview" class="arqueo-ticket-preview" aria-hidden="true">
+	<header class="ticket-header">
+		<div>
+			<strong class="ticket-title">Comprobante de Arqueo</strong>
+			<div class="ticket-meta-grid">
+				<span><b>ID de arqueo:</b> {{ cierre.id_arqueo if cierre else '—' }}</span>
+				<span><b>Fecha:</b> {{ selected_date.strftime('%d/%m/%Y') if selected_date else '' }}</span>
+				<span><b>Sede:</b> {{ target_sede_nombre }}</span>
+				<span><b>Turno:</b> {{ target_turno_nombre }}</span>
+				<span><b>Hora exacta de apertura:</b> {{ opening_confirmed_at or 'No registrada' }}</span>
+				<span><b>Hora exacta de cierre:</b> {{ cash_close_timestamp if cash_close_timestamp != 'No registrado' else 'Pendiente' }}</span>
+				<span class="ticket-meta-wide"><b>Usuario responsable:</b> {{ cash_closer_name if cash_closer_name != 'No registrado' else 'Pendiente' }}</span>
+			</div>
+		</div>
+		<img class="ticket-logo" src="{{ url_for('static', filename='img/LogoBlanco.png') }}" alt="Restaurante Punto 29">
+	</header>
+	<section class="ticket-payment-block">
+		<div class="ticket-payment-list">
+			<div><span class="ticket-payment-label"><img src="{{ url_for('static', filename='img/visa.png') }}" alt="" aria-hidden="true">Tarjeta</span><strong data-ticket-source="ticket-pos">{{ '%.2f'|format(cierre_pos) }}</strong></div>
+			<div><span class="ticket-payment-label"><img src="{{ url_for('static', filename='img/logo-yape.png') }}" alt="" aria-hidden="true">Yape</span><strong data-ticket-source="ticket-yape">{{ '%.2f'|format(cierre_yape) }}</strong></div>
+			<div><span class="ticket-payment-label"><img src="{{ url_for('static', filename='img/logo-plin.png') }}" alt="" aria-hidden="true">Plin</span><strong data-ticket-source="ticket-plin">{{ '%.2f'|format(cierre_plin) }}</strong></div>
+			<div><span class="ticket-payment-label"><img src="{{ url_for('static', filename='img/dinero-en-efectivo.png') }}" alt="" aria-hidden="true">Efectivo</span><strong data-ticket-source="ticket-efectivo">{{ '%.2f'|format(efectivo_ventas) }}</strong></div>
+			<div class="ticket-payment-total"><span>Suma de Medios</span><strong data-ticket-source="ticket-total-medios">{{ '%.2f'|format(total_medios_pago) }}</strong></div>
+		</div>
+		<div class="ticket-opening-amount"><span class="ticket-payment-label"><svg class="ticket-opening-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 7.5-2M12 14v3"></path></svg>Monto de apertura</span><strong data-ticket-source="ticket-monto-inicial">S/ {{ '%.2f'|format(cierre_monto_inicial) }}</strong><small>Monto de apertura</small></div>
+	</section>
+	<section class="ticket-expenses">
+		<strong>Gastos Operativos</strong>
+		<div data-ticket-source="ticket-gastos-list">
+			{% for gasto in gastos_actuales %}
+			<div><span class="ticket-expense-description"><span class="ticket-expense-document">Sin Comprobante</span><span>{{ gasto.nombre|default(gasto.tipo|default('Otros')) }}</span></span><strong>S/ {{ '%.2f'|format(gasto.monto|default(0)|float) }}</strong></div>
+			{% else %}<div>Sin gastos operativos.</div>{% endfor %}
+		</div>
+		<div class="ticket-total-row"><span>Gastos Totales</span><strong data-ticket-source="ticket-gastos">{{ '%.2f'|format(resumen.gastos_totales if resumen else 0) }}</strong></div>
+		<div class="ticket-total-row ticket-calculated-total"><span>Venta Calculada P29 <small>(Suma de Medios + Gastos Totales)</small></span><strong data-ticket-source="ticket-subtotal">{{ '%.2f'|format(venta_calculada_p29) }}</strong></div>
+	</section>
+	<section class="ticket-comparison ticket-comparison-operational">
+		<strong>Cuadre por Arqueo vs. Sistema</strong>
+		<div><span>Venta Calculada P29</span><strong data-ticket-source="ticket-comparison-operational-total">S/ {{ '%.2f'|format(venta_calculada_p29) }}</strong></div>
+		<div><span>Sistema</span><strong data-ticket-source="ticket-comparison-operational-pos">S/ {{ '%.2f'|format(cierre.venta_sistema if cierre else 0) }}</strong></div>
+		<div><span>Diferencia</span><strong data-ticket-source="ticket-comparison-operational-difference" class="{% if diferencia_p29 > 0 %}is-surplus{% elif diferencia_p29 < 0 %}is-shortage{% else %}is-exact{% endif %}">S/ {{ '+' if diferencia_p29 > 0 else '' }}{{ '%.2f'|format(diferencia_p29) }}</strong></div>
+		<div data-ticket-source="ticket-comparison-operational-status">{% if diferencia_p29 > 0 %}▲ Sobra dinero{% elif diferencia_p29 < 0 %}▼ Falta dinero{% else %}✓ Cuadre exacto{% endif %}</div>
+	</section>
+	<section class="ticket-comparison ticket-comparison-receipts">
+		<strong>Cuadre por Comprobantes vs. Sistema</strong>
+		<div><span>Total ventas según ingresos de comprobantes</span><strong data-ticket-source="ticket-comparison-receipts-total">S/ {{ '%.2f'|format(ingresos_comprobantes) }}</strong></div>
+		<div><span>Sistema</span><strong data-ticket-source="ticket-comparison-receipts-pos">S/ {{ '%.2f'|format(cierre.venta_sistema if cierre else 0) }}</strong></div>
+		<div><span>Diferencia</span><strong data-ticket-source="ticket-comparison-receipts-difference" class="{% if diferencia_comprobantes > 0 %}is-surplus{% elif diferencia_comprobantes < 0 %}is-shortage{% else %}is-exact{% endif %}">S/ {{ '+' if diferencia_comprobantes > 0 else '' }}{{ '%.2f'|format(diferencia_comprobantes) }}</strong></div>
+		<div data-ticket-source="ticket-comparison-receipts-status">{% if not (cierre and cierre.venta_sistema_guardada) %}Pendiente · falta registrar la Venta del Sistema{% elif ingresos_comprobantes <= 0 %}No hay comprobantes de ingreso registrados para este turno{% elif diferencia_comprobantes > 0 %}▲ Sobra dinero{% elif diferencia_comprobantes < 0 %}▼ Falta dinero{% else %}✓ Cuadre exacto{% endif %}</div>
+	</section>
+	<section class="ticket-cash-matrix ticket-cash-delivery">
+		<h3><img src="{{ url_for('static', filename='img/efectivo_entregado.png') }}" alt="" aria-hidden="true">Efectivo a Entregar</h3>
+		<div class="ticket-matrix-head"><span>Recomendado</span><span>Real</span><span>Diferencia</span></div>
+		<div class="ticket-matrix-values">
+			<strong data-ticket-source="ticket-efectivo-entregado-recomendado">{{ '%.2f'|format((efectivo|default(0)) - (expected_base|default(0))) }}</strong>
+			<strong data-ticket-source="ticket-efectivo-entregado">S/ {{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</strong>
+			<strong data-ticket-source="ticket-efectivo-entregado-diferencia">{{ '%.2f'|format((cierre.efectivo_entregado if cierre else 0) - (efectivo|default(0) - (expected_base|default(0)))) }}</strong>
+		</div>
+	</section>
+	<section class="ticket-cash-matrix ticket-cash-left">
+		<h3><img src="{{ url_for('static', filename='img/efectivo_dejado_caja.png') }}" alt="" aria-hidden="true">Efectivo en caja</h3>
+		<div class="ticket-matrix-head"><span>Recomendado</span><span>Real</span><span>Diferencia</span></div>
+		<div class="ticket-matrix-values">
+			<strong data-ticket-source="ticket-efectivo-dejado-recomendado">{{ '%.2f'|format(cierre.efectivo_dejado_caja_recomendado if cierre else ((efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0))) }}</strong>
+			<strong data-ticket-source="ticket-efectivo-dejado">S/ {{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</strong>
+			<strong data-ticket-source="ticket-efectivo-dejado-diferencia">{{ '%.2f'|format(cierre.diferencia_efectivo_dejado if cierre else 0) }}</strong>
+		</div>
+	</section>
+	<section class="ticket-observation">
+		<strong>Observación</strong>
+		<div data-ticket-source="ticket-observaciones">{{ cierre.observaciones if cierre and cierre.observaciones else 'Sin observaciones.' }}</div>
+	</section>
+</div>
+
+
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script>
 	(function () {
@@ -1234,6 +1310,21 @@
 			turno: {{ target_turno_id|tojson }},
 			fecha: {{ selected_date.isoformat()|tojson }}
 		};
+		function arqueoOutboxScope(row) {
+			if (row.date !== cameraPairContext.fecha) return false;
+			var target;
+			try {
+				target = new URL(row.url, window.location.href);
+			} catch (error) {
+				return false;
+			}
+			return ['/arqueo', '/api/arqueo/comprobantes'].includes(target.pathname)
+				&& target.searchParams.get('sede') === String(cameraPairContext.sede)
+				&& target.searchParams.get('turno') === String(cameraPairContext.turno);
+		}
+		function flushArqueoOutbox() {
+			return window.LocalFirst ? window.LocalFirst.flush(arqueoOutboxScope) : Promise.resolve();
+		}
 		var dirtyFields = new Set({{ draft_fields|tojson }});
 		var recoveryFields = ['venta_sistema', 'pos_tarjetas', 'yape', 'plin', 'efectivo'];
 		var arqueoDraftKey = 'punto29.arqueo.draft.v1:' + [
@@ -3412,7 +3503,7 @@
 					}
 					var kind = button.dataset.confirmDetail;
 					button.disabled = true;
-					Promise.resolve(window.LocalFirst ? window.LocalFirst.flush() : null).then(function () { return postArqueoAction('confirmar_detallado', 2, {tipo_movimiento: kind}); }).then(function (result) {
+					flushArqueoOutbox().then(function () { return postArqueoAction('confirmar_detallado', 2, {tipo_movimiento: kind}); }).then(function (result) {
 						detailedExpensesClosed = Boolean(result.egresos_detallados_confirmados);
 						detailedIncomeClosed = Boolean(result.ingresos_detallados_confirmados);
 						updateStagePanels(false);
@@ -4203,7 +4294,7 @@
 			var action = {2: 'confirmar_operacion', 3: 'confirmar_auditoria', 4: 'confirmar_cierre'}[stage];
 			if (!action) return;
 			flushStageChanges().then(function () {
-				return window.LocalFirst ? window.LocalFirst.flush() : null;
+				return flushArqueoOutbox();
 			}).then(function () {
 				return postArqueoAction(action, stage);
 			}).then(function (result) {
@@ -4427,6 +4518,7 @@
 				if (dirtyRevision === sentRevision) {
 					clearPersistedArqueoFields(fields);
 					dirtyFields.clear();
+					window.dispatchEvent(new CustomEvent('p29-cash-clean'));
 				}
 				setStatus('');
 			}).catch(function (error) {
@@ -4554,9 +4646,18 @@
 			var observations = document.querySelector('textarea[name="observaciones"]');
 			var ticketObservations = ticket.querySelector('#ticket-observaciones');
 			if (ticketObservations) ticketObservations.textContent = observations && observations.value.trim() ? observations.value.trim() : 'Sin observaciones.';
-			var staging = ticket.cloneNode(true);
+			var staging = document.getElementById('arqueo-image-preview').cloneNode(true);
+            staging.querySelectorAll('[data-ticket-source]').forEach(function (target) {
+                var source = ticket.querySelector('#' + target.dataset.ticketSource);
+                if (!source) source = document.getElementById(target.dataset.ticketSource.replace('ticket-comparison-', 'comparison-'));
+                if (source) {
+                    target.replaceChildren.apply(target, Array.from(source.childNodes).map(function (node) { return node.cloneNode(true); }));
+                    ['is-shortage', 'is-surplus', 'is-exact'].forEach(function (name) { target.classList.toggle(name, source.classList.contains(name)); });
+                    target.hidden = source.hidden;
+                }
+            });
 			staging.removeAttribute('aria-hidden');
-			staging.style.cssText = 'display:block;position:absolute;left:0;top:0;width:80mm;padding:2mm;background:#fff;overflow:visible;z-index:-1;';
+			staging.style.cssText = 'display:block;position:absolute;left:0;top:0;width:600px;padding:24px;background:#fff;border-radius:0;box-shadow:none;font-family:Arial,sans-serif;color:#111827;overflow:visible;z-index:-1;';
 			document.body.appendChild(staging);
 			return html2canvas(staging, {
 				backgroundColor: '#ffffff',

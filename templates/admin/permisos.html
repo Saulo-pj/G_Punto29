@@ -51,7 +51,7 @@
 				<p class="muted">Elige un rol y configura sus accesos por grupo.</p>
 			</div>
 			<form method="GET">
-				<label>Rol<select name="id_rol" onchange="this.form.submit()">{% for rol in roles %}<option value="{{ rol.id_rol }}" {% if rol.id_rol == selected.id_rol %}selected{% endif %}>{{ rol.nombre_rol }}</option>{% endfor %}</select></label>
+				<label>Rol<select name="id_rol" onchange="this.form.submit()">{% for rol in roles %}<option value="{{ rol.id_rol }}" {% if rol.id_rol == selected.id_rol %}selected{% endif %}>{{ rol.nombre_rol|role_label }}</option>{% endfor %}</select></label>
 			</form>
 		</div>
 		<form method="POST">
@@ -97,7 +97,7 @@
 					<input type="hidden" name="id_area" value="{{ area.id_area }}">
 					<div class="role-options">
 						{% for role in roles %}
-						<label><input type="checkbox" name="roles" value="{{ role.id_rol }}" {% if (sede.id_sede, area.id_area, role.id_rol) in assigned %}checked{% endif %}>{{ role.nombre_rol }}</label>
+						<label><input type="checkbox" name="roles" value="{{ role.id_rol }}" {% if (sede.id_sede, area.id_area, role.id_rol) in assigned %}checked{% endif %}>{{ role.nombre_rol|role_label }}</label>
 						{% endfor %}
 					</div>
 					<button type="submit">Guardar roles del área</button>

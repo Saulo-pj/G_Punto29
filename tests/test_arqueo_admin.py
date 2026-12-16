@@ -657,7 +657,9 @@ class TestArqueoAdmin(unittest.TestCase):
             const assert = require('node:assert/strict');
             let dirtyFields = new Set(['gastos']), dirtyRevision = 1, saveInProgress = false;
             let autosaveTimer, isAdminGeneral = true, ventaSistemaGuardada, auditEnabled, seccionOperativaGuardada;
-            const arqueoUrl='/arqueo', selectedStage=2, window={CSRF_TOKEN:'test'};
+            const arqueoUrl='/arqueo', selectedStage=2, cleanEvents=[];
+            const window={CSRF_TOKEN:'test', dispatchEvent: event => cleanEvents.push(event.type)};
+            class CustomEvent { constructor(type) { this.type = type; } }
             let efectivoEntregadoGuardado, efectivoDejadoGuardado, release;
             const saveBtn = {disabled: false};
             function clearTimeout() {}
@@ -686,6 +688,7 @@ class TestArqueoAdmin(unittest.TestCase):
                 release({ok: true, json: async () => ({ok: true, locked_fields: [], gastos: []})});
                 await saving;
                 assert.equal(dirtyFields.size, 0);
+                assert(cleanEvents.includes('p29-cash-clean'));
                 assert.equal(saveBtn.disabled, false);
             })().catch(error => { console.error(error); process.exitCode = 1; });
         """)

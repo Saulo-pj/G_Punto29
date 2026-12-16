@@ -96,7 +96,7 @@ def register_operations(app, csrf_token):
     def operation_feedback(response):
         if getattr(g, 'replayed', False):
             return response
-        if request.method != 'POST' or request.path not in {'/checklist', '/pedidos', '/arqueo', '/inventario', '/inventario/import', '/admin/ajustes', '/admin/permisos'}:
+        if request.method != 'POST' or request.path not in {'/checklist', '/pedidos', '/arqueo', '/inventario', '/inventario/import', '/admin/ajustes', '/admin/permisos', '/admin/usuarios'}:
             return response
         if not current_user.is_authenticated:
             return response
@@ -107,7 +107,7 @@ def register_operations(app, csrf_token):
             db.session.commit()
             return jsonify(ok=False, message=errors[-1]), 422
         if response.status_code < 400 and not errors:
-            module = {'/admin/ajustes': 'ajustes', '/admin/permisos': 'ajustes', '/inventario/import': 'inventario'}.get(request.path, request.path[1:])
+            module = {'/admin/ajustes': 'ajustes', '/admin/permisos': 'ajustes', '/admin/usuarios': 'ajustes', '/inventario/import': 'inventario'}.get(request.path, request.path[1:])
             source = (request.headers.get('X-Client-ID') or request.form.get('_client_id') or '')[:80]
             db.session.add(EventoSistema(modulo=module, id_sede=current_user.id_sede, id_usuario=current_user.id_usuario, origen=source))
             db.session.commit()

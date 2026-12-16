@@ -2164,3 +2164,9 @@ button.p29-refresh-button:hover:not(:disabled) {
 .arqueo-page .comprobante-provider-field:focus-within,
 .arqueo-page .comprobante-destination-field:focus-within { z-index: 10001; }
 .income-attachment-name { display: block; max-width: 160px; overflow-wrap: anywhere; }
+
+.session-scope-form { display: grid; gap: 8px; margin: 12px 0; padding: 12px; border: 1px solid currentColor; border-radius: 10px; }
+.session-scope-form label { display: grid; gap: 4px; font-size: 12px; }
+.session-scope-form select, .session-scope-form button { width: 100%; min-width: 0; }
+.password-strength { display: block; width: 100%; height: 12px; margin: 6px 0; }
+.user-field-error { display: block; color: var(--danger, #c0392b); font-size: 12px; }

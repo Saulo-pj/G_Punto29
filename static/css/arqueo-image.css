@@ -1,0 +1,309 @@
+#arqueo-image-preview {
+	position: absolute;
+	top: 0;
+	left: -10000px;
+	box-sizing: border-box;
+	width: 600px;
+	padding: 22px;
+	overflow: visible;
+	border: 1px solid var(--p29-border);
+	border-radius: 16px;
+	background: var(--p29-surface);
+	color: var(--p29-ink);
+	box-shadow: 0 10px 28px rgba(51, 51, 51, .12);
+	font-family: inherit;
+	font-size: 14px;
+	line-height: 1.4;
+}
+
+#arqueo-image-preview .ticket-header {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 14px;
+	padding-bottom: 12px;
+	border-bottom: 1px solid var(--p29-border);
+}
+
+#arqueo-image-preview .ticket-logo {
+	display: block;
+	width: 96px;
+	height: 28px;
+	flex: 0 0 auto;
+	object-fit: contain;
+	filter: brightness(0);
+}
+
+#arqueo-image-preview .ticket-title {
+	display: block;
+	margin-bottom: 8px;
+	color: var(--p29-ink);
+	font-size: 21px;
+	font-weight: 800;
+}
+
+#arqueo-image-preview .ticket-meta-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 4px 14px;
+	color: var(--p29-muted);
+	font-size: 12px;
+}
+
+#arqueo-image-preview .ticket-meta-grid b {
+	color: var(--p29-ink);
+}
+
+#arqueo-image-preview .ticket-meta-wide {
+	grid-column: 1 / -1;
+}
+
+#arqueo-image-preview .ticket-payment-block {
+	display: grid;
+	grid-template-columns: minmax(0, 7fr) minmax(150px, 5fr);
+	gap: 16px;
+	margin-top: 12px;
+	padding: 12px 0;
+	border-bottom: 1px solid var(--p29-border);
+}
+
+#arqueo-image-preview .ticket-payment-list {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 7px 16px;
+}
+
+#arqueo-image-preview .ticket-payment-list > div,
+#arqueo-image-preview .ticket-total-row,
+#arqueo-image-preview .ticket-expenses #ticket-gastos-list > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	min-width: 0;
+}
+
+#arqueo-image-preview .ticket-payment-list strong,
+#arqueo-image-preview .ticket-total-row > strong {
+	flex: 0 0 auto;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+#arqueo-image-preview .ticket-payment-label {
+	display: inline-flex;
+	min-width: 0;
+	align-items: center;
+	gap: 6px;
+	font-weight: 600;
+}
+
+#arqueo-image-preview .ticket-payment-label img,
+#arqueo-image-preview .ticket-payment-label .ui-icon {
+	display: inline-block;
+	width: 18px;
+	height: 18px;
+	flex: 0 0 18px;
+	object-fit: contain;
+	color: var(--p29-ink);
+}
+
+#arqueo-image-preview .ticket-payment-total {
+	grid-column: 1 / -1;
+	padding-top: 7px;
+	border-top: 1px solid var(--p29-border);
+	font-weight: 800;
+}
+
+#arqueo-image-preview .ticket-opening-amount {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 5px;
+	padding-left: 16px;
+	border-left: 2px solid var(--p29-accent);
+}
+
+#arqueo-image-preview .ticket-opening-amount > strong {
+	font-size: 23px;
+	font-variant-numeric: tabular-nums;
+}
+
+#arqueo-image-preview .ticket-opening-icon {
+	width: 18px;
+	height: 18px;
+	flex: 0 0 18px;
+	fill: none;
+	stroke: currentColor;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 1.8;
+}
+
+#arqueo-image-preview .ticket-opening-amount small,
+#arqueo-image-preview .ticket-calculated-total small {
+	display: block;
+	color: var(--p29-muted);
+	font-size: 11px;
+	font-weight: 500;
+}
+
+#arqueo-image-preview .ticket-expenses,
+#arqueo-image-preview .ticket-comparison,
+#arqueo-image-preview .ticket-cash-matrix,
+#arqueo-image-preview .ticket-observation {
+	margin-top: 11px;
+	padding-top: 9px;
+	border-top: 1px solid var(--p29-border);
+}
+
+#arqueo-image-preview .ticket-expenses > strong,
+#arqueo-image-preview .ticket-comparison > strong {
+	display: block;
+	margin-bottom: 6px;
+	font-weight: 800;
+}
+
+#arqueo-image-preview #ticket-gastos-list {
+	display: grid;
+	gap: 5px;
+}
+
+#arqueo-image-preview .ticket-expense-description {
+	display: flex;
+	min-width: 0;
+	align-items: center;
+	gap: 7px;
+}
+
+#arqueo-image-preview .ticket-expense-description > span:last-child {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+#arqueo-image-preview .ticket-expense-document {
+	flex: 0 0 auto;
+	padding: 1px 5px;
+	border: 1px solid var(--p29-border);
+	border-radius: 5px;
+	background: var(--p29-surface-alt);
+	color: var(--p29-ink);
+	font-size: 10px;
+	font-weight: 700;
+}
+
+#arqueo-image-preview .ticket-total-row {
+	margin-top: 7px;
+}
+
+#arqueo-image-preview .ticket-calculated-total {
+	padding-top: 7px;
+	border-top: 1px solid var(--p29-border);
+	font-weight: 800;
+}
+
+#arqueo-image-preview .ticket-comparison > div {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	margin-top: 5px;
+}
+
+#arqueo-image-preview .ticket-comparison > div > span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+#arqueo-image-preview .ticket-comparison > div > strong {
+	flex-shrink: 0;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+#arqueo-image-preview .ticket-comparison > div:last-child {
+	font-weight: 700;
+}
+
+#arqueo-image-preview .ticket-cash-matrix h3 {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	margin: 0 0 7px;
+	font-size: 14px;
+}
+
+#arqueo-image-preview .ticket-cash-matrix h3 img {
+	width: 20px;
+	height: 20px;
+	object-fit: contain;
+}
+
+#arqueo-image-preview .ticket-cash-matrix.ticket-cash-delivery,
+#arqueo-image-preview .ticket-cash-matrix.ticket-cash-left {
+	padding: 10px 12px 12px;
+	border: 1px solid;
+	border-left-width: 4px;
+	border-radius: 12px;
+}
+
+#arqueo-image-preview .ticket-cash-matrix.ticket-cash-delivery {
+	border-color: #b7d8c0;
+	border-left-color: #25814d;
+	background: #f0f8f2;
+}
+
+#arqueo-image-preview .ticket-cash-matrix.ticket-cash-left {
+	border-color: #ddd1ad;
+	border-left-color: #b48b38;
+	background: #faf6eb;
+}
+
+#arqueo-image-preview .ticket-matrix-head,
+#arqueo-image-preview .ticket-matrix-values {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 8px;
+	text-align: center;
+}
+
+#arqueo-image-preview .ticket-matrix-head {
+	color: var(--p29-muted);
+	font-size: 10px;
+	font-weight: 700;
+	text-transform: uppercase;
+}
+
+#arqueo-image-preview .ticket-matrix-values {
+	align-items: center;
+	margin-top: 4px;
+	font-variant-numeric: tabular-nums;
+}
+
+#arqueo-image-preview .ticket-matrix-values strong:nth-child(2) {
+	font-size: 21px;
+}
+
+#arqueo-image-preview .ticket-observation > strong {
+	display: block;
+	margin-bottom: 5px;
+}
+
+#arqueo-image-preview .is-exact {
+	color: #16803c;
+}
+
+#arqueo-image-preview .is-shortage {
+	color: #b42318;
+}
+
+#arqueo-image-preview .is-surplus {
+	color: #6941c6;
+}
+
+#arqueo-image-preview [data-ticket-source="ticket-observaciones"] {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+
+#arqueo-image-preview { display:none; }
