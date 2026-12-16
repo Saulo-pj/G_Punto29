@@ -1,0 +1,98 @@
+/* Shared, self-contained 80 mm print and image layout. */
+:is(#arqueo-ticket-preview,#cash-delivery-label).ticket-80mm { display:none; position:static; width:80mm; max-width:none; margin:0; padding:2mm; box-sizing:border-box; background:#fff; color:#000; font:11px/1.28 'Courier New',Consolas,monospace; border:0; border-radius:0; box-shadow:none; text-align:left; }
+.ticket-80mm *, .ticket-80mm *::before, .ticket-80mm *::after { box-sizing:border-box; border-width:0; border-style:solid; border-color:#000; }
+.ticket-80mm .ticket-section { padding:5px 0; border-bottom:1.5px solid #000; }
+.ticket-80mm .ticket-section:last-child { border-bottom:0; }
+.ticket-80mm .ticket-row { padding:2px 0; }
+.ticket-80mm .thermal-expense, .ticket-80mm #ticket-gastos-list > div { display:flex; justify-content:space-between; gap:6px; }
+.ticket-80mm .ticket-expense-description { display:flex; flex-direction:column; min-width:0; overflow-wrap:anywhere; }
+.ticket-80mm .ticket-expense-document { font-size:.85em; }
+.ticket-80mm [hidden] { display:none!important; }
+.ticket-80mm [class~="text-center"] {text-align:center}
+.ticket-80mm [class~="pb-0.5"] {padding-bottom:2px}
+.ticket-80mm [class~="font-bold"] {font-weight:700}
+.ticket-80mm [class~="text-[1.28em]"] {font-size:1.28em}
+.ticket-80mm [class~="tracking-wider"] {letter-spacing:.05em}
+.ticket-80mm [class~="leading-tight"] {line-height:1.25}
+.ticket-80mm [class~="text-[0.95em]"] {font-size:0.95em}
+.ticket-80mm [class~="tracking-tight"] {letter-spacing:-.025em}
+.ticket-80mm [class~="mt-0.5"] {margin-top:2px}
+.ticket-80mm [class~="flex"] {display:flex}
+.ticket-80mm [class~="justify-between"] {justify-content:space-between}
+.ticket-80mm [class~="items-center"] {align-items:center}
+.ticket-80mm [class~="bg-slate-100"] {background-color:#f1f5f9}
+.ticket-80mm [class~="border"] {border-width:1px}
+.ticket-80mm [class~="border-slate-400"] {border-color:#94a3b8}
+.ticket-80mm [class~="px-1.5"] {padding-left:6px;padding-right:6px}
+.ticket-80mm [class~="py-1"] {padding-top:4px;padding-bottom:4px}
+.ticket-80mm [class~="text-[0.94em]"] {font-size:0.94em}
+.ticket-80mm [class~="text-[1.08em]"] {font-size:1.08em}
+.ticket-80mm [class~="grid"] {display:grid}
+.ticket-80mm [class~="grid-cols-2"] {grid-template-columns:repeat(2,minmax(0,1fr))}
+.ticket-80mm [class~="gap-1.5"] {gap:6px}
+.ticket-80mm [class~="my-0.5"] {margin-top:2px;margin-bottom:2px}
+.ticket-80mm [class~="border-[1.5px]"] {border-width:1.5px}
+.ticket-80mm [class~="border-black"] {border-color:#000}
+.ticket-80mm [class~="rounded"] {border-radius:4px}
+.ticket-80mm [class~="p-1.5"] {padding:6px}
+.ticket-80mm [class~="text-[0.84em]"] {font-size:0.84em}
+.ticket-80mm [class~="border-b"] {border-bottom-width:1px}
+.ticket-80mm [class~="mb-1"] {margin-bottom:4px}
+.ticket-80mm [class~="text-[1.35em]"] {font-size:1.35em}
+.ticket-80mm [class~="my-1"] {margin-top:4px;margin-bottom:4px}
+.ticket-80mm [class~="text-[0.82em]"] {font-size:0.82em}
+.ticket-80mm [class~="text-slate-700"] {color:#334155}
+.ticket-80mm [class~="border-t"] {border-top-width:1px}
+.ticket-80mm [class~="border-dotted"] {border-style:dotted}
+.ticket-80mm [class~="border-slate-500"] {border-color:#64748b}
+.ticket-80mm [class~="pt-0.5"] {padding-top:2px}
+.ticket-80mm [class~="pt-7"] {padding-top:28px}
+.ticket-80mm [class~="w-11/12"] {width:91.666667%}
+.ticket-80mm [class~="mx-auto"] {margin-left:auto;margin-right:auto}
+.ticket-80mm [class~="pt-1"] {padding-top:4px}
+.ticket-80mm [class~="text-[0.9em]"] {font-size:0.9em}
+.ticket-80mm [class~="gap-2"] {gap:8px}
+.ticket-80mm [class~="pb-1"] {padding-bottom:4px}
+.ticket-80mm [class~="text-[1.15em]"] {font-size:1.15em}
+.ticket-80mm [class~="inline-block"] {display:inline-block}
+.ticket-80mm [class~="bg-slate-900"] {background-color:#0f172a}
+.ticket-80mm [class~="text-white"] {color:#fff}
+.ticket-80mm [class~="text-[0.88em]"] {font-size:0.88em}
+.ticket-80mm [class~="py-0.2"] {padding-top:0.8px;padding-bottom:0.8px}
+.ticket-80mm [class~="rounded-xs"] {border-radius:2px}
+.ticket-80mm [class~="bg-black"] {background-color:#000}
+.ticket-80mm [class~="px-2.5"] {padding-left:10px;padding-right:10px}
+.ticket-80mm [class~="py-1.5"] {padding-top:6px;padding-bottom:6px}
+.ticket-80mm [class~="shrink-0"] {flex-shrink:0}
+.ticket-80mm [class~="text-[0.92em]"] {font-size:0.92em}
+.ticket-80mm [class~="border-slate-300"] {border-color:#cbd5e1}
+.ticket-80mm [class~="py-0.5"] {padding-top:2px;padding-bottom:2px}
+.ticket-80mm [class~="font-semibold"] {font-weight:600}
+.ticket-80mm [class~="font-medium"] {font-weight:500}
+.ticket-80mm [class~="border-dashed"] {border-style:dashed}
+.ticket-80mm [class~="border-slate-600"] {border-color:#475569}
+.ticket-80mm [class~="uppercase"] {text-transform:uppercase}
+.ticket-80mm [class~="px-2"] {padding-left:8px;padding-right:8px}
+.ticket-80mm [class~="text-[0.98em]"] {font-size:0.98em}
+.ticket-80mm [class~="text-[0.8em]"] {font-size:0.8em}
+.ticket-80mm [class~="font-normal"] {font-weight:400}
+.ticket-80mm [class~="text-slate-300"] {color:#cbd5e1}
+.ticket-80mm [class~="text-[1.12em]"] {font-size:1.12em}
+.ticket-80mm [class~="grid-cols-12"] {grid-template-columns:repeat(12,minmax(0,1fr))}
+.ticket-80mm [class~="col-span-5"] {grid-column:span 5 / span 5}
+.ticket-80mm [class~="col-span-2"] {grid-column:span 2 / span 2}
+.ticket-80mm [class~="text-right"] {text-align:right}
+.ticket-80mm [class~="col-span-3"] {grid-column:span 3 / span 3}
+.ticket-80mm [class~="text-[0.86em]"] {font-size:0.86em}
+.ticket-80mm [class~="border-l-2"] {border-left-width:2px}
+.ticket-80mm [class~="items-baseline"] {align-items:baseline}
+.ticket-80mm [class~="text-[1.06em]"] {font-size:1.06em}
+@media print {
+ @page { size:80mm auto; margin:0; }
+ html:has(body.thermal-printing), body.thermal-printing { width:80mm!important; min-width:0!important; height:auto!important; min-height:0!important; margin:0!important; padding:0!important; display:block!important; background:#fff!important; }
+ body.thermal-printing > :not(#thermal-print-root) { display:none!important; }
+ #thermal-print-root { display:block!important; width:80mm; margin:0; padding:0; }
+ #thermal-print-root .ticket-80mm { display:block!important; visibility:visible!important; position:static!important; width:80mm!important; padding:2mm!important; margin:0!important; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+ #thermal-print-root .ticket-row { break-inside:avoid; }
+}
+@media screen { #thermal-print-root { display:none; } }

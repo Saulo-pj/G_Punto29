@@ -573,6 +573,19 @@ class TestArqueoStages(unittest.TestCase):
         self.assertEqual(self.sala.get(history_url).status_code, 403)
         self.assertEqual(self.cash.post(self.url, json=payload, headers=headers).status_code, 200)
 
+    def test_cash_recommendations_never_negative_when_delivery_exceeds_cash(self):
+        self.operation()
+        self.post('confirmar_operacion')
+        self.post(fields={'efectivo_entregado': 900, 'efectivo_dejado_caja_real': 0}, stage=3)
+        with self.app.app_context():
+            closure = ArqueoCaja.query.filter_by(id_usuario='cash').one()
+            self.assertEqual(closure.efectivo_dejado_caja_recomendado, 0)
+            self.assertEqual(closure.diferencia_efectivo_dejado, 0)
+        page = self.cash.get(self.url).get_data(as_text=True)
+        self.assertRegex(page, r'id="efectivo-dejado-recomendado">0\.00<')
+        self.assertRegex(page, r'id="ticket-efectivo-dejado-recomendado">0\.00<')
+        self.assertRegex(page, r'id="cash-label-left-recommended">0\.00<')
+
     def test_receipt_writes_rejected_after_operation_confirmation(self):
         self.operation()
         self.post('confirmar_operacion')
@@ -634,7 +647,7 @@ class TestArqueoStages(unittest.TestCase):
 
         viewed = self.general.get('/arqueo?sede=2&turno=NOCHE')
         self.assertEqual(viewed.status_code, 200)
-        self.assertIn('Usuario responsable:</b> cash', viewed.get_data(as_text=True))
+        self.assertIn('<strong>Resp:</strong> <span>cash</span>', viewed.get_data(as_text=True))
         with self.app.app_context():
             self.assertEqual(db.session.get(ArqueoCaja, closure_id).cerrado_por, 'cash')
 
@@ -746,8 +759,10 @@ class TestArqueoStages(unittest.TestCase):
         for prefix in ('comparison', 'ticket-comparison'):
             self.assertIn(f'id="{prefix}-operational-difference"', page)
             self.assertIn(f'id="{prefix}-receipts-difference"', page)
-        self.assertGreaterEqual(page.count('Cuadre por Arqueo vs. Sistema POS'), 2)
-        self.assertGreaterEqual(page.count('Cuadre por Comprobantes vs. Sistema POS'), 2)
+        self.assertIn('Cuadre por Arqueo vs. Sistema', page)
+        self.assertIn('Arqueo vs Sist.', page)
+        self.assertIn('Cuadre por Comprobantes vs. Sistema', page)
+        self.assertIn('Comprob. vs Sist.', page)
         receipts = self.cash.get('/api/arqueo/comprobantes').json['items']
         self.assertNotIn(999, [item['importe'] for item in receipts])
         self.assertNotIn(888, [item['importe'] for item in receipts])

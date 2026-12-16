@@ -914,7 +914,7 @@ def _process_arqueo_save(
 	if 'efectivo_dejado_caja_real' in fields and (('efectivo_dejado_caja_real' not in locked_fields) or allow_locked_fields):
 		raw_value = fields.get('efectivo_dejado_caja_real')
 		if raw_value not in ('', None) and (audit_enabled or is_admin_general or can_edit_confirmed_stage):
-			recommended = (cierre.efectivo or 0.0) - (cierre.efectivo_entregado or 0.0)
+			recommended = max(0.0, (cierre.efectivo or 0.0) - (cierre.efectivo_entregado or 0.0))
 			old_value = cierre.efectivo_dejado_caja_real
 			cierre.efectivo_dejado_caja_recomendado = recommended
 			cierre.efectivo_dejado_caja_real = _safe_float(raw_value, old_value or 0.0)
@@ -951,7 +951,7 @@ def _process_arqueo_save(
 
 	sede_obj = Sede.query.get(target_sede_id)
 	expected_base = _safe_float(sede_obj.monto_inicial_base_esperado if sede_obj else 0.0)
-	cierre.efectivo_a_entregar = (cierre.efectivo or 0.0) - expected_base
+	cierre.efectivo_a_entregar = max(0.0, (cierre.efectivo or 0.0) - expected_base)
 	res_calc = _calc_cierre_operativo(
 		cierre.monto_inicial or 0.0,
 		cierre.pos_tarjetas or 0.0,
@@ -963,7 +963,7 @@ def _process_arqueo_save(
 		gastos_detallados=_detailed_expenses_total(cierre.id_arqueo),
 	)
 	cierre.monto_final = res_calc['subtotal']
-	cierre.efectivo_dejado_caja_recomendado = (cierre.efectivo or 0.0) - (cierre.efectivo_entregado or 0.0)
+	cierre.efectivo_dejado_caja_recomendado = max(0.0, (cierre.efectivo or 0.0) - (cierre.efectivo_entregado or 0.0))
 	cierre.diferencia_efectivo_dejado = (cierre.efectivo_dejado_caja_real or 0.0) - cierre.efectivo_dejado_caja_recomendado
 	cierre.campos_bloqueados_json = json.dumps(sorted(locked_fields))
 	gastos_esperados = cierre.gastos_json or '[]'
@@ -1053,15 +1053,15 @@ def _historial_arqueo_por_alcance(cierre, limite=50):
 
 
 _AUDIT_FIELD_LABELS = {
-	'monto_inicial': 'Monto base colocado',
-	'pos_tarjetas': 'POS Tarjetas',
+	'monto_inicial': 'Monto de apertura',
+	'pos_tarjetas': 'Tarjeta',
 	'yape': 'Yape',
 	'plin': 'Plin',
-	'efectivo': 'Efectivo',
-	'venta_sistema': 'Venta sistema POS (Wally/Trinosoft)',
+	'efectivo': 'Efectivo contado',
+	'venta_sistema': 'Venta del Sistema (Wally / Trinosoft)',
 	'observaciones': 'Observaciones',
-	'efectivo_entregado': 'Efectivo a entregar',
-	'efectivo_dejado_caja_real': 'Efectivo dejado en caja',
+	'efectivo_entregado': 'Efectivo entregado (real)',
+	'efectivo_dejado_caja_real': 'Efectivo en caja',
 	'gastos': 'Gastos operativos',
 }
 _AUDIT_EVENT_LABELS = {
@@ -2067,7 +2067,7 @@ def _ensure_inventory_schema(app):
 			with db.engine.begin() as connection:
 				connection.execute(text(f'ALTER TABLE arqueo_caja_historial ADD COLUMN {column_name} {column_type}'))
 
-	# Asegurar columna en tabla sedes para monto inicial base esperado
+	# Asegurar columna en tabla sedes para Monto base esperado en caja
 	sedes_columns = {column['name'] for column in inspector.get_columns('sedes')}
 	if 'monto_inicial_base_esperado' not in sedes_columns:
 		with db.engine.begin() as connection:
@@ -6387,7 +6387,7 @@ def create_app():
 						db.session.rollback()
 						return jsonify({
 							'ok': False,
-							'message': 'Guarda la venta POS y un canal de ingreso con monto mayor a 0 antes de confirmar Operación.',
+							'message': 'Guarda la Venta del Sistema y un canal de ingreso con monto mayor a 0 antes de confirmar Operación.',
 						}), 409
 					cierre.seccion_1_guardada = True
 					audit_field = 'operacion'
@@ -6679,7 +6679,7 @@ def create_app():
 			},
 				can_insert=can_insert,
 				can_update=can_update,
-				# Monto inicial base esperado por sede (solo admin_general lo configura)
+				# Monto base esperado en caja por sede (solo admin_general lo configura)
 			expected_base=(target_sede.monto_inicial_base_esperado if target_sede else 0.0),
 			loop_month=selected_date.strftime('%Y-%m') if is_admin_general else '',
 		)
@@ -6810,7 +6810,7 @@ def create_app():
 		total_digital = sum(item['digital'] for item in sede_rollup.values())
 		total_efectivo = sum(item['efectivo'] for item in sede_rollup.values())
 		chart_pie = {
-			'labels': ['POS', 'Yape/Plin', 'Efectivo'],
+			'labels': ['Tarjeta', 'Yape/Plin', 'Efectivo'],
 			'values': [round(total_pos, 2), round(total_digital, 2), round(total_efectivo, 2)],
 		}
 
@@ -7042,9 +7042,9 @@ def create_app():
 		efectivo_entregado_real = _safe_float(arqueo.efectivo_entregado, 0.0)
 		efectivo_base = _safe_float(sede.monto_inicial_base_esperado if sede else 0.0, 0.0)
 		return (
-			efectivo - efectivo_base,
+			max(0.0, efectivo - efectivo_base),
 			efectivo_entregado_real,
-			efectivo - efectivo_entregado_real,
+			max(0.0, efectivo - efectivo_entregado_real),
 			_safe_float(arqueo.efectivo_dejado_caja_real, 0.0),
 		)
 
@@ -7073,10 +7073,10 @@ def create_app():
 				'N° Operación', 'Importe S/', 'Cajero', 'Foto del Comprobante',
 			]
 			closure_headers = [
-				'Fecha', 'Sede', 'Turno', 'Cajero', 'POS Tarjetas', 'Yape', 'Plin', 'Efectivo',
-				'Total efectivo contado', 'Venta sistema POS', 'Efectivo a entregar (recomendado)',
-				'Efectivo entregado (real)', 'Efectivo dejado en caja (recomendado)',
-				'Efectivo dejado en caja (real)',
+				'Fecha', 'Sede', 'Turno', 'Cajero', 'Tarjeta', 'Yape', 'Plin', 'Efectivo',
+				'Total efectivo contado', 'Venta del Sistema', 'Efectivo a entregar (recomendado)',
+				'Efectivo entregado (real)', 'Efectivo en caja (recomendado)',
+				'Efectivo en caja (real)',
 			]
 
 			comprobante_query = db.session.query(
@@ -7359,13 +7359,13 @@ def create_app():
 			('Total Gastos', total_gastos),
 			('Subtotal', total_subtotal),
 			('Total Operativo', total_operativo),
-			('Venta Sistema total', total_venta),
+			('Venta del Sistema total', total_venta),
 			('Diferencia vs Sistema', total_diferencia),
 			('Porcentaje de descuadre', total_diferencia / total_venta if total_venta else 0),
 			('Efectivo a entregar (recomendado) total', total_entregado_recomendado),
 			('Efectivo entregado (real) total', total_entregado_real),
-			('Efectivo dejado en caja (recomendado) total', total_dejado_recomendado),
-			('Efectivo dejado en caja (real) total', total_dejado_real),
+			('Efectivo en caja (recomendado) total', total_dejado_recomendado),
+			('Efectivo en caja (real) total', total_dejado_real),
 			('Diferencia promedio efectivo dejado', sum(_safe_float(item[0].diferencia_efectivo_dejado, 0.0) for item in prepared) / len(prepared) if prepared else 0),
 			('N de cierres', len(prepared)),
 		]:
@@ -7380,10 +7380,10 @@ def create_app():
 		ws_summary.conditional_formatting.add('B8', CellIsRule(operator='greaterThan', formula=['0.02'], fill=PatternFill('solid', fgColor='FFC7CE')))
 
 		detail_headers = [
-			'ID Arqueo', 'Fecha', 'Sede', 'Turno', 'Monto Inicial', 'Venta Sistema', 'POS',
+			'ID Arqueo', 'Fecha', 'Sede', 'Turno', 'Monto de apertura', 'Venta del Sistema', 'Tarjeta',
 			'Yape', 'Plin', 'Efectivo', 'Total efectivo contado', 'Gastos Totales', 'Subtotal',
 			'Total Operativo', 'Efectivo a entregar (recomendado)', 'Efectivo entregado (real)',
-			'Efectivo dejado en caja (recomendado)', 'Efectivo dejado en caja (real)',
+			'Efectivo en caja (recomendado)', 'Efectivo en caja (real)',
 			'Diferencia Efectivo Dejado', 'Diferencia vs Sistema', 'Observaciones',
 		]
 		ws_detail.append(detail_headers)
@@ -7425,9 +7425,9 @@ def create_app():
 			for cell in sheet[1]: sheet.column_dimensions[cell.column_letter].width = max(14, min(34, len(str(cell.value)) + 3))
 		ws_week.append([
 			'Semana', 'Fecha Inicio', 'Fecha Fin', 'Total efectivo contado', 'Total Gastos',
-			'Subtotal', 'Venta Sistema', 'Diferencia', '% Descuadre',
+			'Subtotal', 'Venta del Sistema', 'Diferencia', '% Descuadre',
 			'Efectivo a entregar (recomendado)', 'Efectivo entregado (real)',
-			'Efectivo dejado en caja (recomendado)', 'Efectivo dejado en caja (real)',
+			'Efectivo en caja (recomendado)', 'Efectivo en caja (real)',
 		])
 		weekly = defaultdict(lambda: [0.0] * 9)
 		for arqueo, sede, turno, usuario, gastos, metrics in prepared:
@@ -7442,10 +7442,10 @@ def create_app():
 				values_week[4] / values_week[3] if values_week[3] else 0, *values_week[5:],
 			])
 		ws_month.append([
-			'Mes', 'Total efectivo contado', 'Total Gastos', 'Subtotal', 'Venta Sistema',
+			'Mes', 'Total efectivo contado', 'Total Gastos', 'Subtotal', 'Venta del Sistema',
 			'Diferencia', '% Descuadre', 'Efectivo a entregar (recomendado)',
-			'Efectivo entregado (real)', 'Efectivo dejado en caja (recomendado)',
-			'Efectivo dejado en caja (real)',
+			'Efectivo entregado (real)', 'Efectivo en caja (recomendado)',
+			'Efectivo en caja (real)',
 		])
 		monthly = defaultdict(lambda: [0.0] * 9)
 		for arqueo, sede, turno, usuario, gastos, metrics in prepared:
@@ -7540,10 +7540,10 @@ def create_app():
 		for sede_name, items in by_sede.items():
 			ws = wb.create_sheet(title=(sede_name[:31] or 'Sede'))
 			headers = [
-				'ID Arqueo', 'Sede', 'Turno', 'Fecha', 'Usuario (cierre)', 'Monto inicial', 'Venta sistema', 'Monto final',
-				'POS tarjetas', 'Yape', 'Plin', 'Efectivo', 'Total efectivo contado',
+				'ID Arqueo', 'Sede', 'Turno', 'Fecha', 'Usuario (cierre)', 'Monto de apertura', 'Venta del Sistema', 'Monto final',
+				'Tarjeta', 'Yape', 'Plin', 'Efectivo', 'Total efectivo contado',
 				'Efectivo a entregar (recomendado)', 'Efectivo entregado (real)',
-				'Efectivo dejado en caja (recomendado)', 'Efectivo dejado en caja (real)',
+				'Efectivo en caja (recomendado)', 'Efectivo en caja (real)',
 				'Diferencia Efectivo Dejado', 'Gastos (JSON)', 'Observaciones'
 			]
 			ws.append(headers)
@@ -7989,7 +7989,7 @@ def create_app():
 									clave_normalizada=normalized[:max_length],
 								))
 			elif tipo_form == 'sede_base':
-				# Actualizar monto inicial base esperado para una sede (solo admin_general lo hace)
+				# Actualizar Monto base esperado en caja para una sede (solo admin_general lo hace)
 				if current_user.rol_nombre != 'admin_general':
 					return _forbidden_redirect()
 				sede_id = request.form.get('id_sede')
@@ -7997,7 +7997,7 @@ def create_app():
 				try:
 					valor_f = float(valor) if valor != '' else 0.0
 				except ValueError:
-					flash('Valor invalido para monto inicial base.', 'error')
+					flash('Valor inválido para Monto base esperado en caja.', 'error')
 					return redirect(url_for('ajustes'))
 				try:
 					sede_id_int = int(sede_id)

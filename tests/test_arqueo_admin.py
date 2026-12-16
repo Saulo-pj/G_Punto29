@@ -221,8 +221,8 @@ class TestArqueoAdmin(unittest.TestCase):
         self.assertEqual(detail_headers[14:18], (
             'Efectivo a entregar (recomendado)',
             'Efectivo entregado (real)',
-            'Efectivo dejado en caja (recomendado)',
-            'Efectivo dejado en caja (real)',
+            'Efectivo en caja (recomendado)',
+            'Efectivo en caja (real)',
         ))
         self.assertEqual(closure_rows[0][10], 200)
         self.assertEqual(closure_rows[0][14:18], (20, 30, 30, 30))
@@ -233,8 +233,8 @@ class TestArqueoAdmin(unittest.TestCase):
         self.assertEqual(summary_values['Total efectivo contado'], 200)
         self.assertEqual(summary_values['Efectivo a entregar (recomendado) total'], 20)
         self.assertEqual(summary_values['Efectivo entregado (real) total'], 30)
-        self.assertEqual(summary_values['Efectivo dejado en caja (recomendado) total'], 30)
-        self.assertEqual(summary_values['Efectivo dejado en caja (real) total'], 30)
+        self.assertEqual(summary_values['Efectivo en caja (recomendado) total'], 30)
+        self.assertEqual(summary_values['Efectivo en caja (real) total'], 30)
         self.assertEqual(
             next(arqueos_book['Comparativo Semanal'].iter_rows(min_row=1, values_only=True))[3],
             'Total efectivo contado',
@@ -273,8 +273,8 @@ class TestArqueoAdmin(unittest.TestCase):
         self.assertEqual(closure_headers[10:14], (
             'Efectivo a entregar (recomendado)',
             'Efectivo entregado (real)',
-            'Efectivo dejado en caja (recomendado)',
-            'Efectivo dejado en caja (real)',
+            'Efectivo en caja (recomendado)',
+            'Efectivo en caja (real)',
         ))
         self.assertEqual(summary_rows[0][8], 200)
         self.assertEqual(summary_rows[0][10:14], (20, 30, 30, 30))
@@ -327,8 +327,8 @@ class TestArqueoAdmin(unittest.TestCase):
         self.assertEqual(month_headers[13:17], (
             'Efectivo a entregar (recomendado)',
             'Efectivo entregado (real)',
-            'Efectivo dejado en caja (recomendado)',
-            'Efectivo dejado en caja (real)',
+            'Efectivo en caja (recomendado)',
+            'Efectivo en caja (real)',
         ))
         self.assertEqual(len(month_rows), 2)
         self.assertEqual(month_night_row[12:17], (200, 20, 30, 30, 30))

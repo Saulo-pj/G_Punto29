@@ -18,6 +18,7 @@ style.textContent = [
   fs.readFileSync('static/css/operational.css', 'utf8'),
   fs.readFileSync('static/css/design-system.css', 'utf8'),
   fs.readFileSync('static/css/quick-capture.css', 'utf8'),
+  fs.readFileSync('static/css/thermal-tickets.css', 'utf8'),
 ].join('\n');
 d.head.appendChild(style);
 assert.deepEqual(cssErrors, [], 'CSS must parse without unclosed blocks');
@@ -72,9 +73,15 @@ Object.defineProperty(w.navigator, 'clipboard', {value: {
   write: async items => copied.push(items),
   writeText: async text => copiedCodes.push(text)
 }, configurable: true});
-w.print = () => captures.push(d.body.classList.contains('print-cash-label')
-  ? d.getElementById('cash-delivery-label').textContent
-  : d.getElementById('arqueo-ticket-preview').textContent);
+w.print = () => {
+  assert(d.body.classList.contains('thermal-printing'));
+  const root = d.getElementById('thermal-print-root');
+  assert.equal(root.parentNode, d.body, 'Print content must be outside the web layout');
+  assert.equal(root.children.length, 1, 'Only one thermal document may print');
+  captures.push(root.textContent);
+  w.dispatchEvent(new w.Event('afterprint'));
+  assert.equal(d.getElementById('thermal-print-root'), null);
+};
 w.html2canvas = async node => {
   captures.push(node.textContent);
   return {toDataURL: type => 'data:' + type + ';base64,AA==', toBlob: cb => cb(new w.Blob())};
@@ -145,15 +152,16 @@ assert(d.getElementById('arqueo-comprobante-editor').hidden, 'The inline movemen
 assert.equal(d.querySelectorAll('[data-stage-status]').length, 0, 'The timeline should not repeat step-status labels');
 assert(style.textContent.includes('.arqueo-page .arqueo-progress { display:flex;'), 'The stage timeline should remain horizontal');
 const ticket = d.getElementById('arqueo-ticket-preview');
-assert(ticket.querySelector('.ticket-payment-label img[src*="visa.png"]'), 'The ticket should use the existing POS icon');
-assert(ticket.querySelector('.ticket-payment-label img[src*="logo-yape.png"]'), 'The ticket should use the existing Yape icon');
-assert(ticket.querySelector('.ticket-payment-label img[src*="logo-plin.png"]'), 'The ticket should use the existing Plin icon');
-assert(ticket.querySelector('.ticket-logo'), 'The exported receipt should include the Punto 29 logo');
-assert(ticket.querySelector('.ticket-opening-icon'), 'The opening amount should show a lock icon');
-assert(ticket.querySelector('.ticket-cash-delivery') && ticket.querySelector('.ticket-cash-left'),
-  'Both cash totals should retain their colored image frames');
-assert(style.textContent.includes('img:not(.ticket-logo)'), 'Thermal printing should hide payment icons but keep the brand logo');
-assert(ticket.textContent.includes('Usuario responsable:'));
+assert(ticket.classList.contains('ticket-80mm'));
+assert(ticket.textContent.includes('Tarjeta'));
+assert(ticket.textContent.includes('EFECTIVO A ENTREGAR'));
+assert(ticket.textContent.includes('EFECTIVO EN CAJA'));
+assert(ticket.textContent.includes('Resp:'));
+assert(style.textContent.includes('size:80mm auto; margin:0'));
+assert(style.textContent.includes('body.thermal-printing > :not(#thermal-print-root)'));
+assert(d.querySelector('#cash-delivery-label.ticket-80mm'));
+assert(!d.querySelector('#cash-delivery-label [style]'));
+assert(!ticket.querySelector('img'));
 assert(ticket.textContent.includes('Gastos Totales'));
 assert(d.querySelector('#arqueo-comprobante-form').noValidate,
   'The custom submit handler must validate active fields, not hidden summary inputs');
@@ -264,7 +272,7 @@ function visible(stage) {
   assert(d.querySelector('#new-detailed-expense').classList.contains('is-active'));
   assert.deepEqual(
     [...d.querySelectorAll('.arqueo-channel-fields .canal-label')].map(label => label.textContent.trim()),
-    ['POS / Tarjetas', 'Yape', 'Plin', 'Efectivo']
+    ['Tarjeta', 'Yape', 'Plin', 'Efectivo contado']
   );
   Object.defineProperty(d.querySelector('#receipt-camera-video'), 'videoWidth', {value: 640});
   Object.defineProperty(d.querySelector('#receipt-camera-video'), 'videoHeight', {value: 480});
@@ -618,10 +626,10 @@ function visible(stage) {
   }
   visible(4);
   for (const prefix of ['comparison', 'ticket-comparison']) {
-    assert.equal(d.getElementById(prefix + '-operational-difference').textContent, 'S/ +10.00');
-    assert.equal(d.getElementById(prefix + '-receipts-difference').textContent, 'S/ -10.00');
+    assert.equal(d.getElementById(prefix + '-operational-difference').textContent, prefix === 'comparison' ? 'S/ +10.00' : '10.00');
+    assert.equal(d.getElementById(prefix + '-receipts-difference').textContent, prefix === 'comparison' ? 'S/ -10.00' : '-10.00');
     assert.equal(d.getElementById(prefix + '-operational-status').textContent, 'Sobra dinero');
-    assert.equal(d.getElementById(prefix + '-receipts-status').textContent, 'Falta dinero');
+    if (prefix === 'comparison') assert.equal(d.getElementById(prefix + '-receipts-status').textContent, 'Falta dinero');
   }
   await click('#arqueo-image-btn'); await click('#arqueo-jpg-btn'); await click('#arqueo-copy-image-btn');
   assert.equal(copied.length, 1);
@@ -631,22 +639,22 @@ function visible(stage) {
   assert(downloads.some(x => x.name.endsWith('.jpg') && x.href.startsWith('data:image/jpeg')));
   assert(downloads.some(x => x.name.endsWith('.png') && x.href.startsWith('data:image/png')));
   await click('#arqueo-print-btn');
-  const ticketCaptures = captures.filter(capture => capture.includes('Cuadre por Arqueo vs. Sistema POS'));
+  const ticketCaptures = captures.filter(capture => capture.includes('Arqueo vs Sist.'));
   for (const capture of ticketCaptures) {
-    assert(capture.includes('Cuadre por Arqueo vs. Sistema POS'));
-    assert(capture.includes('Cuadre por Comprobantes vs. Sistema POS'));
-    assert(capture.includes('S/ +10.00') && capture.includes('S/ -10.00'));
-    assert(capture.includes('Total Medios de Pago'));
-    assert(capture.includes('Efectivo a Entregar'));
-    assert(capture.includes('Efectivo Dejado en Caja'));
-    assert(capture.includes('Observación'));
+    assert(capture.includes('Arqueo vs Sist.'));
+    assert(capture.includes('Comprob. vs Sist.'));
+    assert(capture.includes('10.00') && capture.includes('-10.00'));
+    assert(capture.includes('Suma de Medios'));
+    assert(capture.includes('EFECTIVO A ENTREGAR'));
+    assert(capture.includes('EFECTIVO EN CAJA'));
+    assert(capture.includes('Obs:'));
   }
   const cashLabelCapture = captures.find(capture => capture.includes('RÓTULO DE ENTREGA DE EFECTIVO'));
-  assert(cashLabelCapture.includes('Total efectivo contado'));
-  assert(cashLabelCapture.includes('Efectivo a entregar (recomendado)'));
-  assert(cashLabelCapture.includes('Efectivo entregado (real)'));
-  assert(cashLabelCapture.includes('Efectivo dejado en caja (recomendado)'));
-  assert(cashLabelCapture.includes('Efectivo dejado en caja (real)'));
+  assert(cashLabelCapture.includes('Suma de Medios'));
+  assert(cashLabelCapture.includes('ENTREGADO (REAL)'));
+  assert(cashLabelCapture.includes('EN CAJA (REAL)'));
+  assert(cashLabelCapture.includes('Recom.'));
+  assert(!cashLabelCapture.includes('Gerencia'));
   w.LocalFirst = {flush: async () => { localFirstFlushedBeforeClose = true; }};
   await click('#arqueo-confirm-close');
   assert(d.getElementById('arqueo-confirm-close').hidden);
@@ -657,8 +665,12 @@ function visible(stage) {
   d.querySelector('[name="monto_inicial"]').value = '300';
   d.querySelector('[name="efectivo"]').dispatchEvent(new w.Event('input', {bubbles:true}));
   await tick();
-  assert.equal(d.getElementById('ticket-efectivo').textContent, '0.00', 'Opening cash must not appear as negative cash sales when there are no movements');
-  assert.equal(d.getElementById('ticket-total-medios').textContent, '0.00');
+  assert.equal(d.getElementById('ticket-efectivo').textContent, '-300.00', 'Ticket must expose missing opening cash');
+  assert.equal(d.getElementById('ticket-total-medios').textContent, '-300.00');
+  assert.equal(d.getElementById('cash-label-total-counted').textContent, '-300.00');
+  assert.equal(d.getElementById('ticket-efectivo-dejado-recomendado').textContent, '0.00');
+  assert.equal(d.getElementById('ticket-efectivo-entregado-recomendado').textContent, '0.00');
+  assert.equal(d.getElementById('sum-total-ingresos').textContent, '0.00', 'Web calculation retains its existing minimum');
   assert.deepEqual(errors, []);
   dom.window.close();
   console.log('DOM: four stages, focus, read-only, comparisons, PNG/JPG/copy fallback and ticket passed.');

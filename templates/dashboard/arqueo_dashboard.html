@@ -22,7 +22,7 @@
 				<strong>{{ summary.cierres }}</strong>
 			</div>
 			<div class="arqueo-kpi-item">
-				<span class="muted">Venta sistema</span>
+				<span class="muted">Venta del Sistema</span>
 				<strong>{{ '%.2f'|format(summary.total_venta_sistema) }}</strong>
 			</div>
 			<div class="arqueo-kpi-item">
@@ -78,7 +78,7 @@
 				<th>ID</th>
 				<th>Sede</th>
 				<th>Turno</th>
-				<th>Venta sistema</th>
+				<th>Venta del Sistema</th>
 				<th>Ingresos</th>
 				<th>Gastos</th>
 				<th>Subtotal</th>
@@ -252,7 +252,7 @@
 					labels: barData.labels || [],
 					datasets: [
 						{
-							label: 'Venta sistema',
+							label: 'Venta del Sistema',
 							data: barData.venta_sistema || [],
 							backgroundColor: '#4A4A4A',
 							borderRadius: 8
