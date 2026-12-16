@@ -2468,6 +2468,142 @@ def create_app():
 	def privacy_policy():
 		return render_template('privacy_policy.html')
 
+	def google_drive_oauth_settings():
+		client_id = os.environ.get('GOOGLE_DRIVE_OAUTH_CLIENT_ID', '').strip()
+		client_secret = os.environ.get('GOOGLE_DRIVE_OAUTH_CLIENT_SECRET', '').strip()
+		redirect_uri = os.environ.get('GOOGLE_DRIVE_OAUTH_REDIRECT_URI', '').strip()
+		if not client_id or not client_secret:
+			abort(503, description='Configura las credenciales OAuth de Google Drive en Railway.')
+		if not redirect_uri:
+			if is_production:
+				abort(503, description='Configura GOOGLE_DRIVE_OAUTH_REDIRECT_URI en Railway.')
+			redirect_uri = url_for('google_drive_oauth_callback', _external=True)
+		parsed_redirect = urlsplit(redirect_uri)
+		if (
+			parsed_redirect.scheme != 'https'
+			or not parsed_redirect.netloc
+			or parsed_redirect.path != url_for('google_drive_oauth_callback')
+			or parsed_redirect.query
+			or parsed_redirect.fragment
+		):
+			abort(503, description='GOOGLE_DRIVE_OAUTH_REDIRECT_URI no coincide con la ruta OAuth.')
+		return client_id, client_secret, redirect_uri
+
+	def google_drive_oauth_admin():
+		if current_user.rol_nombre != 'admin_general':
+			abort(403)
+
+	@app.get('/admin/google-drive/oauth/authorize')
+	@login_required
+	def google_drive_oauth_authorize():
+		google_drive_oauth_admin()
+		client_id, _, redirect_uri = google_drive_oauth_settings()
+		state = secrets.token_urlsafe(32)
+		session['google_drive_oauth_state'] = state
+		session['google_drive_oauth_user'] = str(current_user.get_id())
+		authorization_url = 'https://accounts.google.com/o/oauth2/v2/auth?' + urlencode({
+			'client_id': client_id,
+			'redirect_uri': redirect_uri,
+			'response_type': 'code',
+			'scope': 'https://www.googleapis.com/auth/drive',
+			'access_type': 'offline',
+			'prompt': 'consent',
+			'state': state,
+		})
+		response = redirect(authorization_url)
+		response.headers['Cache-Control'] = 'no-store'
+		response.headers['Referrer-Policy'] = 'no-referrer'
+		return response
+
+	@app.get('/admin/google-drive/oauth/callback')
+	@login_required
+	def google_drive_oauth_callback():
+		google_drive_oauth_admin()
+		expected_state = session.pop('google_drive_oauth_state', None)
+		started_by = session.pop('google_drive_oauth_user', None)
+		return_to = request.args.get('state', '')
+		if (
+			not isinstance(expected_state, str)
+			or not isinstance(started_by, str)
+			or started_by != str(current_user.get_id())
+			or not return_to
+			or not hmac.compare_digest(expected_state, return_to)
+		):
+			abort(400, description='La autorización OAuth expiró o no es válida. Iníciala nuevamente.')
+
+		if request.args.get('error'):
+			result = app.make_response(render_template(
+				'admin/drive_oauth_result.html',
+				error='Google no completó la autorización. Inicia el proceso nuevamente.',
+			))
+			result.status_code = 400
+			return _secure_drive_oauth_response(result)
+
+		code = request.args.get('code', '')
+		if not code:
+			abort(400, description='Google no devolvió un código de autorización.')
+		client_id, client_secret, redirect_uri = google_drive_oauth_settings()
+		import requests
+		try:
+			token_response = requests.post(
+				'https://oauth2.googleapis.com/token',
+				data={
+					'code': code,
+					'client_id': client_id,
+					'client_secret': client_secret,
+					'redirect_uri': redirect_uri,
+					'grant_type': 'authorization_code',
+				},
+				timeout=(10, 30),
+			)
+		except requests.RequestException:
+			app.logger.warning('No se pudo completar el intercambio OAuth de Google Drive.')
+			result = app.make_response(render_template(
+				'admin/drive_oauth_result.html',
+				error='No se pudo contactar a Google para completar la autorización.',
+			))
+			result.status_code = 502
+			return _secure_drive_oauth_response(result)
+
+		try:
+			token_data = token_response.json()
+		except ValueError:
+			token_data = {}
+		if token_response.status_code != 200:
+			app.logger.warning(
+				'Google Drive OAuth token exchange failed with HTTP %s.',
+				token_response.status_code,
+			)
+			result = app.make_response(render_template(
+				'admin/drive_oauth_result.html',
+				error='Google rechazó el intercambio del código. Revisa el redirect URI y vuelve a autorizar.',
+			))
+			result.status_code = 502
+			return _secure_drive_oauth_response(result)
+
+		refresh_token = token_data.get('refresh_token') if isinstance(token_data, dict) else None
+		if not isinstance(refresh_token, str) or not refresh_token:
+			result = app.make_response(render_template(
+				'admin/drive_oauth_result.html',
+				error='Google no entregó un refresh token. Revoca el acceso anterior de la cuenta y repite la autorización.',
+			))
+			result.status_code = 502
+			return _secure_drive_oauth_response(result)
+		result = app.make_response(render_template(
+			'admin/drive_oauth_result.html',
+			refresh_token=refresh_token,
+		))
+		return _secure_drive_oauth_response(result)
+
+	def _secure_drive_oauth_response(response):
+		response.headers['Cache-Control'] = 'no-store, private'
+		response.headers['Pragma'] = 'no-cache'
+		response.headers['Referrer-Policy'] = 'no-referrer'
+		response.headers['X-Robots-Tag'] = 'noindex, nofollow'
+		response.headers['X-Content-Type-Options'] = 'nosniff'
+		response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
+		return response
+
 	@app.route('/set-app-date', methods=['POST'])
 	@login_required
 	def set_app_date():

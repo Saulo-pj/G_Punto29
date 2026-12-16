@@ -15,6 +15,10 @@
   - `GOOGLE_DRIVE_OAUTH_CLIENT_ID`
   - `GOOGLE_DRIVE_OAUTH_CLIENT_SECRET`
   - `GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN`
+- Para reautorizar el Drive personal desde la aplicación, configurar también
+  `GOOGLE_DRIVE_OAUTH_REDIRECT_URI` con el URI de callback de abajo y agregar ese mismo
+  URI en Google Cloud Console como URI de redireccion autorizado:
+  `https://web-production-92072.up.railway.app/admin/google-drive/oauth/callback`
 - Para una Unidad compartida de Google Workspace, se puede usar `GOOGLE_SERVICE_ACCOUNT_JSON`
   con el JSON de la cuenta de servicio y agregar esa cuenta a la Unidad compartida.
 - Si se configura alguna variable OAuth, las tres son obligatorias y OAuth tiene prioridad
@@ -61,6 +65,12 @@
   `https://www.googleapis.com/auth/drive`. El URI de redireccion de OAuth Playground,
   si se usa para obtener el refresh token, es `https://developers.google.com/oauthplayground`.
   Guardar el client ID, client secret y refresh token solo en las variables secretas de Railway.
+- Un administrador general autenticado puede iniciar una autorización forzada en
+  `https://web-production-92072.up.railway.app/admin/google-drive/oauth/authorize`.
+  La autorización solicita acceso offline y consentimiento. El callback protegido muestra
+  el refresh token una vez; cópialo directamente a `GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN` en
+  Railway y vuelve a desplegar. La aplicación no lo guarda en la base de datos ni lo escribe
+  en logs.
 - Los refresh tokens de una aplicación OAuth externa que permanece en estado de pruebas
   pueden caducar a los 7 dias para alcances de Drive. Para uso continuo en Railway, publicar
   la aplicación y completar la verificacion de Google que corresponda.

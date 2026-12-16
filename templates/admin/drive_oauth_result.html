@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Reautorización de Google Drive · Punto 29</title>
+</head>
+<body>
+    <main>
+        <h1>Reautorización de Google Drive</h1>
+        {% if refresh_token %}
+            <p>La autorización terminó. Copia el token directamente en la variable secreta
+                <code>GOOGLE_DRIVE_OAUTH_REFRESH_TOKEN</code> del servicio web de Railway y vuelve a desplegar.</p>
+            <p>No compartas este token ni guardes una captura de esta página.</p>
+            <label for="drive-refresh-token">Refresh token</label>
+            <textarea id="drive-refresh-token" rows="8" cols="80" readonly autocomplete="off">{{ refresh_token }}</textarea>
+        {% else %}
+            <p role="alert">{{ error }}</p>
+            <p><a href="{{ url_for('google_drive_oauth_authorize') }}">Iniciar autorización de nuevo</a></p>
+        {% endif %}
+    </main>
+</body>
+</html>

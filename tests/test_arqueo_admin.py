@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import unittest
+from urllib.parse import parse_qs, urlsplit
 from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
@@ -111,6 +112,45 @@ class TestArqueoAdmin(unittest.TestCase):
         self.assertIn('</section>', dialog.group(1))
         self.assertIn('name="turno"', dialog.group(1))
         self.assertIn('Todos los turnos', dialog.group(1))
+
+    def test_privacy_policy_is_public(self):
+        response = self.app.test_client().get('/politica-de-privacidad')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Política de privacidad', response.get_data(as_text=True))
+
+    def test_google_drive_oauth_requires_consent_and_displays_token_once_to_admin(self):
+        from unittest.mock import Mock, patch
+
+        redirect_uri = 'https://web-production-92072.up.railway.app/admin/google-drive/oauth/callback'
+        with patch.dict(os.environ, {
+            'GOOGLE_DRIVE_OAUTH_CLIENT_ID': 'client-id',
+            'GOOGLE_DRIVE_OAUTH_CLIENT_SECRET': 'client-secret',
+            'GOOGLE_DRIVE_OAUTH_REDIRECT_URI': redirect_uri,
+        }):
+            self.assertEqual(self.sala.get('/admin/google-drive/oauth/authorize').status_code, 403)
+            start = self.general.get('/admin/google-drive/oauth/authorize')
+            self.assertEqual(start.status_code, 302)
+            authorization = parse_qs(urlsplit(start.location).query)
+            self.assertEqual(authorization['access_type'], ['offline'])
+            self.assertEqual(authorization['prompt'], ['consent'])
+            self.assertEqual(authorization['redirect_uri'], [redirect_uri])
+            with self.general.session_transaction() as session:
+                state = session['google_drive_oauth_state']
+
+            token_response = Mock(status_code=200)
+            token_response.json.return_value = {'refresh_token': 'fresh-refresh-token'}
+            with patch('requests.post', return_value=token_response) as exchange:
+                callback = self.general.get(
+                    '/admin/google-drive/oauth/callback?code=one-time-code&state=' + state,
+                )
+            self.assertEqual(callback.status_code, 200)
+            self.assertIn('fresh-refresh-token', callback.get_data(as_text=True))
+            self.assertIn('no-store', callback.headers['Cache-Control'])
+            self.assertEqual(exchange.call_args.kwargs['data']['redirect_uri'], redirect_uri)
+            replay = self.general.get(
+                '/admin/google-drive/oauth/callback?code=one-time-code&state=' + state,
+            )
+            self.assertEqual(replay.status_code, 400, 'OAuth state must be single-use')
 
     def test_excel_reports_filter_closures_and_receipts_by_shift(self):
         operation_date = date(2026, 9, 16)
