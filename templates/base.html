@@ -114,6 +114,7 @@
                 {% endfor %}
             </nav>
             <footer class="sidebar-footer">
+                <a class="menu-link" href="{{ url_for('privacy_policy') }}">Política de privacidad</a>
                 <a class="logout" href="{{ url_for('logout') }}"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-log-out"></use></svg><span>Cerrar sesión</span></a>
                 <small class="app-version" aria-label="Versión del sistema">Versión {{ app_version }}</small>
             </footer>

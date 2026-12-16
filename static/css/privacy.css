@@ -1,0 +1,24 @@
+body.privacy-page { margin: 0; padding: 0; background: var(--p29-canvas); }
+.privacy-shell { width: min(960px, calc(100% - 32px)); margin: 0 auto; }
+.privacy-header, .privacy-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 0; }
+.privacy-header img { display: block; width: 140px; height: 70px; object-fit: contain; }
+.privacy-document { background: var(--p29-surface); border: 1px solid var(--p29-border); border-radius: var(--p29-radius-card); padding: clamp(24px, 5vw, 56px); }
+.privacy-intro { border-bottom: 1px solid var(--p29-border); padding-bottom: 24px; }
+.privacy-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .13em; color: var(--p29-muted); }
+.privacy-intro h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.15; margin: 16px 0; }
+.privacy-intro > p { font-size: 17px; }
+.privacy-intro .privacy-date { font-size: 13px; color: var(--p29-muted); margin-bottom: 0; }
+.privacy-index { display: flex; flex-wrap: wrap; gap: 10px; padding: 24px 0 8px; }
+.privacy-index a { padding: 8px 12px; background: var(--p29-surface-alt); border-radius: var(--p29-radius-pill); font-size: 13px; }
+.privacy-document section { margin-top: 32px; scroll-margin-top: 24px; }
+.privacy-document h2 { font-size: 21px; line-height: 1.35; margin: 0 0 12px; }
+.privacy-document p, .privacy-document li { line-height: 1.8; }
+.privacy-document li + li { margin-top: 12px; }
+.privacy-document ul { padding-left: 22px; }
+.privacy-document a, .privacy-footer a, .privacy-login-link a { color: var(--p29-ink); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.privacy-contact { padding: 24px; border-left: 4px solid var(--p29-accent); border-radius: 8px; background: var(--p29-surface-alt); }
+.privacy-footer { color: var(--p29-muted); font-size: 13px; }
+.privacy-skip { position: absolute; left: 16px; top: -100px; padding: 12px; background: var(--p29-surface); }
+.privacy-skip:focus { top: 12px; }
+@media (max-width: 480px) { .privacy-header .btn-outline { font-size: 12px; } .privacy-contact { padding: 16px; } .privacy-footer { align-items: flex-start; flex-direction: column; } }
+@media print { .privacy-header, .privacy-index, .privacy-footer, .privacy-skip { display: none; } .privacy-shell { width: 100%; } .privacy-document { padding: 0; border: 0; } .privacy-document h2 { break-after: avoid; } }

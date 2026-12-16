@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Conoce cómo Punto 29 trata los datos personales, las fotos y los comprobantes de su sistema de gestión, y cómo ejercer tus derechos.">
+    <title>Política de privacidad · Punto 29</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/icono.png') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/privacy.css') }}">
+</head>
+<body class="privacy-page">
+    <a class="privacy-skip" href="#privacy-content">Ir al contenido</a>
+    <div class="privacy-shell">
+        <header class="privacy-header">
+            <a href="{{ url_for('index') }}" aria-label="Punto 29, inicio"><img src="{{ url_for('static', filename='img/logo.png') }}" alt="Punto 29" width="140" height="70"></a>
+            <a class="btn-outline" href="{{ url_for('index') }}">{{ 'Volver al sistema' if current_user.is_authenticated else 'Iniciar sesión' }}</a>
+        </header>
+        <main id="privacy-content" class="privacy-document">
+            <div class="privacy-intro">
+                <span class="privacy-eyebrow">PUNTO 29 · TU INFORMACIÓN</span>
+                <h1>Política de privacidad</h1>
+                <p>Cómo cuidamos la información que hace posible nuestra operación diaria.</p>
+                <p class="privacy-date">Última actualización: <time datetime="2026-12-16">16 de diciembre de 2026</time></p>
+            </div>
+            <nav class="privacy-index" aria-label="Contenido de la política">
+                <a href="#datos">Datos y finalidad</a><a href="#archivos">Fotos y Google Drive</a><a href="#dispositivo">Tu dispositivo</a><a href="#derechos">Derechos y contacto</a>
+            </nav>
+            <section aria-labelledby="responsable">
+                <h2 id="responsable">1. Responsable y alcance</h2>
+                <p>Punto 29 es responsable del tratamiento de la información personal utilizada en G_Punto29, su sistema de gestión interna de sedes, turnos, inventario, pedidos, caja y personal. Esta política se aplica a los usuarios del sistema y a las personas cuyos datos se registran en sus operaciones y comprobantes.</p>
+                <p>Para consultas sobre privacidad, escríbenos a <a href="mailto:punto29.empresa@gmail.com">punto29.empresa@gmail.com</a>.</p>
+            </section>
+            <section aria-labelledby="datos">
+                <h2 id="datos">2. Qué datos tratamos y para qué</h2>
+                <ul>
+                    <li><strong>Cuenta y perfil:</strong> usuario, nombre, contraseña protegida mediante hash, rol, sede y turno; además de DNI, fecha de nacimiento, correo, teléfono, dirección, biografía y fotografía cuando se registran. Se utilizan para identificar a los usuarios, administrar sus cuentas y gestionar el personal.</li>
+                    <li><strong>Operaciones:</strong> pedidos, movimientos de inventario, horarios, incidencias, ingresos, egresos, cierres de caja y registros de auditoría asociados al usuario. Permiten coordinar el trabajo, conciliar importes y revisar cambios.</li>
+                    <li><strong>Comprobantes y terceros:</strong> nombres y documentos de clientes o proveedores, conceptos, importes, medios de pago, referencias de operaciones y archivos adjuntos. Se utilizan para respaldar y verificar los movimientos registrados.</li>
+                    <li><strong>Datos técnicos:</strong> información de sesión y registros de solicitudes, errores y actividad necesarios para operar el servicio, investigar fallos y proteger el acceso.</li>
+                </ul>
+                <p>Registra únicamente información necesaria para la operación. Evita adjuntar contraseñas, códigos de verificación, números completos de tarjetas u otros datos ajenos al comprobante. La falta de datos necesarios para una cuenta o un movimiento puede impedir completar esa operación.</p>
+                <p>El tratamiento se realiza según la relación laboral, contractual u operativa correspondiente y las obligaciones aplicables; cuando se requiera consentimiento, deberá solicitarse para la finalidad específica. Consultar esta política no sustituye ese consentimiento.</p>
+            </section>
+            <section aria-labelledby="archivos">
+                <h2 id="archivos">3. Fotografías, cámara y Google Drive</h2>
+                <p>El sistema permite subir una foto de perfil y adjuntar imágenes o documentos PDF a los comprobantes. La cámara se utiliza cuando activas la captura y otorgas el permiso del navegador; también puedes seleccionar un archivo. Puedes revocar ese permiso desde la configuración del navegador.</p>
+                <p>Google Drive se utiliza como proveedor de almacenamiento de estos archivos. La conexión configurada por Punto 29 permite guardarlos y recuperarlos para mostrarlos a usuarios autenticados según los controles del sistema. No es necesario conectar el Google Drive personal de cada usuario para iniciar sesión en G_Punto29.</p>
+                <p>Las credenciales de la integración se utilizan en el servidor. Los archivos se sirven mediante rutas privadas del sistema; no se publican deliberadamente como enlaces públicos de Drive. Los usuarios autorizados pueden consultar o descargar los documentos disponibles para su función.</p>
+            </section>
+            <section aria-labelledby="destinatarios">
+                <h2 id="destinatarios">4. Acceso y proveedores</h2>
+                <p>El acceso operativo depende del rol, los permisos y el ámbito de trabajo configurados. Los administradores pueden acceder a información necesaria para gestionar cuentas, supervisar operaciones y revisar auditorías.</p>
+                <p>Railway proporciona infraestructura de alojamiento y base de datos, y Google Drive almacena archivos de la integración. Estos servicios pueden procesar información fuera del Perú, según la ubicación de su infraestructura. También puede comunicarse información cuando exista una obligación legal o un requerimiento válido de una autoridad competente.</p>
+                <p>La integración con Drive tiene una finalidad de almacenamiento y consulta operativa, no de publicidad. Esta política no autoriza usos publicitarios ni la venta de los datos personales.</p>
+            </section>
+            <section aria-labelledby="dispositivo">
+                <h2 id="dispositivo">5. Cookies y almacenamiento en tu dispositivo</h2>
+                <p>El sistema utiliza cookies de sesión para mantener el acceso y controles de seguridad. También guarda preferencias y datos operativos en el navegador para permitir el trabajo sin conexión y sincronizar cambios pendientes. Esto puede incluir comprobantes y archivos que todavía no se han enviado al servidor.</p>
+                <p>En equipos compartidos, cierra tu sesión al terminar y evita dejar archivos descargados accesibles a otras personas. Cerrar sesión no equivale a borrar todos los datos almacenados en el dispositivo. Antes de limpiar los datos del navegador, verifica que los cambios y adjuntos pendientes se hayan sincronizado para no perderlos.</p>
+            </section>
+            <section aria-labelledby="conservacion">
+                <h2 id="conservacion">6. Conservación y seguridad</h2>
+                <p>Los datos se conservan según su finalidad operativa, las necesidades de auditoría y las obligaciones legales aplicables. Desactivar una cuenta no elimina automáticamente los movimientos, comprobantes ni registros históricos asociados. Las solicitudes de eliminación se evalúan considerando esas obligaciones y los derechos de las personas involucradas.</p>
+                <p>El sistema incorpora autenticación, contraseñas almacenadas mediante hash, permisos por rol, controles de sesión y acceso privado a archivos. Ningún sistema está libre de riesgos: si detectas un acceso no autorizado, una cuenta comprometida o una exposición de información, comunícalo al contacto de privacidad.</p>
+            </section>
+            <section aria-labelledby="derechos" class="privacy-contact">
+                <h2 id="derechos">7. Tus derechos y cómo contactarnos</h2>
+                <p>Puedes solicitar acceso a tus datos, su rectificación, cancelación u oposición al tratamiento, según corresponda conforme a la Ley N.º 29733 y su reglamento vigente. Cuando el tratamiento se base en tu consentimiento, puedes solicitar su revocación.</p>
+                <p>Escribe a <a href="mailto:punto29.empresa@gmail.com?subject=Solicitud%20de%20privacidad">punto29.empresa@gmail.com</a> indicando tu nombre, la cuenta o relación con Punto 29, la solicitud concreta y un medio para responderte. Podremos pedir la información mínima necesaria para verificar tu identidad; no envíes tu contraseña.</p>
+                <p>También puedes consultar los <a href="https://www.gob.pe/9270-que-son-los-derechos-arco">derechos ARCO ante la Autoridad Nacional de Protección de Datos Personales</a> y los mecanismos de atención disponibles si consideras que tu solicitud no ha sido atendida adecuadamente.</p>
+            </section>
+            <section aria-labelledby="cambios">
+                <h2 id="cambios">8. Actualizaciones de esta política</h2>
+                <p>Publicaremos en esta página las actualizaciones que correspondan a cambios en el sistema o en el tratamiento de los datos, indicando su fecha. Si un cambio requiere información adicional o consentimiento, se gestionará por el canal correspondiente.</p>
+            </section>
+        </main>
+        <footer class="privacy-footer"><span>Punto 29 · Sistema de gestión</span><a href="{{ url_for('index') }}">Volver al inicio</a></footer>
+    </div>
+</body>
+</html>

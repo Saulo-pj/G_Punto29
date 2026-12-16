@@ -2464,6 +2464,10 @@ def create_app():
 			return redirect(url_for('dashboard'))
 		return redirect(url_for('login'))
 
+	@app.get('/politica-de-privacidad')
+	def privacy_policy():
+		return render_template('privacy_policy.html')
+
 	@app.route('/set-app-date', methods=['POST'])
 	@login_required
 	def set_app_date():

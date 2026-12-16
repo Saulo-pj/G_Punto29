@@ -28,6 +28,9 @@
 	color-scheme: light;
 }
 
+.privacy-login-link { margin: 16px 0 0; text-align: center; font-size: 13px; }
+.privacy-login-link a { color: var(--p29-ink); text-decoration: underline; text-underline-offset: 3px; }
+
 html {
 	background: var(--p29-canvas);
 	scroll-behavior: smooth;
