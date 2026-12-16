@@ -40,6 +40,7 @@ assert(style.textContent.includes('border: 1px dashed'), 'Attachment drop zone s
 assert(style.textContent.includes('--p29-canvas: #f4eee1'), 'Shared design tokens should use the Punto 29 canvas color');
 const errors = [], requests = [], downloads = [], captures = [];
 let receiptPosts = 0;
+let localFirstFlushedBeforeClose = false;
 w.addEventListener('error', e => errors.push(e.error));
 w.HTMLElement.prototype.scrollIntoView = function () {};
 w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -128,7 +129,10 @@ w.fetch = async (url, init = {}) => {
   else if (body.section === 'confirmar_operacion') { current = 3; saved.seccion_1_guardada = true; }
   else if (body.section === 'confirmar_auditoria') {
     current = 4; saved.efectivo_entregado_guardado = true; saved.efectivo_dejado_guardado = true;
-  } else if (body.section === 'confirmar_cierre') saved.closure_complete = true;
+  } else if (body.section === 'confirmar_cierre') {
+    assert(localFirstFlushedBeforeClose, 'Pending local changes must sync before the cash close is confirmed');
+    saved.closure_complete = true;
+  }
   return {ok: true, json: async () => ({...saved, active_stage: current})};
 };
 const script = [...d.scripts].find(s => s.textContent.includes('function renderProgress()'));
@@ -643,6 +647,7 @@ function visible(stage) {
   assert(cashLabelCapture.includes('Efectivo entregado (real)'));
   assert(cashLabelCapture.includes('Efectivo dejado en caja (recomendado)'));
   assert(cashLabelCapture.includes('Efectivo dejado en caja (real)'));
+  w.LocalFirst = {flush: async () => { localFirstFlushedBeforeClose = true; }};
   await click('#arqueo-confirm-close');
   assert(d.getElementById('arqueo-confirm-close').hidden);
   assert(requests.some(r => r.section === 'confirmar_cierre'));

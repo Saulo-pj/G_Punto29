@@ -9,6 +9,7 @@ let checklistNetworkDown = false;
 const arqueoStages = [];
 const checklistBatches = [];
 const receiptRequests = [];
+let receiptRequestsInFlight = 0, maxReceiptRequestsInFlight = 0;
 const database = {
   transaction() {
     const tx = { objectStore: () => ({
@@ -84,7 +85,11 @@ function browser(owner) {
         return Response.json({ applied: batch.map(row => row.client_uuid) });
       }
       if (pathname === '/api/arqueo/comprobantes') {
+        receiptRequestsInFlight++;
+        maxReceiptRequestsInFlight = Math.max(maxReceiptRequestsInFlight, receiptRequestsInFlight);
         receiptRequests.push(init.body);
+        await new Promise(resolve => setImmediate(resolve));
+        receiptRequestsInFlight--;
         return Response.json({ ok: true, item: { id: 42 } });
       }
       if (pathname === '/arqueo') {
@@ -195,6 +200,24 @@ function quantity(value) { const form = new FormData(); form.set('action','qty_s
   assert.equal(receiptRequests[1].get('egreso_uuid'), expenseResult.id);
   assert.equal(await receiptRequests[1].get('adjunto').text(), 'test image');
   assert.equal((await receipt.local.rows()).length, 0);
+
+  const onlineReceipt = browser('online-receipt-cashier');
+  onlineReceipt.navigator.onLine = true;
+  const onlineIncomeForms = Array.from({length: 50}, (_, index) => {
+    const data = new FormData();
+    data.set('tipo_movimiento', 'ingreso');
+    data.set('concepto', `Venta ${index}`);
+    data.set('importe', '10.00');
+    return data;
+  });
+  const receiptRequestCount = receiptRequests.length;
+  const onlineResults = await Promise.all(onlineIncomeForms.map(data =>
+    onlineReceipt.local.saveExpense('/api/arqueo/comprobantes', data, null, {})));
+  assert(onlineResults.every(result => result.item && !result.queued),
+    'Online receipts must wait for server confirmation, not just queue locally');
+  assert.equal(receiptRequests.length - receiptRequestCount, 50, 'All 50 online rows reach the server');
+  assert.equal(maxReceiptRequestsInFlight, 1, 'Online receipt rows are sent sequentially');
+  assert.equal((await onlineReceipt.local.rows()).length, 0, 'Confirmed online receipts leave no pending outbox rows');
 
   const staleStage = browser('stale-stage-cashier');
   await staleStage.fetch('/arqueo', {

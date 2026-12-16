@@ -220,8 +220,10 @@
     }
     if (row.json || row.jsonResponse) {
       const data = await response.clone().json();
-      if (data.ok === false) {
-        const error = new Error(data.message || 'El servidor no pudo guardar los cambios.');
+      if (data.ok === false || (row.receipt && (!data.item || !data.item.id))) {
+        const error = new Error(data.message || (row.receipt
+          ? 'El servidor no confirmó el comprobante guardado.'
+          : 'El servidor no pudo guardar los cambios.'));
         error.response = true;
         error.status = response.status;
         throw error;
@@ -488,9 +490,9 @@
       }
     } finally { running = false; await status(); }
   }
-  async function saveOnline(row) {
+  async function saveOnline(row, allowPending = false) {
     if (!navigator.onLine) return queue(row);
-    if ((await rows()).length) {
+    if (!allowPending && (await rows()).length) {
       await drain();
       if ((await rows()).length) return queue(row);
     }
@@ -501,6 +503,19 @@
       const response = await send(row, token);
       await validateResponse(response, row);
       window.dispatchEvent(new CustomEvent('p29-operation-confirmed', { detail: { row } }));
+      if (row.receipt) {
+        const data = await response.clone().json();
+        if (!data.item || !data.item.id) throw new Error('El servidor no confirmó el comprobante guardado.');
+        if (row.file) {
+          await store('readwrite', s => s.put({
+            id: row.attachmentId, owner, date: row.date, source: row.source, url: row.url,
+            created: row.created, json: false, attachmentOnly: true, jsonResponse: true,
+            origin: row.id, receiptId: data.item.id, file: row.file,
+          }));
+        }
+        window.dispatchEvent(new CustomEvent('p29-receipt-confirmed', { detail: { row, data } }));
+        return data;
+      }
       if (row.json) {
         window.dispatchEvent(new CustomEvent('p29-arqueo-confirmed', { detail: { row, data: await response.clone().json() } }));
       }
@@ -568,11 +583,15 @@
     const fields = Object.fromEntries([...form.entries()].filter(([key, value]) =>
       !['csrf_token', '_client_id'].includes(key) && typeof value === 'string'));
     nextCreated = Math.max(nextCreated + 1, Date.now() * 1000);
-    return queue({
+    const row = {
       id, owner, date: window.OPERATION_DATE, source: clientId, url: target.href,
       created: nextCreated, json: true, receipt: true, file, attachmentId: file && crypto.randomUUID(),
       body: JSON.stringify({ client_uuid: id, fields }), preview: { ...preview, id: 'pending-' + id },
-    });
+    };
+    if (!navigator.onLine) return queue(row);
+    const operation = onlineTail.then(() => saveOnline(row, true));
+    onlineTail = operation.catch(() => {});
+    return operation;
   }
   async function flush(scope) {
     if (!navigator.onLine) throw new Error("Sin conexión de red. Conéctate para sincronizar e imprimir.");

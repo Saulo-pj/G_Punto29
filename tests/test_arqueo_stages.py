@@ -65,7 +65,7 @@ class TestArqueoStages(unittest.TestCase):
         fields = {'tipo_movimiento': 'ingreso', 'concepto': 'Venta',
                   'tipo_comprobante': 'Boleta', 'medio_pago': 'efectivo', 'importe': '12.00'}
         ids = []
-        for _ in range(3):
+        for _ in range(50):
             payload = {'client_uuid': str(uuid.uuid4()), 'fields': fields}
             saved = self.cash.post(url, json=payload, headers=headers)
             self.assertEqual(saved.status_code, 201, saved.json)
@@ -77,8 +77,9 @@ class TestArqueoStages(unittest.TestCase):
         }}, headers=headers)
         self.assertEqual(edited.status_code, 200, edited.json)
         with self.app.app_context():
-            self.assertEqual(ArqueoComprobante.query.count(), 3)
+            self.assertEqual(ArqueoComprobante.query.count(), 50)
             self.assertEqual(db.session.get(ArqueoComprobante, ids[0]).importe, 15)
+        self.assertEqual(len(self.cash.get(url).json['items']), 50)
         self.post('confirmar_detallado', {'tipo_movimiento': 'ingreso'}, 2)
         rejected = self.cash.post(url, json={'client_uuid': str(uuid.uuid4()), 'fields': fields}, headers=headers)
         self.assertEqual(rejected.status_code, 409)
@@ -94,6 +95,55 @@ class TestArqueoStages(unittest.TestCase):
         self.post('confirmar_operacion', status=409)
         self.post('confirmar_detallado', {'tipo_movimiento': 'ingreso'}, 2)
         self.post('confirmar_operacion')
+
+    def test_receipt_grid_accepts_fifty_expense_lines(self):
+        self.post('apertura', {'monto_inicial': 200})
+        url = '/api/arqueo/comprobantes?sede=2&turno=NOCHE'
+        lines = [
+            {'concepto': f'Producto {index}', 'cantidad_medida': '1 unidad',
+             'importe': '1.00', 'destino_nombre': 'Cocina'}
+            for index in range(50)
+        ]
+        response = self.cash.post(url, data={
+            'tipo_movimiento': 'egreso',
+            'proveedor_nombre': 'Bodega',
+            'proveedor_doc': '00000000',
+            'tipo_comprobante': 'Sin Comprobante',
+            'destino_nombre': 'Cocina',
+            'medio_pago': 'efectivo',
+            'line_items_json': json.dumps(lines),
+        }, headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+        self.assertEqual(len(response.json['item']['line_items']), 50)
+        self.assertEqual(response.json['item']['importe'], 50)
+
+    def test_other_cashier_can_view_shared_closure_read_only(self):
+        import uuid
+        self.post('apertura', {'monto_inicial': 200})
+        with self.app.app_context():
+            db.session.add(Usuario(
+                id_usuario='sala-2', username='sala-2', password_hash='unused',
+                id_rol=2, id_sede=2, id_turno='NOCHE',
+            ))
+            db.session.commit()
+        fields = {
+            'tipo_movimiento': 'ingreso', 'concepto': 'Venta compartida',
+            'tipo_comprobante': 'Boleta', 'medio_pago': 'efectivo', 'importe': '12.00',
+        }
+        saved = self.cash.post('/api/arqueo/comprobantes?sede=2&turno=NOCHE', json={
+            'client_uuid': str(uuid.uuid4()), 'fields': fields,
+        }, headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(saved.status_code, 201, saved.get_data(as_text=True))
+        other_cashier = self.client_for('sala-2')
+        page = other_cashier.get('/arqueo?sede=2&turno=NOCHE')
+        self.assertEqual(page.status_code, 200)
+        receipts = other_cashier.get('/api/arqueo/comprobantes?sede=2&turno=NOCHE')
+        self.assertEqual(receipts.status_code, 200, receipts.get_data(as_text=True))
+        self.assertEqual(receipts.json['items'][0]['concepto'], 'Venta compartida')
+        rejected_write = other_cashier.post('/api/arqueo/comprobantes?sede=2&turno=NOCHE', json={
+            'client_uuid': str(uuid.uuid4()), 'fields': fields,
+        }, headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(rejected_write.status_code, 403)
 
     def test_partial_expense_snapshots_preserve_other_ids_for_admin(self):
         self.post('apertura', {'monto_inicial': 200})

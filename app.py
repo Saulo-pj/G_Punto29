@@ -5364,7 +5364,7 @@ def create_app():
 		if request.method == 'POST' and form.get('accion') != 'adjuntar_pendiente':
 			cierre_query = cierre_query.with_for_update()
 		cierre = history or cierre_query.order_by(ArqueoCaja.id_arqueo.desc()).first()
-		if cierre and not is_admin and cierre.id_usuario != current_user.id_usuario:
+		if request.method == 'POST' and cierre and not is_admin and cierre.id_usuario != current_user.id_usuario:
 			abort(403, description='Esta caja pertenece a otro usuario.')
 		if request.method == 'GET':
 			is_historical = selected_date < _get_operation_date().date()
@@ -5586,8 +5586,8 @@ def create_app():
 				raw_line_items = json.loads(form['line_items_json'])
 			except (TypeError, ValueError):
 				return jsonify({'ok': False, 'message': 'La grilla de productos no tiene un formato válido.'}), 400
-			if not isinstance(raw_line_items, list) or not raw_line_items or len(raw_line_items) > 40:
-				return jsonify({'ok': False, 'message': 'Agrega entre 1 y 40 productos al egreso.'}), 400
+			if not isinstance(raw_line_items, list) or not raw_line_items or len(raw_line_items) > 100:
+				return jsonify({'ok': False, 'message': 'Agrega entre 1 y 100 productos al egreso.'}), 400
 			try:
 				for line in raw_line_items:
 					if not isinstance(line, dict):
@@ -6013,7 +6013,7 @@ def create_app():
 				history = cierre
 				target_sede_id, target_turno_id = cierre.id_sede, cierre.id_turno
 		readonly = _arqueo_readonly(current_user, cierre, selected_date)
-		if cierre and not is_admin_general and cierre.id_usuario != current_user.id_usuario:
+		if request.method == 'POST' and cierre and not is_admin_general and cierre.id_usuario != current_user.id_usuario:
 			abort(403, description='Esta caja pertenece a otro usuario.')
 		opening_blocker = (
 			_unclosed_arqueo_for_scope(target_sede_id, target_turno_id, selected_date, owner_id=current_user.id_usuario)

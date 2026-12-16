@@ -3501,12 +3501,14 @@
 					window.LocalFirst.saveExpense(receiptApiUrl, data, upload, optimisticReceipts[0])
 						.then(function (result) {
 							var existingId = Number(data.get('id_comprobante'));
-							var preview = Object.assign({}, optimisticReceipts[0], {id: 'pending-' + result.id});
+							var preview = result.item || Object.assign({}, optimisticReceipts[0], {id: 'pending-' + result.id});
 							form.reset();
 							if (expenseGridRows) expenseGridRows.replaceChildren();
 							clearReceiptAttachment();
 							setReceiptStatus('', false);
-							setStatus('🕒 Egreso guardado en este dispositivo. Pendiente de sincronización.');
+							setStatus(result.queued
+								? '🕒 Egreso guardado en este dispositivo. Pendiente de sincronización.'
+								: 'Egreso guardado en el servidor.');
 							renderReceipts(detailedReceipts.filter(function (item) { return item.id !== existingId && item.id !== preview.id; }).concat(preview));
 						})
 						.catch(function (error) {
@@ -3548,6 +3550,7 @@
 				}
 
 				var savedIncomeRows = 0;
+				var queuedIncomeRows = 0;
 				var saveOperation = movementKind === 'ingreso'
 					? incomeRows.reduce(function (chain, row, index) {
 						return chain.then(function () {
@@ -3566,9 +3569,14 @@
 							var rowFile = row.receiptAttachment || row.querySelector('.income-line-file').files[0] || null;
 							if (row.dataset.queuedId) return {};
 							return sendReceipt(rowData, rowFile, optimisticReceipts[index]).then(function (result) {
-								if (result.queued) row.dataset.queuedId = result.id;
-								if (result.item && result.item.id) row.dataset.savedId = String(result.item.id);
-								savedIncomeRows += 1;
+								if (result.queued) {
+									row.dataset.queuedId = result.id;
+									queuedIncomeRows += 1;
+								}
+								if (result.item && result.item.id) {
+									row.dataset.savedId = String(result.item.id);
+									savedIncomeRows += 1;
+								}
 								return result;
 							});
 						});
@@ -3595,6 +3603,8 @@
 						if (result.warning) {
 							setStatus(result.warning);
 							showErrorToast(result.warning);
+						} else if (queuedIncomeRows || (result && result.queued)) {
+							setStatus('🕒 ' + queuedIncomeRows + ' ingreso(s) guardado(s) en este dispositivo. Pendientes de sincronización.');
 						} else {
 							setStatus('Movimiento guardado.');
 							showSuccessToast('Movimiento guardado.');
@@ -4055,6 +4065,8 @@
 			var action = {2: 'confirmar_operacion', 3: 'confirmar_auditoria', 4: 'confirmar_cierre'}[stage];
 			if (!action) return;
 			flushStageChanges().then(function () {
+				return window.LocalFirst ? window.LocalFirst.flush() : null;
+			}).then(function () {
 				return postArqueoAction(action, stage);
 			}).then(function (result) {
 				activeStage = Number(result.active_stage);
