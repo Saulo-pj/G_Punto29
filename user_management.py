@@ -1,5 +1,6 @@
 """User administration, with validation shared by new and legacy entry points."""
 import re
+from urllib.parse import urlsplit
 
 from flask import abort, flash, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user
@@ -166,6 +167,12 @@ def register_users(app, rename_user, allowed_views):
         assignment = db.session.execute(db.select(Usuario.id_sede, Usuario.id_turno, Usuario.id_rol).where(Usuario.id_usuario == current_user.id_usuario)).one()
         session['user_scope'] = dict(user=current_user.id_usuario, site=site.id_sede, shift=shift.id_turno, assignment=list(assignment))
         flash('Sede y turno activos actualizados para esta sesión.', 'ok')
+        destination = request.form.get('next', '')
+        parsed_destination = urlsplit(destination)
+        if (destination.startswith('/') and not destination.startswith('//')
+                and not parsed_destination.scheme and not parsed_destination.netloc
+                and '\\' not in destination):
+            return redirect(destination)
         return redirect(url_for('dashboard'))
 
     @app.route('/admin/usuarios', methods=['GET', 'POST'])

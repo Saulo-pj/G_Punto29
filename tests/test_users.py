@@ -103,9 +103,20 @@ class UsersTest(unittest.TestCase):
     def test_session_scope_never_changes_assignment_and_revocation_applies(self):
         self.create(puede_cambiar_sede='on', puede_cambiar_turno='on')
         client = self.client_for('12345678')
-        response = client.post('/sesion/ubicacion', data={'csrf_token': 'token', 'id_sede': '2', 'id_turno': 'NOCHE'})
+        page = client.get('/mermas').text
+        self.assertNotIn('session-scope-form', page.split('<aside class="sidebar">', 1)[1].split('</aside>', 1)[0])
+        self.assertIn('module-session-scope-form', page)
+        response = client.post('/sesion/ubicacion', data={
+            'csrf_token': 'token', 'id_sede': '2', 'id_turno': 'NOCHE', 'next': '/mermas?area=cocina',
+        })
         self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, '/mermas?area=cocina')
         self.assertIn('window.CURRENT_SITE = 2;', client.get('/dashboard').text)
+        response = client.post('/sesion/ubicacion', data={
+            'csrf_token': 'token', 'id_sede': '2', 'id_turno': 'NOCHE', 'next': 'https://evil.example/',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.location, '/dashboard')
         client.post('/sesion/ubicacion', data={'csrf_token': 'token', 'id_sede': '1', 'id_turno': 'NOCHE'})
         self.assertIn('window.CURRENT_SHIFT = "NOCHE";', client.get('/dashboard').text)
         with self.app.app_context():

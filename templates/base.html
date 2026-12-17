@@ -98,14 +98,6 @@
                 <button type="button" id="receipt-camera-link" class="btn-outline">Vincular Cámara</button>
             {% endif %}
 
-            {% if can_rotate_session %}
-            <form method="POST" action="{{ url_for('cambiar_ubicacion') }}" class="session-scope-form">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <label>Sede activa<select name="id_sede" {% if not can_change_session_site %}disabled{% endif %}>{% for site in rotation_sites %}<option value="{{ site.id_sede }}" {% if site.id_sede == current_user.id_sede %}selected{% endif %}>{{ site.nombre_sede }}</option>{% endfor %}</select></label>
-                <label>Turno activo<select name="id_turno" {% if not can_change_session_shift %}disabled{% endif %}>{% for shift in rotation_shifts %}<option value="{{ shift.id_turno }}" {% if shift.id_turno == current_user.id_turno %}selected{% endif %}>{{ shift.nombre_turno }}</option>{% endfor %}</select></label>
-                <button type="submit">Cambiar sede / turno</button>
-            </form>
-            {% endif %}
             <nav class="menu">
                 {% set nav_icons = {
                     'dashboard': 'home',
@@ -196,6 +188,19 @@
             {% endwith %}
 
             <section class="panel">
+                {% if can_rotate_session and request.endpoint != 'arqueo' %}
+                <form method="POST" action="{{ url_for('cambiar_ubicacion') }}" class="session-scope-form module-session-scope-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="next" value="{{ request.full_path }}">
+                    <div class="module-session-scope-copy">
+                        <strong>Contexto de trabajo</strong>
+                        <span>Elige la sede y el turno para esta sesión.</span>
+                    </div>
+                    <label>Sede<select name="id_sede" {% if not can_change_session_site %}disabled{% endif %}>{% for site in rotation_sites %}<option value="{{ site.id_sede }}" {% if site.id_sede == current_user.id_sede %}selected{% endif %}>{{ site.nombre_sede }}</option>{% endfor %}</select></label>
+                    <label>Turno<select name="id_turno" {% if not can_change_session_shift %}disabled{% endif %}>{% for shift in rotation_shifts %}<option value="{{ shift.id_turno }}" {% if shift.id_turno == current_user.id_turno %}selected{% endif %}>{{ shift.nombre_turno }}</option>{% endfor %}</select></label>
+                    <button type="submit">Aplicar</button>
+                </form>
+                {% endif %}
                 {% block content %}{% endblock %}
             </section>
         </main>
