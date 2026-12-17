@@ -1,0 +1,31 @@
+<section class="card" id="arqueo-propinas" aria-labelledby="propinas-title">
+  <h3 id="propinas-title">Propinas</h3>
+  <p class="muted">Separadas de las ventas y de los gastos operativos. Registra el ingreso por el total cobrado, incluida la propina.</p>
+  <p>Total: S/ <strong data-tip-total>{{ '%.2f'|format(propinas.total) }}</strong> · Entregadas: S/ <strong data-tip-delivered>{{ '%.2f'|format(propinas.entregada) }}</strong></p>
+  <p id="tip-pending-alert" role="status" {% if not propinas.pendiente %}hidden{% endif %}>Pendientes de entregar: S/ <strong data-tip-pending>{{ '%.2f'|format(propinas.pendiente) }}</strong>. Se restan de Venta Calculada hasta su entrega en efectivo.</p>
+  <p id="tip-status" role="status" aria-live="polite"></p>
+  <div class="inventory-table-wrap">
+    <table class="inventory-table"><thead><tr><th>Monto</th><th>Cobrada por</th><th>Mesero</th><th>Comprobante</th><th>Entrega en efectivo</th></tr></thead>
+      <tbody id="tip-list">
+      {% for tip in propinas['items'] %}
+        <tr><td>S/ {{ '%.2f'|format(tip.monto) }}</td><td>{{ tip.medio_pago|title }}</td><td>{{ tip.mesero }}</td><td>{{ tip.comprobante }}</td><td>{{ 'Entregada' if tip.entregada else 'Pendiente' }}</td></tr>
+      {% else %}<tr><td colspan="5">Sin propinas registradas.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<dialog id="arqueo-tip-dialog" class="arqueo-modal" aria-labelledby="tip-dialog-title">
+  <form id="arqueo-tip-form" class="arqueo-modal-panel" autocomplete="off">
+    <h3 id="tip-dialog-title">Registrar propina</h3>
+    <p>El ingreso debe incluir el total cobrado. Esta propina no agrega otro ingreso ni un gasto.</p>
+    <div class="grid-2">
+      <div><label for="tip-amount">Monto de la propina</label><input id="tip-amount" name="monto" type="number" min="0.01" max="999999.99" step="0.01" required></div>
+      <div><label for="tip-payment">Cobrada por</label><select id="tip-payment" name="medio_pago" required><option value="">Seleccionar</option><option value="tarjeta">Tarjeta</option><option value="yape">Yape</option><option value="plin">Plin</option></select></div>
+      <div><label for="tip-waiter">Mesero</label><input id="tip-waiter" name="mesero" maxlength="120" required></div>
+      <div><label for="tip-receipt">Boleta o comprobante relacionado</label><input id="tip-receipt" name="comprobante" maxlength="80" required></div>
+      <div><label for="tip-delivered">Entregada en efectivo</label><select id="tip-delivered" name="entregada" required><option value="">Seleccionar</option><option value="no">No, pendiente</option><option value="si">Sí, entregada</option></select></div>
+    </div>
+    <p id="tip-form-error" class="form-error" role="alert" hidden></p>
+    <div class="arqueo-modal-actions"><button type="button" class="btn-outline" id="tip-cancel">Cancelar</button><button type="submit" id="tip-submit">Guardar propina</button></div>
+  </form>
+</dialog>

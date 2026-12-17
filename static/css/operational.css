@@ -1,6 +1,6 @@
 /* Principles: immediate feedback, hierarchy, system type, reversible motion,
    touch targets, responsive spacing, contrast and reduced motion/transparency. */
-body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; line-height: 1.5; }
+body { font-family: "Poppins", sans-serif; line-height: 1.5; }
 h1,h2,h3 { font-family: inherit; letter-spacing: -.025em; line-height: 1.2; text-wrap: balance; }
 dialog { width: min(92vw, 42rem); max-height: 85dvh; overflow: auto; border: 0; border-radius: 1.25rem; padding: 1.5rem; box-shadow: 0 12px 60px #0003; }
 dialog::backdrop { background: rgb(16 24 40 / 35%); }

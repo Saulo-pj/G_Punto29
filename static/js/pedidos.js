@@ -187,10 +187,32 @@ function bindPedidosAsyncForms() {
 	let sendPending = false, confirmed = false;
 	const sendForm = document.querySelector('.pedidos-send-form.pedidos-auto-form');
 	const lineForms = Array.from(document.querySelectorAll('.pedido-line-form.pedidos-auto-form'));
-	function lockSend(busy) {
+	function setOrderCardState(state) {
+		const pedidoId = document.querySelector('.pedidos-detail-card')?.dataset.pedidoId;
+		const card = Array.from(document.querySelectorAll('.p29-order-card'))
+			.find(item => item.dataset.pedidoId === pedidoId);
+		if (!card) return;
+		card.classList.toggle('is-processing', state === 'processing');
+		card.classList.toggle('is-sync-pending', state === 'queued');
+		card.setAttribute('aria-busy', state === 'processing' ? 'true' : 'false');
+		const progress = card.querySelector('.p29-order-card-progress');
+		if (progress) {
+			progress.textContent = state === 'processing' ? 'Confirmando despacho…'
+				: state === 'queued' ? 'Pendiente de sincronización' : '';
+		}
+	}
+	function lockSend(busy, state) {
+		state = state || (busy ? 'processing' : '');
 		sendPending = busy;
 		if (sendForm) setBusy(sendForm, busy);
 		lineForms.forEach(form => setBusy(form, busy));
+		const sendButton = sendForm?.querySelector('button');
+		if (sendButton) {
+			const label = sendButton.querySelector('span') || sendButton;
+			label.textContent = state === 'queued' ? 'Envío pendiente de sincronización'
+				: state === 'processing' ? 'Confirmando despacho…' : 'Confirmar Despacho';
+		}
+		setOrderCardState(state);
 	}
 	function finishSend() {
 		if (confirmed) return;
@@ -201,7 +223,7 @@ function bindPedidosAsyncForms() {
 	window.addEventListener('p29-pending-dispatch', event => {
 		const row = event.detail.row;
 		const values = new Map(row.body);
-		if (!row.blocked && !sendPending && values.get('id_pedido') === document.querySelector('.pedidos-detail-card')?.dataset.pedidoId) lockSend(true);
+		if (!row.blocked && !sendPending && values.get('id_pedido') === document.querySelector('.pedidos-detail-card')?.dataset.pedidoId) lockSend(true, 'queued');
 	});
 	window.addEventListener('p29-operation-confirmed', event => {
 		const row = event.detail.row;
@@ -234,8 +256,7 @@ function bindPedidosAsyncForms() {
 				const result = await submitAsync(form, formData);
 				if (!isSend) return;
 				if (result?.queued) {
-					const button = form.querySelector('button');
-					if (button) button.textContent = 'Envío pendiente de sincronización';
+					lockSend(true, 'queued');
 				} else finishSend();
 			} catch (error) {
 				if (isSend) lockSend(false);
@@ -452,11 +473,12 @@ document.addEventListener('DOMContentLoaded', () => {
 			}
 
 			const format = (printFormatSelect && printFormatSelect.value) || 'A4';
-			let css = '';
+			const printFontFaces = '@font-face{font-family:Poppins;src:url("/static/fonts/Poppins-Regular.ttf") format("truetype");font-weight:400;}@font-face{font-family:Poppins;src:url("/static/fonts/Poppins-Medium.ttf") format("truetype");font-weight:500;}@font-face{font-family:Poppins;src:url("/static/fonts/Poppins-SemiBold.ttf") format("truetype");font-weight:600;}@font-face{font-family:Poppins;src:url("/static/fonts/Poppins-Bold.ttf") format("truetype");font-weight:700;}';
+			let css = printFontFaces;
 			if (format === '80mm') {
-				css = 'body{font-family:Arial,Helvetica,sans-serif;padding:6mm;margin:0;width:80mm;}h1{font-size:14px;}table{width:100%;border-collapse:collapse;font-size:12px;}td{padding:4px 0;}hr{border-top:1px dashed #444;margin:6px 0;} .sig{height:50px;margin-top:18px;border-bottom:1px solid #000;width:80mm;display:block;}';
+				css += 'body{font-family:Poppins,sans-serif;padding:6mm;margin:0;width:80mm;}h1{font-size:14px;}table{width:100%;border-collapse:collapse;font-size:12px;}td{padding:4px 0;}hr{border-top:1px dashed #444;margin:6px 0;} .sig{height:50px;margin-top:18px;border-bottom:1px solid #000;width:80mm;display:block;}';
 			} else {
-				css = 'body{font-family:Arial,Helvetica,sans-serif;padding:12mm;}h1{font-size:18px;}table{width:100%;border-collapse:collapse;font-size:14px;}td{padding:6px 0;}hr{border-top:1px dashed #444;margin:8px 0;} .sig{height:60px;margin-top:18px;border-bottom:1px solid #000;width:200mm;display:block;}';
+				css += 'body{font-family:Poppins,sans-serif;padding:12mm;}h1{font-size:18px;}table{width:100%;border-collapse:collapse;font-size:14px;}td{padding:6px 0;}hr{border-top:1px dashed #444;margin:8px 0;} .sig{height:60px;margin-top:18px;border-bottom:1px solid #000;width:200mm;display:block;}';
 			}
 
 			let html = '<!doctype html><html><head><meta charset="utf-8"><title>' + pedidoTitle + '</title>';

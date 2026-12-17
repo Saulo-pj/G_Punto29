@@ -67,6 +67,10 @@ function browserRequest(path = '/static/js/profile.js', mode = 'cors') {
 async function main() {
   assert.match(source, /__CACHE_VERSION__/);
   assert.match(source, /static\/css\/quick-capture\.css/);
+  assert.match(source, /static\/css\/pedidos\.css/);
+  assert.match(source, /static\/css\/thermal-tickets\.css/);
+  assert.match(source, /static\/fonts\/Poppins-Regular\.ttf/);
+  assert.match(source, /static\/js\/action-icons\.js/);
   assert.match(source, /static\/js\/profile\.js/);
   assert.equal(await (await browserRequest()).text(), 'cached asset');
   assert.equal(await (await browserRequest()).text(), 'cached asset');

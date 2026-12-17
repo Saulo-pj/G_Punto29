@@ -4,10 +4,11 @@ const SESSION = `${VERSION}-session`;
 const SESSION_KEY = '/__p29_offline_session';
 const MODULES = new Set(['/dashboard', '/checklist', '/pedidos', '/arqueo']);
 const CORE = [
-  '/static/css/style.css', '/static/css/operational.css', '/static/css/design-system.css', '/static/css/quick-capture.css',
+  '/static/css/style.css', '/static/css/operational.css', '/static/css/design-system.css', '/static/css/quick-capture.css', '/static/css/pedidos.css', '/static/css/thermal-tickets.css',
+  '/static/fonts/Poppins-Regular.ttf', '/static/fonts/Poppins-Medium.ttf', '/static/fonts/Poppins-SemiBold.ttf', '/static/fonts/Poppins-Bold.ttf',
   '/static/js/local-first.js', '/static/js/image-compression.js', '/static/js/image-compression-worker.js',
   '/static/js/profile.js', '/static/js/inventario.js', '/static/js/checklist.js', '/static/js/pedidos.js',
-  '/static/js/date-picker.js', '/static/img/icono.png', '/static/img/logo.png', '/static/img/LogoBlanco.png',
+  '/static/js/action-icons.js', '/static/js/date-picker.js', '/static/img/icono.png', '/static/img/logo.png', '/static/img/LogoBlanco.png',
   '/static/img/dinero-en-efectivo.png', '/static/img/visa.png', '/static/img/logo-yape.png', '/static/img/logo-plin.png',
 ];
 let sessionRevision = 0;

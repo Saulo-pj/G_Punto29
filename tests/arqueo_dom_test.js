@@ -195,7 +195,7 @@ assert(ticket.textContent.includes('Resp:'));
 assert(style.textContent.includes('size: 80mm auto; margin: 0'));
 assert(style.textContent.includes('body.thermal-printing > :not(#thermal-print-root)'));
 assert(thermalCss.includes('width:72mm') && thermalCss.includes('padding:1.5mm') && thermalCss.includes('margin:0 auto'));
-assert(thermalCss.includes("Arial,'Helvetica Neue','Segoe UI',sans-serif") &&
+assert(thermalCss.includes('Poppins,sans-serif') &&
   thermalCss.includes('font-variant-numeric:tabular-nums'));
 assert(!thermalCss.includes('Courier New') && !thermalCss.includes('text-slate-'));
 assert(d.querySelector('#cash-delivery-label.ticket-80mm'));
@@ -203,7 +203,7 @@ assert(!d.querySelector('#cash-delivery-label [style]'));
 assert(style.textContent.includes('#arqueo-image-preview .ticket-cash-grid {'));
 assert(style.textContent.includes('#arqueo-image-preview .ticket-comparison-table {'));
 assert(!ticket.querySelector('img'));
-assert(ticket.textContent.includes('Gastos Totales'));
+assert(ticket.textContent.includes('Gastos Operativos'));
 assert(d.querySelector('#arqueo-comprobante-form').noValidate,
   'The custom submit handler must validate active fields, not hidden summary inputs');
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -678,9 +678,29 @@ function visible(stage) {
   assert(!d.querySelector('#new-detailed-income').disabled);
   assert.equal(d.querySelectorAll('[data-stage-status]').length, 0);
   await click('[data-stage-target="3"]');
+  await click('#arqueo-confirm-audit');
+  assert(!requests.some(request => request.section === 'confirmar_auditoria'), 'Blank audit values must block confirmation');
+  assert.match(d.getElementById('arqueo-validation-error').textContent, /escribe 0/);
+  assert.equal(d.activeElement.id, 'efectivo_entregado');
+  fill('efectivo_entregado', '0');
+  await click('#arqueo-confirm-audit');
+  assert.equal(d.activeElement.id, 'efectivo_dejado_caja_real', 'Explicit zero passes validation and focuses the next missing field');
   fill('efectivo_entregado', '300'); fill('efectivo_dejado_caja_real', '200');
   await click('#cash-label-print-btn');
+  const normalFetch = w.fetch;
+  let releaseAuditSave;
+  w.fetch = (url, options) => {
+    if (options && options.body && JSON.parse(options.body).section === 'partial') {
+      w.fetch = normalFetch;
+      return new Promise(resolve => { releaseAuditSave = () => resolve(normalFetch(url, options)); });
+    }
+    return normalFetch(url, options);
+  };
+  await click('#arqueo-save-btn');
+  assert(releaseAuditSave, 'An audit save is in flight');
   await click('#arqueo-confirm-audit');
+  assert(!requests.some(request => request.section === 'confirmar_auditoria'), 'Confirmation must wait for the pending save');
+  releaseAuditSave();
   for (let attempt = 0; attempt < 20 && !requests.some(request => request.section === 'confirmar_auditoria'); attempt++) {
     await new Promise(resolve => setTimeout(resolve, 1));
   }
@@ -743,7 +763,7 @@ function visible(stage) {
   assert.equal(d.getElementById('cash-label-total-counted').textContent, '-300.00');
   assert.equal(d.getElementById('ticket-efectivo-dejado-recomendado').textContent, '0.00');
   assert.equal(d.getElementById('ticket-efectivo-entregado-recomendado').textContent, '0.00');
-  assert.equal(d.getElementById('sum-total-ingresos').textContent, '0.00', 'Web calculation retains its existing minimum');
+  assert.equal(d.getElementById('sum-total-ingresos').textContent, '-300.00', 'Web calculation preserves negative net cash, matching the ticket');
   assert.deepEqual(errors, []);
   dom.window.close();
   console.log('DOM: four stages, focus, read-only, comparisons, PNG/JPG/copy fallback and ticket passed.');

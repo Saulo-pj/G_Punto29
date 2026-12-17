@@ -1,21 +1,36 @@
 :root {
 	--p29-canvas: #f4eee1;
-	--p29-surface: #fbf8f1;
-	--p29-surface-alt: #eee7d9;
+	--p29-surface: #ffffff;
+	--p29-surface-alt: var(--p29-canvas);
 	--p29-ink: #333333;
 	--p29-muted: #666666;
 	--p29-accent: #e5c77f;
-	--p29-border: rgba(51, 51, 51, 0.12);
-	--p29-border-muted: rgba(102, 102, 102, 0.14);
-	--p29-space-1: 4px;
-	--p29-space-2: 8px;
-	--p29-space-3: 16px;
-	--p29-space-4: 24px;
-	--p29-space-5: 32px;
-	--p29-space-6: 40px;
-	--p29-radius-control: 8px;
-	--p29-radius-card: 12px;
-	--p29-radius-pill: 9999px;
+	--p29-border: rgba(51, 51, 51, 0.14);
+	--p29-border-muted: rgba(51, 51, 51, 0.24);
+	--p29-success: #16803c;
+	--p29-warning: #9a6200;
+	--p29-danger: #b42318;
+	--p29-info: #6941c6;
+	--sidebar-width: 168px;
+	--space-4: 4px;
+	--space-8: 8px;
+	--space-16: 16px;
+	--space-32: 32px;
+	--space-64: 64px;
+	--radius-4: 4px;
+	--radius-8: 8px;
+	--radius-16: 16px;
+	--radius-32: 32px;
+	--radius-64: 64px;
+	--p29-space-1: var(--space-4);
+	--p29-space-2: var(--space-8);
+	--p29-space-3: var(--space-16);
+	--p29-space-4: var(--space-16);
+	--p29-space-5: var(--space-32);
+	--p29-space-6: var(--space-64);
+	--p29-radius-control: var(--radius-8);
+	--p29-radius-card: var(--radius-16);
+	--p29-radius-pill: var(--radius-64);
 	--bg: var(--p29-canvas);
 	--line: var(--p29-border);
 	--panel: var(--p29-surface);
@@ -26,6 +41,38 @@
 	--negro-carbon: var(--p29-ink);
 	--transicion: 120ms ease;
 	color-scheme: light;
+}
+
+@font-face {
+	font-family: "Poppins";
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url("../fonts/Poppins-Regular.ttf") format("truetype");
+}
+
+@font-face {
+	font-family: "Poppins";
+	font-style: normal;
+	font-weight: 500;
+	font-display: swap;
+	src: url("../fonts/Poppins-Medium.ttf") format("truetype");
+}
+
+@font-face {
+	font-family: "Poppins";
+	font-style: normal;
+	font-weight: 600;
+	font-display: swap;
+	src: url("../fonts/Poppins-SemiBold.ttf") format("truetype");
+}
+
+@font-face {
+	font-family: "Poppins";
+	font-style: normal;
+	font-weight: 700;
+	font-display: swap;
+	src: url("../fonts/Poppins-Bold.ttf") format("truetype");
 }
 
 .privacy-login-link { margin: 16px 0 0; text-align: center; font-size: 13px; }
@@ -39,10 +86,11 @@ html {
 body {
 	background: var(--p29-canvas);
 	color: var(--p29-ink);
-	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+	font-family: "Poppins", sans-serif;
 	font-size: 14px;
 	font-weight: 400;
 	line-height: 1.5;
+	overflow-x: hidden;
 }
 
 body:not(.login-page) {
@@ -92,33 +140,49 @@ th,
 	box-shadow: 2px 0 12px rgba(51, 51, 51, 0.06);
 	backdrop-filter: none;
 	-webkit-backdrop-filter: none;
-	padding: 16px;
-	gap: 16px;
+	padding: 10px;
+	gap: 10px;
 }
 
 .sidebar-logo {
-	padding: 8px 8px 16px;
+	padding: 4px 4px 10px;
 	border-bottom: 1px solid rgba(244, 238, 225, 0.14);
-	margin: 0;
+	margin: 0 0 2px;
 }
 
 .sidebar-logo img {
-	border-radius: var(--p29-radius-control);
+	width: auto;
+	max-width: 130px;
+	max-height: 36px;
+	border-radius: 0;
 }
 
 .user-card {
+	display: grid;
+	grid-template-columns: 40px minmax(0, 1fr);
+	align-items: center;
+	gap: 0 8px;
 	border: 1px solid rgba(244, 238, 225, 0.14);
-	border-radius: var(--p29-radius-card);
+	border-radius: var(--radius-8);
 	background: rgba(244, 238, 225, 0.06);
 	color: var(--p29-canvas);
-	padding: 16px;
+	padding: 7px;
+	text-align: left;
 }
 
 .sidebar .user-name {
+	margin: 0;
 	color: var(--p29-canvas);
+	font-size: 11px;
 }
 
 .avatar {
+	grid-row: 1 / span 3;
+	width: 40px;
+	height: 40px;
+	margin: 0;
+	border-radius: var(--radius-64);
+	border: 1px solid rgba(255, 255, 255, 0.35);
 	background: var(--p29-accent);
 	color: var(--p29-ink);
 	box-shadow: none;
@@ -126,26 +190,39 @@ th,
 
 .user-role,
 .user-meta {
+	font-size: 9px;
+	line-height: 1.25;
 	color: rgba(244, 238, 225, 0.72);
+}
+
+.sidebar .user-scope {
+	color: var(--p29-accent);
+	font-weight: 700;
+	line-height: 1.4;
+}
+
+.sidebar .user-scope strong {
+	font-weight: 700;
 }
 
 .menu {
 	display: grid;
-	gap: 8px;
+	gap: 3px;
 }
 
 .menu a,
 .logout {
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	gap: 8px;
 	min-height: 40px;
 	margin: 0;
-	padding: 8px 12px;
+	padding: 5px 8px;
 	border: 1px solid transparent;
-	border-radius: var(--p29-radius-control);
+	border-radius: var(--radius-8);
 	background: transparent;
 	color: var(--p29-canvas);
+	font-size: 11px;
 	text-decoration: none;
 	transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
@@ -177,6 +254,10 @@ th,
 	box-shadow: inset 3px 0 0 var(--p29-accent);
 }
 
+.menu a.is-active .ui-icon {
+	color: var(--p29-accent);
+}
+
 .ui-icon {
 	display: inline-block;
 	width: 18px;
@@ -206,18 +287,23 @@ h3 .ui-icon,
 
 .content {
 	min-width: 0;
+	margin-left: var(--sidebar-width);
+	padding: 0 16px 16px;
 	background: transparent;
 }
 
 .topbar {
 	align-items: center;
-	padding: 8px 16px;
+	min-height: 44px;
+	margin: 0 -16px 16px;
+	padding: 4px 16px;
 	border: 1px solid var(--p29-border);
-	border-radius: var(--p29-radius-card);
-	background: var(--p29-surface);
+	border-top: 0;
+	border-radius: 0 0 var(--radius-8) var(--radius-8);
+	background: #ffffff;
 	backdrop-filter: none;
 	-webkit-backdrop-filter: none;
-	box-shadow: 0 2px 8px rgba(51, 51, 51, 0.04);
+	box-shadow: 0 1px 4px rgba(41, 37, 36, 0.04);
 }
 
 .date-box-form {
@@ -227,6 +313,14 @@ h3 .ui-icon,
 	border-radius: 0;
 	background: transparent;
 	box-shadow: none;
+}
+
+.date-picker-trigger {
+	min-height: 40px;
+	padding: 4px 8px;
+	border-color: var(--p29-border);
+	border-radius: var(--p29-radius-control);
+	font-size: 11px;
 }
 
 .logo-box,
@@ -248,7 +342,11 @@ h3 .ui-icon,
 }
 
 .panel {
-	padding: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
 }
 
 .grid-2,
@@ -434,6 +532,17 @@ form button.btn-delete:hover:not(:disabled) {
 	height: 18px;
 }
 
+.p29-action-icon {
+	width: 16px;
+	height: 16px;
+	margin-right: 0.45rem;
+	vertical-align: -0.2em;
+}
+
+.p29-action-icon-only {
+	margin-right: 0;
+}
+
 .btn-outline:hover,
 button:hover:not(:disabled),
 a.btn-outline:hover {
@@ -447,6 +556,23 @@ button[type="submit"]:hover:not(:disabled),
 .btn-registrar:hover:not(:disabled) {
 	background: #ddbd6d;
 	color: var(--p29-ink);
+}
+
+button:not(:disabled):active:not(.sidebar-backdrop):not(.password-toggle),
+.btn:not(:disabled):active,
+a[href]:active,
+a.btn-outline:active,
+.menu-link:active,
+.logout:active,
+.icon-action:active,
+summary:active {
+	transform: scale(0.97);
+}
+
+select:active,
+input[type="checkbox"]:active,
+input[type="radio"]:active {
+	transform: scale(0.97);
 }
 
 button:disabled,
@@ -1155,7 +1281,7 @@ input[type="radio"] {
 	min-height: 100vh;
 	background: var(--p29-canvas);
 	color: var(--p29-ink);
-	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+	font-family: "Poppins", sans-serif;
 }
 
 body.login-page {
@@ -1302,10 +1428,10 @@ body.login-page::after {
 .settings-dialog {
 	width: min(640px, calc(100vw - 32px));
 	max-height: min(90vh, 760px);
-	padding: 24px;
+	padding: var(--space-32);
 	overflow: auto;
 	border: 1px solid var(--p29-border);
-	border-radius: var(--p29-radius-card);
+	border-radius: var(--radius-32);
 	background: var(--p29-surface);
 	color: var(--p29-ink);
 	box-shadow: 0 16px 48px rgba(51, 51, 51, 0.2);
@@ -1541,10 +1667,44 @@ body.login-page #toast-region {
 
 	.settings-dialog {
 		padding: 16px;
+		border-radius: var(--radius-16);
 	}
 
 	.settings-user-actions {
 		flex-wrap: wrap;
+	}
+}
+
+.card.arqueo-comparison-card {
+	min-width: 0;
+	padding: var(--space-16);
+	border: 1px solid var(--p29-border);
+	border-left: 4px solid var(--p29-accent);
+	border-radius: var(--radius-16);
+	background: var(--p29-surface);
+}
+
+.agenda-integrated .modal,
+.agenda-integrated .modal.large-modal,
+.agenda-profile-overlay .profile-modal {
+	border-radius: var(--radius-32);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+	outline: 2px solid var(--p29-accent);
+	outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+	.agenda-integrated .modal,
+	.agenda-integrated .modal.large-modal,
+	.agenda-profile-overlay .profile-modal {
+		border-radius: var(--radius-16);
 	}
 }
 
@@ -1589,7 +1749,7 @@ a.p29-send-order-button {
 	gap: 0;
 	overflow: hidden;
 	border: 0;
-	border-radius: 16px;
+	border-radius: var(--radius-16);
 	padding: 0.7em 1em 0.7em 0.9em;
 	background: var(--p29-ink);
 	color: var(--p29-surface);
@@ -1677,7 +1837,7 @@ MIT License, Copyright (c) ke1221 */
 .qty-counter-form button.p29-qty-control {
 	padding: 0;
 	border: 1px solid var(--p29-border);
-	border-radius: 0.5em;
+	border-radius: var(--radius-8);
 	background: var(--p29-surface-alt);
 	color: var(--p29-ink);
 	font-size: 18px;
@@ -1724,7 +1884,7 @@ summary.p29-download-button {
 	padding: 0;
 	overflow: visible;
 	border: 0;
-	border-radius: 4px;
+	border-radius: var(--radius-4);
 	background: transparent;
 	color: var(--p29-canvas);
 	font-family: inherit;
@@ -1768,7 +1928,7 @@ button.p29-download-button:hover:not(:disabled) {
 	min-height: 40px;
 	padding: 0 10px;
 	border: 1px solid var(--p29-border);
-	border-radius: 4px;
+	border-radius: var(--radius-4);
 	background: var(--p29-ink);
 	color: var(--p29-canvas);
 	transition: all 0.5s cubic-bezier(0.77, 0, 0.175, 1);
@@ -1796,7 +1956,7 @@ button.p29-download-button:hover:not(:disabled) {
 	max-width: 90%;
 	margin: 0 auto;
 	border: 1px solid var(--p29-border);
-	border-radius: 4px;
+	border-radius: var(--radius-4);
 	background: var(--p29-accent);
 	color: var(--p29-ink);
 	transform: translateY(0);
@@ -1836,7 +1996,7 @@ button.p29-download-button:hover:not(:disabled) {
 	width: 100%;
 	box-sizing: border-box;
 	padding-right: 48px;
-	border-radius: 6px;
+	border-radius: var(--radius-8);
 }
 
 .arqueo-more-options > button.p29-download-button .p29-download-button__download,
@@ -1846,7 +2006,7 @@ button.p29-download-button:hover:not(:disabled) {
 	width: 38px;
 	max-width: 38px;
 	margin: 0;
-	border-radius: 0 6px 6px 0;
+	border-radius: 0 var(--radius-8) var(--radius-8) 0;
 	opacity: 0;
 	pointer-events: none;
 	transform: translateX(-8px);
@@ -1867,7 +2027,7 @@ button.p29-download-button:hover:not(:disabled) {
 .arqueo-modal-actions button.p29-download-button--modal {
 	flex: 0 0 auto;
 	overflow: hidden;
-	border-radius: 6px;
+	border-radius: var(--radius-8);
 }
 
 .arqueo-modal-actions button.p29-download-button--modal .p29-download-button__download {
@@ -1905,7 +2065,7 @@ button.p29-upload-picker {
 	min-height: 45px;
 	padding: 0 15px;
 	border: 1px solid var(--p29-border);
-	border-radius: 5px;
+	border-radius: var(--radius-4);
 	background: var(--p29-ink);
 	color: var(--p29-canvas);
 	font-family: inherit;
@@ -2011,7 +2171,7 @@ MIT License, Copyright (c) Yaya12085 (Yaya Mohamed) */
 	gap: 14px;
 	padding: 24px;
 	border: 2px dashed var(--p29-border-muted);
-	border-radius: 10px;
+	border-radius: var(--radius-16);
 	background: var(--p29-surface);
 	color: var(--p29-ink);
 	box-shadow: 0 48px 35px -48px rgba(51, 51, 51, 0.1);
@@ -2085,14 +2245,14 @@ button.p29-refresh-button {
 	align-items: center;
 	min-height: 40px;
 	margin-right: 0;
-	padding: 0.7rem 1rem;
+	padding: var(--space-4) var(--space-8);
 	border: 0;
-	border-radius: 0.5rem;
+	border-radius: var(--radius-8);
 	background: var(--p29-ink);
 	color: var(--p29-surface);
-	font-size: 1rem;
+	font-size: 0.75rem;
 	font-weight: 500;
-	line-height: 2rem;
+	line-height: 1.2;
 	text-align: center;
 	cursor: pointer;
 }
@@ -2104,9 +2264,9 @@ button.p29-refresh-button:hover:not(:disabled) {
 
 .p29-refresh-button__icon {
 	display: inline;
-	width: 1.3rem;
-	height: 1.3rem;
-	margin-right: 0.75rem;
+	width: 0.95rem;
+	height: 0.95rem;
+	margin-right: 0.4rem;
 	color: currentColor;
 	fill: currentColor;
 }
@@ -2124,7 +2284,7 @@ button.p29-refresh-button:hover:not(:disabled) {
 	.topbar {
 		flex-wrap: nowrap;
 		gap: 8px;
-		padding: 6px 8px;
+		padding: 4px 8px;
 	}
 
 	.app-reload-wrap {
@@ -2141,9 +2301,13 @@ button.p29-refresh-button:hover:not(:disabled) {
 	button.p29-refresh-button {
 		min-height: 40px;
 		margin-right: 0;
-		padding: 0.45rem 0.7rem;
-		font-size: 0.9rem;
+		padding: 0.3rem 0.55rem;
+		font-size: 0.75rem;
 		white-space: nowrap;
+	}
+
+	.date-picker-trigger {
+		min-height: 40px;
 	}
 
 	.qty-counter-form button.p29-qty-control {
@@ -2157,7 +2321,7 @@ button.p29-refresh-button:hover:not(:disabled) {
 }
 
 /* Captura compacta y recorrido horizontal, incluso en móvil. */
-.arqueo-role-indicator { margin-left: auto; align-self: center; font-size: 12px; color: var(--p29-ink); padding: 4px 8px; border: 1px solid var(--p29-border); border-radius: 6px; }
+.arqueo-role-indicator { margin-left: auto; align-self: center; font-size: 12px; color: var(--p29-ink); padding: 4px 8px; border: 1px solid var(--p29-border); border-radius: var(--radius-4); }
 .p29-catalog-menu { position: fixed !important; z-index: 10000 !important; overflow-y: auto; }
 .arqueo-page .arqueo-detail-selector { flex-wrap: wrap; gap: 8px; }
 .arqueo-page .comprobante-suggestions { z-index: 10000; background: var(--p29-surface); border-color: var(--p29-border); }
@@ -2165,8 +2329,53 @@ button.p29-refresh-button:hover:not(:disabled) {
 .arqueo-page .comprobante-destination-field:focus-within { z-index: 10001; }
 .income-attachment-name { display: block; max-width: 160px; overflow-wrap: anywhere; }
 
-.session-scope-form { display: grid; gap: 8px; margin: 12px 0; padding: 12px; border: 1px solid currentColor; border-radius: 10px; }
+.session-scope-form { display: grid; gap: 8px; margin: 12px 0; padding: 12px; border: 1px solid currentColor; border-radius: var(--radius-16); }
 .session-scope-form label { display: grid; gap: 4px; font-size: 12px; }
 .session-scope-form select, .session-scope-form button { width: 100%; min-width: 0; }
 .password-strength { display: block; width: 100%; height: 12px; margin: 6px 0; }
 .user-field-error { display: block; color: var(--danger, #c0392b); font-size: 12px; }
+
+button:not(:disabled),
+.btn,
+a.btn-outline,
+button,
+summary,
+select,
+input[type="checkbox"],
+input[type="radio"] {
+	transition: transform 150ms ease-out, background-color 150ms ease-out,
+		border-color 150ms ease-out, color 150ms ease-out,
+		box-shadow 150ms ease-out, opacity 150ms ease-out;
+}
+
+.menu a,
+.logout {
+	transition: background-color 150ms ease-out, border-color 150ms ease-out,
+		color 150ms ease-out, transform 150ms ease-out;
+}
+
+@media (max-width: 900px) {
+	.content {
+		margin-left: 0;
+		padding: 56px 16px 16px;
+	}
+
+	.topbar {
+		margin: 0 -16px 16px;
+	}
+
+	.panel {
+		padding: 16px;
+	}
+}
+
+@media (max-width: 640px) {
+	.content {
+		padding: 56px 16px 16px;
+	}
+
+	.topbar {
+		margin-right: -16px;
+		margin-left: -16px;
+	}
+}

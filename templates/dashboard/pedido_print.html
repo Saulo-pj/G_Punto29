@@ -4,6 +4,12 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title>Pedido #{{ pedido.id_pedido }}</title>
+	<style>
+		@font-face { font-family: Poppins; font-style: normal; font-weight: 400; font-display: swap; src: url("{{ url_for('static', filename='fonts/Poppins-Regular.ttf') }}") format("truetype"); }
+		@font-face { font-family: Poppins; font-style: normal; font-weight: 500; font-display: swap; src: url("{{ url_for('static', filename='fonts/Poppins-Medium.ttf') }}") format("truetype"); }
+		@font-face { font-family: Poppins; font-style: normal; font-weight: 600; font-display: swap; src: url("{{ url_for('static', filename='fonts/Poppins-SemiBold.ttf') }}") format("truetype"); }
+		@font-face { font-family: Poppins; font-style: normal; font-weight: 700; font-display: swap; src: url("{{ url_for('static', filename='fonts/Poppins-Bold.ttf') }}") format("truetype"); }
+	</style>
 	{% if formato == '80mm' %}
 	<style>
 		@page { size: 80mm auto; margin: 0; }
@@ -13,7 +19,7 @@
 			display: flex;
 			justify-content: center;
 			width: 100%;
-			font-family: Arial, "Helvetica Neue", "Segoe UI", sans-serif;
+			font-family: Poppins, sans-serif;
 			color: #000;
 			background: #f8fafc;
 			font-size: 11px;
@@ -132,7 +138,7 @@
 		@page { size: A4; margin: 12mm; }
 		* { box-sizing: border-box; }
 		html, body { margin: 0; padding: 0; }
-		body { width: 100%; font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 14px; }
+		body { width: 100%; font-family: Poppins, sans-serif; color: #333; font-size: 14px; }
 		h1 { margin: 0 0 4px; font-size: 24px; }
 		.meta { margin-bottom: 14px; color: #444; }
 		h2 { margin: 14px 0 6px; border-bottom: 1px solid #555; padding-bottom: 4px; font-size: 17px; }

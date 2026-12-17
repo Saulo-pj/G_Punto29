@@ -1,0 +1,7 @@
+<section class="ticket-section">
+  <strong>Propinas (separadas de gastos)</strong>
+  <div>Total: S/ <span data-tip-total>{{ '%.2f'|format(propinas.total) }}</span></div>
+  <div>Entregadas: S/ <span data-tip-delivered>{{ '%.2f'|format(propinas.entregada) }}</span></div>
+  <div>Pendientes: S/ <span data-tip-pending>{{ '%.2f'|format(propinas.pendiente) }}</span></div>
+  <div data-tip-ticket-list>{% for tip in propinas['items'] %}<div>{{ tip.mesero }} · {{ tip.comprobante }} · {{ tip.medio_pago }}: S/ {{ '%.2f'|format(tip.monto) }} ({{ 'Entregada' if tip.entregada else 'Pendiente' }})</div>{% endfor %}</div>
+</section>

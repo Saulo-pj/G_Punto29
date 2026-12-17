@@ -251,7 +251,7 @@
 			{% set is_locked = (g.bloqueado and not is_admin_general) %}
 			<div class="gasto-item {% if is_locked and not is_propina %}is-locked{% endif %}" data-gasto-id="{{ g_id }}" data-locked="{{ 'true' if is_locked else 'false' }}" data-is-propina="{{ 'true' if is_propina else 'false' }}">
 				<select name="gasto_tipo[]" required disabled data-legacy-expense>
-					{% for tipo in ['Productos de cocina faltantes', 'Productos de sala faltantes', 'Comida', 'Propina', 'Marketing', 'Almacén', 'Otros'] %}
+					{% for tipo in (['Propina'] if is_propina else ['Productos de cocina faltantes', 'Productos de sala faltantes', 'Comida', 'Marketing', 'Almacén', 'Otros']) %}
 					<option value="{{ tipo }}" {% if g.tipo|default('Otros') == tipo %}selected{% endif %}>{{ tipo }}</option>
 					{% endfor %}
 				</select>
@@ -267,6 +267,7 @@
 	<div class="arqueo-detail-selector" role="tablist" aria-label="Comprobantes detallados">
 		<button type="button" id="new-detailed-expense" class="btn-outline is-active" role="tab" aria-selected="true" aria-controls="detailed-expense-panel" data-receipt-view="egreso" data-stage-view-control><span>+ Egreso Detallado</span></button>
 		<button type="button" id="new-detailed-income" class="btn-outline" role="tab" aria-selected="false" aria-controls="detailed-income-panel" data-receipt-view="ingreso" data-stage-view-control><span>+ Ingreso Rápido</span></button>
+		<button type="button" id="new-tip" class="btn-outline" data-stage-edit-control aria-haspopup="dialog" aria-controls="arqueo-tip-dialog">+ Propina</button>
 	</div>
 	<span class="arqueo-role-indicator"><i aria-hidden="true"></i> Rol: {{ "Admin" if is_admin_general else "Caja" }}</span>
 	<p id="receipt-edit-lock-help" class="muted" role="status" aria-live="polite" hidden></p>
@@ -398,7 +399,7 @@
 		<fieldset>
 			<div class="grid-2 audit-fields">
 				<div class="recommendation-box"><label>Efectivo a entregar (recomendado)</label><strong id="recomendado-efectivo">{{ '%.2f'|format([0, (efectivo|default(0)) - (expected_base|default(0))]|max) }}</strong><small>Efectivo - Monto base esperado en caja</small></div>
-				<div class="field-with-icon"><label for="efectivo_entregado">Efectivo entregado (real)</label><div class="canal-control"><img class="canal-icon" src="{{ url_for('static', filename='img/efectivo_entregado.png') }}" alt="Efectivo entregado"><input id="efectivo_entregado" type="number" step="0.01" name="efectivo_entregado" value="{% if cierre and ('efectivo_entregado' in locked_fields or 'efectivo_entregado' in draft_fields or cierre.efectivo_entregado_guardado or is_admin_general or is_historical) and cierre.efectivo_entregado is not none %}{{ '%.2f'|format(cierre.efectivo_entregado) }}{% endif %}" placeholder="0.00"></div></div>
+				<div class="field-with-icon"><label for="efectivo_entregado">Efectivo entregado (real)</label><div class="canal-control"><img class="canal-icon" src="{{ url_for('static', filename='img/efectivo_entregado.png') }}" alt="Efectivo entregado"><input id="efectivo_entregado" type="number" step="0.01" min="0" required name="efectivo_entregado" value="{% if cierre and ('efectivo_entregado' in locked_fields or 'efectivo_entregado' in draft_fields or cierre.efectivo_entregado_guardado or is_historical) and cierre.efectivo_entregado is not none %}{{ '%.2f'|format(cierre.efectivo_entregado) }}{% endif %}" placeholder="0.00"></div></div>
 			</div>
 		</fieldset>
 		<button type="button" class="section-save-hint" disabled>Se guarda con el botón Guardar</button>
@@ -412,7 +413,7 @@
 		<fieldset>
 			<div class="grid-2 left-cash-fields">
 				<div class="recommendation-box"><label>Efectivo en caja (recomendado)</label><strong id="efectivo-dejado-recomendado">{{ '%.2f'|format([0, (efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0)]|max) }}</strong></div>
-				<div class="field-with-icon"><label for="efectivo_dejado_caja_real">Efectivo en caja (Real)</label><div class="canal-control"><img class="canal-icon" src="{{ url_for('static', filename='img/efectivo_dejado_caja.png') }}" alt="Efectivo en caja"><input id="efectivo_dejado_caja_real" type="number" step="0.01" name="efectivo_dejado_caja_real" value="{% if cierre and ('efectivo_dejado_caja_real' in locked_fields or 'efectivo_dejado_caja_real' in draft_fields or cierre.efectivo_dejado_guardado or is_admin_general or is_historical) and cierre.efectivo_dejado_caja_real is not none %}{{ '%.2f'|format(cierre.efectivo_dejado_caja_real) }}{% endif %}" placeholder="0.00"></div></div>
+				<div class="field-with-icon"><label for="efectivo_dejado_caja_real">Efectivo en caja (Real)</label><div class="canal-control"><img class="canal-icon" src="{{ url_for('static', filename='img/efectivo_dejado_caja.png') }}" alt="Efectivo en caja"><input id="efectivo_dejado_caja_real" type="number" step="0.01" min="0" required name="efectivo_dejado_caja_real" value="{% if cierre and ('efectivo_dejado_caja_real' in locked_fields or 'efectivo_dejado_caja_real' in draft_fields or cierre.efectivo_dejado_guardado or is_historical) and cierre.efectivo_dejado_caja_real is not none %}{{ '%.2f'|format(cierre.efectivo_dejado_caja_real) }}{% endif %}" placeholder="0.00"></div></div>
 			</div>
 			<div id="diferencia-efectivo-dejado" class="status-pill">Diferencia: {{ '%.2f'|format((cierre.efectivo_dejado_caja_real if cierre else 0) - ([0, (efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0)]|max)) }}</div>
 		</fieldset>
@@ -440,9 +441,9 @@
 	{% set cierre_plin = cierre.plin|default(0, true) if cierre else 0 %}
 	{% set cierre_efectivo = cierre.efectivo|default(0, true) if cierre else 0 %}
 	{% set cierre_monto_inicial = cierre.monto_inicial|default(0, true) if cierre else 0 %}
-	{% set efectivo_ventas = cierre_efectivo - cierre_monto_inicial if cierre_efectivo > cierre_monto_inicial else 0 %}
+	{% set efectivo_ventas = cierre_efectivo - cierre_monto_inicial %}
 	{% set total_medios_pago = cierre_pos + cierre_yape + cierre_plin + efectivo_ventas %}
-	{% set venta_calculada_p29 = total_medios_pago + resumen.gastos_totales %}
+	{% set venta_calculada_p29 = total_medios_pago + resumen.gastos_totales - propinas.pendiente %}
 	{% set venta_sistema_cierre = cierre.venta_sistema|default(0, true) if cierre else 0 %}
 	{% set diferencia_p29 = venta_calculada_p29 - venta_sistema_cierre %}
 	{% set diferencia_comprobantes = ingresos_comprobantes - venta_sistema_cierre %}
@@ -450,8 +451,8 @@
 	<h3>Resumen operativo{% if latest_admin_edit %} <span class="audit-edit-marker" tabindex="0" title="Editado por {{ latest_admin_edit.usuario }} · {{ latest_admin_edit.fecha_hora }}" aria-label="Cierre editado por {{ latest_admin_edit.usuario }} el {{ latest_admin_edit.fecha_hora }}"></span>{% endif %}</h3>
 	<div class="grid-2 arqueo-summary-grid">
 		<div><strong>Suma de Medios:</strong> <span id="sum-total-ingresos">{{ '%.2f'|format(total_medios_pago) }}</span></div>
-		<div><strong>Gastos Totales:</strong> <span id="sum-gastos">{{ '%.2f'|format(resumen.gastos_totales) }}</span></div>
-		<div><strong>Venta Calculada P29 (Suma de Medios + Gastos Totales):</strong> <span id="sum-subtotal">{{ '%.2f'|format(venta_calculada_p29) }}</span></div>
+		<div><strong>Gastos Operativos:</strong> <span id="sum-gastos">{{ '%.2f'|format(resumen.gastos_totales) }}</span></div>
+		<div><strong>Venta Calculada P29 (Suma de Medios + Gastos Operativos − Propinas pendientes):</strong> <span id="sum-subtotal">{{ '%.2f'|format(venta_calculada_p29) }}</span></div>
 		<div><strong>Monto de apertura:</strong> <span id="sum-monto-apertura">{{ '%.2f'|format(cierre_monto_inicial) }}</span></div>
 	</div>
 </div>
@@ -462,18 +463,18 @@
 		<dl>
 			<div><dt>Venta Calculada P29</dt><dd id="comparison-operational-total">S/ {{ '%.2f'|format(venta_calculada_p29) }}</dd></div>
 			<div><dt>Venta del Sistema (Wally / Trinosoft)</dt><dd id="comparison-operational-pos" class="pos-reference">S/ {{ '%.2f'|format(cierre.venta_sistema if cierre else 0) }}</dd></div>
-			<div><dt>Diferencia</dt><dd id="comparison-operational-difference" class="comparison-result {% if diferencia_p29 > 0 %}is-surplus{% elif diferencia_p29 < 0 %}is-shortage{% else %}is-exact{% endif %}">S/ {{ '+' if diferencia_p29 > 0 else '' }}{{ '%.2f'|format(diferencia_p29) }}</dd></div>
+			<div><dt>Diferencia</dt><dd id="comparison-operational-difference" class="comparison-result {% if not (cierre and cierre.venta_sistema_guardada) %}is-pending{% elif diferencia_p29 > 0 %}is-surplus{% elif diferencia_p29 < 0 %}is-shortage{% else %}is-exact{% endif %}">S/ {{ '+' if diferencia_p29 > 0 else '' }}{{ '%.2f'|format(diferencia_p29) }}</dd></div>
 		</dl>
-		<p id="comparison-operational-status" class="comparison-status">{% if diferencia_p29 > 0 %}▲ Sobra dinero{% elif diferencia_p29 < 0 %}▼ Falta dinero{% else %}✓ Cuadre exacto{% endif %}</p>
+		<p id="comparison-operational-status" class="comparison-status {% if diferencia_p29 > 0 %}is-surplus{% elif diferencia_p29 < 0 %}is-shortage{% else %}is-exact{% endif %}">{% if diferencia_p29 > 0 %}▲ Sobra dinero{% elif diferencia_p29 < 0 %}▼ Falta dinero{% else %}✓ Cuadre exacto{% endif %}</p>
 	</section>
 	<section class="card arqueo-comparison-card arqueo-comparison-receipts" aria-live="polite">
 		<h3>Cuadre por Comprobantes vs. Sistema</h3>
 		<dl>
 			<div><dt>Total ventas según ingresos de comprobantes</dt><dd id="comparison-receipts-total">S/ {{ '%.2f'|format(ingresos_comprobantes) }}</dd></div>
 			<div><dt>Venta del Sistema (Wally / Trinosoft)</dt><dd id="comparison-receipts-pos" class="pos-reference">S/ {{ '%.2f'|format(cierre.venta_sistema if cierre else 0) }}</dd></div>
-			<div><dt>Diferencia</dt><dd id="comparison-receipts-difference" class="comparison-result {% if diferencia_comprobantes > 0 %}is-surplus{% elif diferencia_comprobantes < 0 %}is-shortage{% else %}is-exact{% endif %}">S/ {{ '+' if diferencia_comprobantes > 0 else '' }}{{ '%.2f'|format(diferencia_comprobantes) }}</dd></div>
+			<div><dt>Diferencia</dt><dd id="comparison-receipts-difference" class="comparison-result {% if not (cierre and cierre.venta_sistema_guardada) or ingresos_comprobantes <= 0 %}is-pending{% elif diferencia_comprobantes > 0 %}is-surplus{% elif diferencia_comprobantes < 0 %}is-shortage{% else %}is-exact{% endif %}">S/ {{ '+' if diferencia_comprobantes > 0 else '' }}{{ '%.2f'|format(diferencia_comprobantes) }}</dd></div>
 		</dl>
-		<p id="comparison-receipts-status" class="comparison-status">{% if not (cierre and cierre.venta_sistema_guardada) %}Pendiente · falta registrar la Venta del Sistema{% elif ingresos_comprobantes <= 0 %}No hay comprobantes de ingreso registrados para este turno{% elif diferencia_comprobantes > 0 %}▲ Sobra dinero{% elif diferencia_comprobantes < 0 %}▼ Falta dinero{% else %}✓ Cuadre exacto{% endif %}</p>
+		<p id="comparison-receipts-status" class="comparison-status {% if not (cierre and cierre.venta_sistema_guardada) or ingresos_comprobantes <= 0 %}is-pending{% elif diferencia_comprobantes > 0 %}is-surplus{% elif diferencia_comprobantes < 0 %}is-shortage{% else %}is-exact{% endif %}">{% if not (cierre and cierre.venta_sistema_guardada) %}Pendiente · falta registrar la Venta del Sistema{% elif ingresos_comprobantes <= 0 %}No hay comprobantes de ingreso registrados para este turno{% elif diferencia_comprobantes > 0 %}▲ Sobra dinero{% elif diferencia_comprobantes < 0 %}▼ Falta dinero{% else %}✓ Cuadre exacto{% endif %}</p>
 	</section>
 </div>
 {% if can_insert or can_update %}
@@ -534,6 +535,7 @@
 </section>
 </div>
 
+{% include 'dashboard/arqueo_propinas.html' %}
 <dialog id="arqueo-opening-modal" class="arqueo-modal" aria-labelledby="arqueo-opening-title">
 	<div class="arqueo-modal-backdrop" data-close-opening></div>
 	<section class="arqueo-modal-panel" role="dialog" aria-modal="true" aria-labelledby="arqueo-opening-title">
@@ -701,7 +703,7 @@
 </dialog>
 
 {% set ticket_total_medios = cierre_pos + cierre_yape + cierre_plin + cierre_efectivo - cierre_monto_inicial %}
-{% set ticket_venta_calculada = ticket_total_medios + resumen.gastos_totales %}
+{% set ticket_venta_calculada = ticket_total_medios + resumen.gastos_totales - propinas.pendiente %}
 <div class="ticket-80mm" id="cash-delivery-label" aria-hidden="true">
   <div class="ticket-section">
     <div class="ticket-row">
@@ -767,6 +769,7 @@
   </div>
   </div>
 <div class="ticket-80mm" id="arqueo-ticket-preview" aria-hidden="true">
+{% include 'dashboard/arqueo_propinas_ticket.html' %}
 <div class="ticket-section">
 <div class="ticket-row">
               <div class="flex items-center justify-between gap-2 pb-1">
@@ -841,7 +844,7 @@
 <div class="ticket-row"><div class="text-[0.92em]" id="ticket-gastos-list">{% for gasto in gastos_actuales %}<div class="thermal-expense"><span>{{ gasto.nombre|default(gasto.tipo|default('Otros')) }}</span><strong>{{ '%.2f'|format(gasto.monto|default(0)|float) }}</strong></div>{% else %}Sin gastos operativos.{% endfor %}</div></div>
 <div class="ticket-row">
               <div class="flex justify-between">
-                <span class="font-medium">Gastos Totales</span>
+                <span class="font-medium">Gastos Operativos</span>
                 <span class="font-semibold" id="ticket-gastos">{{ '%.2f'|format(resumen.gastos_totales) }}</span>
               </div>
             </div>
@@ -967,9 +970,10 @@
 			<div><span class="ticket-expense-description"><span class="ticket-expense-document">Sin Comprobante</span><span>{{ gasto.nombre|default(gasto.tipo|default('Otros')) }}</span></span><strong>S/ {{ '%.2f'|format(gasto.monto|default(0)|float) }}</strong></div>
 			{% else %}<div>Sin gastos operativos.</div>{% endfor %}
 		</div>
-		<div class="ticket-total-row"><span>Gastos Totales</span><strong data-ticket-source="ticket-gastos">{{ '%.2f'|format(resumen.gastos_totales if resumen else 0) }}</strong></div>
-		<div class="ticket-total-row ticket-calculated-total"><span>Venta Calculada P29 <small>(Suma de Medios + Gastos Totales)</small></span><strong data-ticket-source="ticket-subtotal">{{ '%.2f'|format(venta_calculada_p29) }}</strong></div>
+		<div class="ticket-total-row"><span>Gastos Operativos</span><strong data-ticket-source="ticket-gastos">{{ '%.2f'|format(resumen.gastos_totales if resumen else 0) }}</strong></div>
+		<div class="ticket-total-row ticket-calculated-total"><span>Venta Calculada P29 <small>(Suma de Medios + Gastos Operativos − Propinas pendientes)</small></span><strong data-ticket-source="ticket-subtotal">{{ '%.2f'|format(venta_calculada_p29) }}</strong></div>
 	</section>
+	{% include 'dashboard/arqueo_propinas_ticket.html' %}
 	<section class="ticket-comparison">
 		<strong>Cuadres</strong>
 		<table class="ticket-comparison-table">
@@ -1023,6 +1027,14 @@
 </div>
 
 
+<script>
+window.p29Propinas = {{ propinas|tojson }};
+window.p29PropinasConfig = {
+  url: {{ url_for('arqueo_propinas_api', sede=target_sede_id, turno=target_turno_id, fecha=selected_date.isoformat())|tojson }},
+  canDeliver: {{ (can_update and not readonly and not is_historical and not (cierre and cierre.cerrado_en))|tojson }}
+};
+</script>
+<script src="{{ url_for('static', filename='js/arqueo-propinas.js') }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script>
 	(function () {
@@ -1431,6 +1443,7 @@
 		});
 		var dirtyRevision = 0;
 		var saveInProgress = false;
+		var activeSavePromise = null;
 		var lockedFields = new Set({{ locked_fields_json|safe }});
 		var ventaSistemaGuardada = {{ 'true' if cierre and cierre.venta_sistema_guardada else 'false' }};
 		var auditEnabled = {{ 'true' if audit_enabled else 'false' }};
@@ -3985,6 +3998,7 @@
 
 		function showSuccessToast(message) { setStatus(message); }
 		function showErrorToast(message) {
+			if (/Failed to fetch|NetworkError|Load failed/i.test(message || '')) message = 'No se pudo conectar con el servidor. Revisa la conexión y vuelve a intentar; no se confirmó el cierre.';
 			var banner = document.getElementById('arqueo-validation-error');
 			if (!banner) {
 				banner = document.createElement('div');
@@ -3994,6 +4008,7 @@
 				(document.querySelector('.arqueo-page') || document.querySelector('main') || document.body).prepend(banner);
 			}
 			banner.textContent = message;
+			if (banner.scrollIntoView) banner.scrollIntoView({behavior: 'smooth', block: 'center'});
 		}
 
 		function renderProgress() {
@@ -4055,7 +4070,8 @@
 						}
 						if (control.hasAttribute('data-permanent-readonly')) { control.disabled = true; return; }
 						if (control.hasAttribute('data-legacy-expense')) {
-							control.disabled = !(editable && canUpdate && editingStage === 2);
+							var legacyTip = control.closest('[data-is-propina="true"]');
+							control.disabled = Boolean(legacyTip) || !(editable && canUpdate && editingStage === 2);
 							return;
 						}
 						control.disabled = !editable;
@@ -4148,6 +4164,10 @@
 			if (openingRequiredPanel && aperturaConfirmada) openingRequiredPanel.hidden = true;
 			canEditReceipts = canEditStage(2);
 			window.dispatchEvent(new Event('p29-arqueo-sync-receipt-access'));
+			window.dispatchEvent(new CustomEvent('p29-propinas-access', {detail: {
+				canDeliver: canUpdate && !isReadOnly && !closureClosed && !{{ is_historical|tojson }}
+					&& (editingStage === null || editingStage === 2)
+			}}));
 			if (receiptEditLockHelp) {
 				var editingOtherStage = editingStage !== null && editingStage !== 2;
 				receiptEditLockHelp.hidden = !editingOtherStage;
@@ -4162,7 +4182,8 @@
 
 		function flushStageChanges() {
 			if (!dirtyFields.size && !saveInProgress) return Promise.resolve();
-			return saveChanged('GUARDADO_MANUAL').then(function () {
+			var pending = activeSavePromise || Promise.resolve();
+			return pending.then(function () { return saveChanged('GUARDADO_MANUAL'); }).then(function () {
 				if (dirtyFields.size || saveInProgress) {
 					throw new Error('No se pudieron guardar los cambios pendientes. Revisa la conexión antes de cambiar de etapa.');
 				}
@@ -4276,14 +4297,24 @@
 				},
 				body: JSON.stringify({section: section, stage: stage, fields: fields || {}})
 			}).then(function (response) {
-				return response.json().then(function (result) {
+				return readArqueoResponse(response).then(function (result) {
 					if (result.redirect_url) {
 						window.location.assign(result.redirect_url);
 						throw new Error(result.message);
 					}
-					if (!response.ok || !result.ok) throw new Error(result.message || 'No se pudo completar la acción.');
+					if (!response.ok || !result.ok) {
+						if (result.fields && result.fields.length) focusArqueoIssue(document.getElementById(result.fields[0]));
+						throw new Error(result.message || 'No se pudo completar la acción (HTTP ' + response.status + ').');
+					}
 					return result;
 				});
+			});
+		}
+
+		function readArqueoResponse(response) {
+			if (response.redirected) return Promise.reject(new Error('La sesión cambió o expiró. Vuelve a iniciar sesión y reintenta.'));
+			return response.json().catch(function () {
+				throw new Error('El servidor no devolvió una respuesta válida (HTTP ' + response.status + '). Reintenta; no se confirmó el cierre.');
 			});
 		}
 
@@ -4311,8 +4342,23 @@
 		}
 
 		function confirmArqueoStage(stage) {
+			var oldError = document.getElementById('arqueo-validation-error');
+			if (oldError) oldError.remove();
 			var action = {2: 'confirmar_operacion', 3: 'confirmar_auditoria', 4: 'confirmar_cierre'}[stage];
 			if (!action) return;
+			if (stage === 3) {
+				var auditFields = ['efectivo_entregado', 'efectivo_dejado_caja_real'];
+				var labels = ['Efectivo entregado (real)', 'Efectivo en caja (Real)'];
+				for (var index = 0; index < auditFields.length; index++) {
+					var input = document.getElementById(auditFields[index]);
+					if (!input || input.value.trim() === '' || !Number.isFinite(Number(input.value)) || Number(input.value) < 0 || !input.checkValidity()) {
+						showErrorToast('Completa ' + labels[index] + ' con un monto válido. Si no hay efectivo, escribe 0.');
+						focusArqueoIssue(input);
+						return;
+					}
+					markDirty(auditFields[index]);
+				}
+			}
 			flushStageChanges().then(function () {
 				return flushArqueoOutbox();
 			}).then(function () {
@@ -4408,13 +4454,13 @@
 							montoInp.disabled = false;
 							montoInp.min = String(g.monto || 0);
 							montoInp.dataset.prevMonto = String(g.monto || 0);
-							montoInp.title = 'La propina solo puede aumentarse hasta el cierre definitivo (mínimo ' + (g.monto || 0) + ')';
+							montoInp.title = 'Propina histórica: se conserva sin cambios';
 						}
 						if (removeBtn) {
 							var badge = document.createElement('span');
 							badge.className = 'badge-locked';
 							badge.title = 'Solo aumento permitido';
-							badge.innerHTML = '<i class="fa-solid fa-arrow-trend-up"></i> Propina (solo aumento)';
+							badge.innerHTML = '<i class="fa-solid fa-arrow-trend-up"></i> Propina histórica';
 							removeBtn.replaceWith(badge);
 						}
 					} else {
@@ -4481,7 +4527,7 @@
 
 		function saveChanged(eventName) {
 			clearTimeout(autosaveTimer);
-			if (saveInProgress) return Promise.resolve();
+			if (saveInProgress) return activeSavePromise;
 			var sentRevision = dirtyRevision;
 			var isAutosave = eventName === 'AUTOGUARDADO_5MIN';
 			var fields = collectChangedFields();
@@ -4510,14 +4556,17 @@
 			saveInProgress = true;
 			if (saveBtn) saveBtn.disabled = true;
 			setStatus(eventName === 'AUTOGUARDADO_5MIN' ? 'Autoguardando...' : 'Guardando...');
-			return fetch(arqueoUrl, {
+			activeSavePromise = fetch(arqueoUrl, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': window.CSRF_TOKEN || '' },
 				body: JSON.stringify({ section: 'partial', stage: Object.keys(fields).every(function (name) { return ['efectivo_entregado', 'efectivo_dejado_caja_real'].includes(name); }) ? 3 : (Object.keys(fields).every(function (name) { return name === 'monto_inicial'; }) ? 1 : 2), event: eventName, fields: fields })
 			}).then(function (response) {
 				if (response.queued) return { queued: true };
-				return response.json().then(function (data) {
-					if (!response.ok) throw new Error(data.message || 'HTTP ' + response.status);
+				return readArqueoResponse(response).then(function (data) {
+					if (!response.ok) {
+						if (data.fields && data.fields.length) focusArqueoIssue(document.getElementById(data.fields[0]));
+						throw new Error(data.message || 'No se pudo guardar (HTTP ' + response.status + ').');
+					}
 					return data;
 				});
 			}).then(function (data) {
@@ -4546,8 +4595,10 @@
 				throw error;
 			}).finally(function () {
 				saveInProgress = false;
+				activeSavePromise = null;
 				updateStagePanels(false);
 			});
+			return activeSavePromise;
 		}
 
 		function markDirty(name) {
@@ -4672,12 +4723,12 @@
                 if (!source) source = document.getElementById(target.dataset.ticketSource.replace('ticket-comparison-', 'comparison-'));
                 if (source) {
                     target.replaceChildren.apply(target, Array.from(source.childNodes).map(function (node) { return node.cloneNode(true); }));
-                    ['is-shortage', 'is-surplus', 'is-exact'].forEach(function (name) { target.classList.toggle(name, source.classList.contains(name)); });
+                    ['is-pending', 'is-shortage', 'is-surplus', 'is-exact'].forEach(function (name) { target.classList.toggle(name, source.classList.contains(name)); });
                     target.hidden = source.hidden;
                 }
             });
 			staging.removeAttribute('aria-hidden');
-			staging.style.cssText = 'display:block;position:absolute;left:0;top:0;width:600px;padding:24px;background:#fff;border-radius:0;box-shadow:none;font-family:Arial,sans-serif;color:#111827;overflow:visible;z-index:-1;';
+			staging.style.cssText = 'display:block;position:absolute;left:0;top:0;width:600px;padding:24px;background:#fff;border-radius:0;box-shadow:none;font-family:"Poppins",sans-serif;color:#333;overflow:visible;z-index:-1;';
 			document.body.appendChild(staging);
 			return html2canvas(staging, {
 				backgroundColor: '#ffffff',
@@ -4763,20 +4814,24 @@
 			var compact = prefix.indexOf('ticket-') === 0;
 			if (totalNode) totalNode.textContent = (compact ? '' : 'S/ ') + total.toFixed(2);
 			if (posNode) posNode.textContent = ventaSistemaGuardada ? (compact ? '' : 'S/ ') + pos.toFixed(2) : (compact ? 'Pend.' : 'Pendiente');
+			var isPending = !ventaSistemaGuardada || (prefix.indexOf('receipts') !== -1 && total <= 0);
 			if (differenceNode) {
 				differenceNode.textContent = ventaSistemaGuardada ? (compact ? difference.toFixed(2) : signedMoney(difference)) : (compact ? 'Pend.' : 'Pendiente');
-				differenceNode.classList.toggle('is-surplus', difference > 0);
-				differenceNode.classList.toggle('is-shortage', difference < 0);
-				differenceNode.classList.toggle('is-exact', difference === 0);
+				differenceNode.classList.toggle('is-pending', isPending);
+				differenceNode.classList.toggle('is-surplus', !isPending && difference > 0);
+				differenceNode.classList.toggle('is-shortage', !isPending && difference < 0);
+				differenceNode.classList.toggle('is-exact', !isPending && difference === 0);
 			}
 			if (statusNode) {
 				statusNode.textContent = ventaSistemaGuardada ? status : 'Pendiente · falta registrar la Venta del Sistema';
-				statusNode.classList.toggle('is-surplus', difference > 0);
-				statusNode.classList.toggle('is-shortage', difference < 0);
-				statusNode.classList.toggle('is-exact', difference === 0 && ventaSistemaGuardada);
+				statusNode.classList.toggle('is-pending', isPending);
+				statusNode.classList.toggle('is-surplus', !isPending && difference > 0);
+				statusNode.classList.toggle('is-shortage', !isPending && difference < 0);
+				statusNode.classList.toggle('is-exact', !isPending && difference === 0);
 			}
 		}
 
+		window.addEventListener('p29-propinas-updated', function () { updateSummary(); });
 		function updateSummary() {
 			var montoInicial = toNum(document.querySelector('input[name="monto_inicial"]') && document.querySelector('input[name="monto_inicial"]').value);
 			var ventaSistema = toNum(document.querySelector('input[name="venta_sistema"]') && document.querySelector('input[name="venta_sistema"]').value);
@@ -4792,11 +4847,12 @@
 			totalGastos += detailedExpensesTotal;
 
 			var totalIngresos = pos + yape + plin + efectivo;
-			var efectivoVenta = Math.max(0, efectivo - montoInicial);
+			var efectivoVenta = efectivo - montoInicial;
 			var totalMediosPago = pos + yape + plin + efectivoVenta;
 			var ticketMedios = pos + yape + plin + efectivo - montoInicial;
-			var ticketVenta = ticketMedios + totalGastos;
-			var ventaCalculada = totalMediosPago + totalGastos;
+			var tipState = window.p29Propinas || {total: 0, pendiente: 0};
+			var ticketVenta = ticketMedios + totalGastos - tipState.pendiente;
+			var ventaCalculada = totalMediosPago + totalGastos - tipState.pendiente;
 			var totalOperativo = ventaCalculada;
 			var diferencia = Math.round((ventaCalculada - ventaSistema) * 100) / 100;
 			var ingresosActivos = detailedReceipts.filter(function (item) {
@@ -4805,6 +4861,7 @@
 			var ingresosComprobantes = ingresosActivos.reduce(function (sum, item) {
 				return sum + toNum(item.importe);
 			}, 0);
+			ingresosComprobantes -= tipState.total;
 			var diferenciaComprobantes = Math.round((ingresosComprobantes - ventaSistema) * 100) / 100;
 			var estadoComprobantes = !ventaSistemaGuardada ?
 				'Pendiente · falta registrar la Venta del Sistema' :
@@ -4951,7 +5008,6 @@
 				{value: 'Productos de cocina faltantes', label: 'Productos de cocina faltantes'},
 				{value: 'Productos de sala faltantes', label: 'Productos de sala faltantes'},
 				{value: 'Comida', label: 'Comida'},
-				{value: 'Propina', label: 'Propina'},
 				{value: 'Marketing', label: 'Marketing'},
 				{value: 'Almacén', label: 'Almacén'}
 			], 'Otros', {name: 'gasto_tipo[]', ariaLabel: 'Tipo de gasto', required: true}).wrapper);

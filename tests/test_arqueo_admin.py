@@ -615,17 +615,22 @@ class TestArqueoAdmin(unittest.TestCase):
         saved = self.autosave({'gastos': [{'id': 'draft', 'deleted': True}]})
         self.assertEqual([g['id'] for g in saved['gastos']], ['confirmed'])
 
-    def test_autosave_changes_active_channels_and_saves_allowed_tip_increase(self):
-        tip = {'id': 'tip', 'tipo': 'Propina', 'nombre': 'Propina', 'monto': '10'}
-        self.save(self.sala, '/arqueo', {'pos_tarjetas': '100', 'gastos': [tip]})
-        tip['monto'] = '150'
-        saved = self.autosave({'pos_tarjetas': '999', 'gastos': [tip]})
-        self.assertEqual(saved['gastos'][0]['monto'], 150)
+    def test_autosave_preserves_legacy_tips_and_rejects_increases(self):
+        self.save(self.sala, '/arqueo', {'pos_tarjetas': '100'})
+        tip = {'id': 'tip', 'tipo': 'Propina', 'nombre': 'Propina', 'monto': 10}
         with self.app.app_context():
-            self.assertEqual(ArqueoCaja.query.one().pos_tarjetas, 999)
-        tip['monto'] = '155'
-        saved = self.save(self.sala, '/arqueo', {'gastos': [tip]})
-        self.assertEqual(saved['gastos'][0]['monto'], 155)
+            closure = ArqueoCaja.query.one()
+            closure.gastos_json = json.dumps([tip])
+            db.session.commit()
+        saved = self.autosave({'pos_tarjetas': '999'})
+        self.assertEqual(saved['gastos'][0]['monto'], 10)
+        tip['monto'] = 150
+        response = self.sala.post('/arqueo', json={'section': 'partial', 'fields': {'gastos': [tip]}},
+                                  headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('+ Propina', response.json['message'])
+        with self.app.app_context():
+            self.assertEqual(json.loads(ArqueoCaja.query.one().gastos_json)[0]['monto'], 10)
 
     def test_admin_autosave_does_not_close_expenses(self):
         expense = {'id': 'confirmed', 'tipo': 'Comida', 'nombre': 'Cena', 'monto': '20'}
@@ -661,7 +666,7 @@ class TestArqueoAdmin(unittest.TestCase):
         self.run_js("""
             const assert = require('node:assert/strict');
             let dirtyFields = new Set(['gastos']), dirtyRevision = 1, saveInProgress = false;
-            let autosaveTimer, isAdminGeneral = true, ventaSistemaGuardada, auditEnabled, seccionOperativaGuardada;
+            let autosaveTimer, activeSavePromise = null, isAdminGeneral = true, ventaSistemaGuardada, auditEnabled, seccionOperativaGuardada;
             const arqueoUrl='/arqueo', selectedStage=2, cleanEvents=[];
             const window={CSRF_TOKEN:'test', dispatchEvent: event => cleanEvents.push(event.type)};
             class CustomEvent { constructor(type) { this.type = type; } }
@@ -679,6 +684,7 @@ class TestArqueoAdmin(unittest.TestCase):
             function updateStagePanels() { saveBtn.disabled=false; }
             function showSuccessToast() {}
             function fetch() { return new Promise(resolve => { release = resolve; }); }
+            function readArqueoResponse(response) { return response.json(); }
             function saveChanged(eventName) {""" + body + """
             (async () => {
                 let saving = saveChanged('AUTOGUARDADO_5MIN');

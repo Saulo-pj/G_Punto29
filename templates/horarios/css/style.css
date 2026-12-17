@@ -9,52 +9,52 @@
 
 :root {
 
-    --primary: #2563eb;
-    --primary-dark: #1d4ed8;
-    --primary-light: #eff6ff;
+    --primary: var(--p29-ink);
+    --primary-dark: var(--p29-ink);
+    --primary-light: rgba(229, 199, 127, 0.2);
 
-    --secondary: #64748b;
+    --secondary: var(--p29-muted);
 
-    --success: #16a34a;
-    --success-light: #f0fdf4;
+    --success: var(--p29-success);
+    --success-light: rgba(22, 128, 60, 0.1);
 
-    --warning: #f59e0b;
-    --warning-light: #fffbeb;
+    --warning: var(--p29-warning);
+    --warning-light: rgba(229, 199, 127, 0.2);
 
-    --danger: #dc2626;
-    --danger-light: #fef2f2;
+    --danger: var(--p29-danger);
+    --danger-light: rgba(180, 35, 24, 0.1);
 
-    --purple: #7c3aed;
-    --purple-light: #f5f3ff;
+    --purple: var(--p29-info);
+    --purple-light: rgba(105, 65, 198, 0.1);
 
-    --orange: #ea580c;
-    --orange-light: #fff7ed;
+    --orange: var(--p29-warning);
+    --orange-light: rgba(229, 199, 127, 0.2);
 
-    --gray-50: #f8fafc;
-    --gray-100: #f1f5f9;
-    --gray-200: #e2e8f0;
-    --gray-300: #cbd5e1;
-    --gray-400: #94a3b8;
-    --gray-500: #64748b;
-    --gray-600: #475569;
-    --gray-700: #334155;
-    --gray-800: #1e293b;
-    --gray-900: #0f172a;
+    --gray-50: var(--p29-surface);
+    --gray-100: var(--p29-surface-alt);
+    --gray-200: var(--p29-border);
+    --gray-300: var(--p29-border-muted);
+    --gray-400: var(--p29-muted);
+    --gray-500: var(--p29-muted);
+    --gray-600: var(--p29-muted);
+    --gray-700: var(--p29-ink);
+    --gray-800: var(--p29-ink);
+    --gray-900: var(--p29-ink);
 
     --white: #ffffff;
 
-    --sidebar-width: 250px;
+    --sidebar-width: 168px;
 
-    --border-radius: 10px;
+    --border-radius: var(--radius-16);
 
     --shadow-sm:
-        0 1px 2px rgba(15, 23, 42, 0.05);
+        0 1px 2px rgba(51, 51, 51, 0.05);
 
     --shadow:
-        0 4px 12px rgba(15, 23, 42, 0.08);
+        0 4px 12px rgba(51, 51, 51, 0.08);
 
     --shadow-lg:
-        0 12px 30px rgba(15, 23, 42, 0.15);
+        0 12px 30px rgba(51, 51, 51, 0.15);
 
     --transition:
         all 0.2s ease;
@@ -77,19 +77,9 @@ html {
 }
 
 body {
-
-    font-family:
-        Inter,
-        -apple-system,
-        BlinkMacSystemFont,
-        "Segoe UI",
-        Roboto,
-        Arial,
-        sans-serif;
-
-    background: var(--gray-50);
-
-    color: var(--gray-800);
+font-family: "Poppins", sans-serif;
+background: var(--p29-canvas);
+color: var(--p29-ink);
 
     font-size: 14px;
 

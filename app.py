@@ -24,6 +24,7 @@ from flask import current_app, g, has_request_context, Flask, abort, flash, json
 from flask_login import LoginManager, current_user, login_required, login_user, logout_user
 from dotenv import load_dotenv
 from database_config import database_uri
+from arqueo_propinas import resumen_propinas, propina_payload, es_concepto_propina
 from sqlalchemy.orm import joinedload
 from sqlalchemy import and_, case, or_
 from sqlalchemy import inspect, text
@@ -57,6 +58,7 @@ from database import (
 	PlantillaChecklistItem,
 	MovimientoInventario,
 	ArqueoCaja,
+	ArqueoPropina,
 	ArqueoCajaHistorial,
 	Merma,
 	Incidencia,
@@ -95,7 +97,6 @@ LIMA_TZ = ZoneInfo('America/Lima')
 INTERNAL_PROVIDER_DEFAULTS = {
 	'movilidad': 'Vale interno',
 	'caja': 'Vale interno',
-	'propina': 'Vale interno',
 }
 EXPENSE_RECEIPT_TYPES = {'Factura', 'Boleta', 'Nota de Venta', 'Sin Comprobante', 'Vale interno'}
 ARQUEO_OPENING_ENFORCEMENT_START = date(2026, 12, 10)
@@ -134,7 +135,7 @@ def _is_lima_day(value, operation_date):
 
 
 def _explicit_operation_date():
-	if request.endpoint in {'checklist', 'checklist_batch', 'arqueo', 'arqueo_comprobantes_api'}:
+	if request.endpoint in {'checklist', 'checklist_batch', 'arqueo', 'arqueo_comprobantes_api', 'arqueo_propinas_api'}:
 		return request.args.get('fecha', '')
 	return ''
 
@@ -972,6 +973,7 @@ def _process_arqueo_save(
 		cierre.venta_sistema or 0.0,
 		json.loads(cierre.gastos_json or '[]'),
 		gastos_detallados=_detailed_expenses_total(cierre.id_arqueo),
+		propinas_pendientes=resumen_propinas(cierre.id_arqueo)['pendiente'],
 	)
 	cierre.monto_final = res_calc['subtotal']
 	cierre.efectivo_dejado_caja_recomendado = max(0.0, (cierre.efectivo or 0.0) - (cierre.efectivo_entregado or 0.0))
@@ -1376,10 +1378,10 @@ def _arqueo_fields_stage(fields):
 	return stages
 
 
-def _calc_cierre_operativo(monto_inicial, pos_tarjetas, yape, plin, efectivo, venta_sistema, gastos, gastos_detallados=0.0):
+def _calc_cierre_operativo(monto_inicial, pos_tarjetas, yape, plin, efectivo, venta_sistema, gastos, gastos_detallados=0.0, propinas_pendientes=0.0):
 	total_ingresos = pos_tarjetas + yape + plin + efectivo
 	gastos_totales = sum(_safe_float(item.get('monto'), 0.0) for item in (gastos or [])) + _safe_float(gastos_detallados, 0.0)
-	subtotal = total_ingresos + gastos_totales
+	subtotal = total_ingresos + gastos_totales - propinas_pendientes
 	diferencia = round((subtotal - monto_inicial) - venta_sistema, 2)
 	estado_diferencia = 'Cuadre exacto'
 	if diferencia > 0:
@@ -5903,6 +5905,7 @@ def create_app():
 					_safe_float(cierre.venta_sistema),
 					gastos,
 					gastos_detallados=_detailed_expenses_total(cierre.id_arqueo),
+					propinas_pendientes=resumen_propinas(cierre.id_arqueo)['pendiente'],
 				)
 				cierre.monto_final = resumen['subtotal']
 				db.session.commit()
@@ -5913,7 +5916,7 @@ def create_app():
 					),
 					'resumen': resumen,
 					'comparison': {
-						'total_comprobantes_ingreso': _detailed_income_total(cierre.id_arqueo),
+						'total_comprobantes_ingreso': _detailed_income_total(cierre.id_arqueo) - resumen_propinas(cierre.id_arqueo)['total'],
 						'venta_pos': _safe_float(cierre.venta_sistema),
 					},
 				})
@@ -6002,6 +6005,9 @@ def create_app():
 				line_items = [{'concepto': concept, 'cantidad_medida': '', 'importe': amount}]
 
 		comprobante_type = form.get('tipo_comprobante', '').strip()
+		if kind == 'egreso' and any(es_concepto_propina(value) for value in
+			[concept, form.get('proveedor_nombre'), *[line['concepto'] for line in line_items]]):
+			return jsonify(ok=False, message='Las propinas no son egresos operativos. Regístralas con + Propina.'), 400
 		internal_default = None
 		if kind == 'egreso':
 			provider_name = form.get('proveedor_nombre', '').strip()
@@ -6316,6 +6322,7 @@ def create_app():
 			_safe_float(cierre.venta_sistema),
 			gastos,
 			gastos_detallados=_detailed_expenses_total(cierre.id_arqueo),
+			propinas_pendientes=resumen_propinas(cierre.id_arqueo)['pendiente'],
 		)
 		cierre.monto_final = resumen['subtotal']
 		if operation is not None:
@@ -6334,7 +6341,7 @@ def create_app():
 			'warning': warning,
 			'resumen': resumen,
 			'comparison': {
-				'total_comprobantes_ingreso': _detailed_income_total(cierre.id_arqueo),
+				'total_comprobantes_ingreso': _detailed_income_total(cierre.id_arqueo) - resumen_propinas(cierre.id_arqueo)['total'],
 				'venta_pos': _safe_float(cierre.venta_sistema),
 			},
 			'channels': {
@@ -6344,6 +6351,110 @@ def create_app():
 				'efectivo': _safe_float(cierre.efectivo),
 			},
 		}), 200 if existing_id else 201
+
+	@app.route('/api/arqueo/propinas', methods=['GET', 'POST'])
+	@login_required
+	def arqueo_propinas_api():
+		if not current_user.can_view('arqueo'):
+			return jsonify(ok=False, message='No tienes permiso para consultar el arqueo.'), 403
+		day = _get_selected_app_date()
+		site, shift = _arqueo_scope(current_user, request.args)
+		query = ArqueoCaja.query.filter_by(id_sede=site, id_turno=shift, fecha=day)
+		if request.method == 'POST':
+			query = query.with_for_update()
+		cierre = query.order_by(ArqueoCaja.id_arqueo.desc()).first()
+		if not cierre:
+			return jsonify(ok=False, message='Confirma la apertura antes de registrar propinas.'), 409
+		if current_user.rol_nombre != 'admin_general' and cierre.id_usuario != current_user.id_usuario:
+			return jsonify(ok=False, message='Esta caja pertenece a otro usuario.'), 403
+		if request.method == 'POST' and _arqueo_readonly(current_user, cierre, day):
+			return jsonify(ok=False, message='Esta caja está en solo lectura o pertenece a otro usuario.'), 403
+		if request.method == 'GET':
+			return jsonify(ok=True, **resumen_propinas(cierre.id_arqueo))
+		payload = request.get_json(silent=True)
+		if not isinstance(payload, dict):
+			return jsonify(ok=False, message='La solicitud de propina no es válida.'), 400
+		action = payload.get('accion', 'registrar')
+		permission = 'update' if action == 'entregar' else 'insert'
+		if not current_user.can_write('arqueo', permission):
+			return jsonify(ok=False, message='No tienes permiso para registrar o entregar propinas.'), 403
+		# No se cambia ni se reclasifica un cierre histórico mediante esta función.
+		if day < _get_operation_date().date() or cierre.cerrado_en:
+			return jsonify(ok=False, message='No se modifican propinas de cierres históricos o cerrados.'), 409
+		stage = _arqueo_active_stage(cierre)
+		if action == 'registrar':
+			if cierre.etapa_edicion is not None and not _can_edit_arqueo_stage(current_user):
+				return jsonify(ok=False, message='No tienes permiso para editar esta etapa confirmada.'), 403
+			if not (stage == 2 and cierre.etapa_edicion is None or cierre.etapa_edicion == 2):
+				return jsonify(ok=False, message='Registra la propina en Operación; habilita Editar etapa si ya la confirmaste.'), 409
+			token = payload.get('client_uuid')
+			try:
+				if not isinstance(token, str) or str(uuid.UUID(token)) != token:
+					raise ValueError
+			except (ValueError, AttributeError):
+				return jsonify(ok=False, message='Falta el identificador único de la propina. Vuelve a abrir el formulario.'), 400
+			try:
+				amount = Decimal(str(payload.get('monto', '')))
+				if not amount.is_finite() or amount <= 0 or amount > Decimal('999999.99') or amount.as_tuple().exponent < -2:
+					raise ValueError
+			except (InvalidOperation, ValueError):
+				return jsonify(ok=False, message='El monto de la propina debe ser mayor que cero y tener hasta dos decimales.'), 400
+			payment = payload.get('medio_pago')
+			waiter = payload.get('mesero')
+			receipt = payload.get('comprobante')
+			delivered = payload.get('entregada')
+			if payment not in ('tarjeta', 'yape', 'plin'):
+				return jsonify(ok=False, message='Selecciona Tarjeta, Yape o Plin.'), 400
+			if not isinstance(waiter, str) or not waiter.strip() or len(waiter.strip()) > 120:
+				return jsonify(ok=False, message='Indica el mesero (hasta 120 caracteres).'), 400
+			if not isinstance(receipt, str) or not receipt.strip() or len(receipt.strip()) > 80:
+				return jsonify(ok=False, message='Indica la boleta o comprobante relacionado (hasta 80 caracteres).'), 400
+			if type(delivered) is not bool:
+				return jsonify(ok=False, message='Indica si la propina fue entregada en efectivo: sí o no.'), 400
+			existing = ArqueoPropina.query.filter_by(client_uuid=token).first()
+			if existing:
+				if (existing.id_arqueo != cierre.id_arqueo or existing.monto != amount
+					or existing.medio_pago != payment or existing.mesero != waiter.strip()
+					or existing.comprobante != receipt.strip()):
+					return jsonify(ok=False, message='Ese identificador ya se usó para otra propina. No se duplicó el registro.'), 409
+				return jsonify(ok=True, item=propina_payload(existing), **resumen_propinas(cierre.id_arqueo))
+			item = ArqueoPropina(id_arqueo=cierre.id_arqueo, client_uuid=token, monto=amount,
+				medio_pago=payment, mesero=waiter.strip(), comprobante=receipt.strip(),
+				entregada=delivered, creado_por=current_user.id_usuario)
+			if delivered:
+				item.entregado_por = current_user.id_usuario
+				item.entregado_en = datetime.utcnow()
+			db.session.add(item)
+			try:
+				db.session.flush()
+			except IntegrityError:
+				db.session.rollback()
+				return jsonify(ok=False, retry_same=True, message='Ya existe una propina con ese identificador. Reintenta para consultar el registro; no se duplicó.'), 409
+			_audit_arqueo_event(cierre, 'PROPINA_REGISTRADA', 'propinas', None, propina_payload(item))
+		elif action == 'entregar':
+			if type(payload.get('id')) is not int or payload['id'] <= 0:
+				return jsonify(ok=False, message='Selecciona una propina válida para marcar su entrega.'), 400
+			if cierre.etapa_edicion is not None and cierre.etapa_edicion != 2:
+				return jsonify(ok=False, message='Confirma los cambios de la etapa en edición antes de entregar la propina.'), 409
+			item = ArqueoPropina.query.filter_by(id_propina=payload.get('id'), id_arqueo=cierre.id_arqueo).first()
+			if not item:
+				return jsonify(ok=False, message='La propina no pertenece a este cierre.'), 404
+			if not item.entregada:
+				item.entregada = True
+				item.entregado_por = current_user.id_usuario
+				item.entregado_en = datetime.utcnow()
+				_audit_arqueo_event(cierre, 'PROPINA_ENTREGADA', 'propinas', None, propina_payload(item))
+		else:
+			return jsonify(ok=False, message='Acción de propina no válida.'), 400
+		# Actualiza únicamente el cierre actual por la acción explícita del usuario.
+		db.session.flush()
+		tips = resumen_propinas(cierre.id_arqueo)
+		metrics = _calc_cierre_operativo(cierre.monto_inicial or 0, cierre.pos_tarjetas or 0,
+			cierre.yape or 0, cierre.plin or 0, cierre.efectivo or 0, cierre.venta_sistema or 0,
+			_safe_json_list(cierre.gastos_json), _detailed_expenses_total(cierre.id_arqueo), tips['pendiente'])
+		cierre.monto_final = metrics['subtotal']
+		db.session.commit()
+		return jsonify(ok=True, item=propina_payload(item), **tips), 201 if action == 'registrar' else 200
 
 	@app.route('/arqueo', methods=['GET', 'POST'])
 	@login_required
@@ -6617,8 +6728,12 @@ def create_app():
 					cierre.seccion_1_guardada = True
 					audit_field = 'operacion'
 				elif stage == 3:
-					if not {'efectivo_entregado', 'efectivo_dejado_caja_real'}.issubset(saved_fields):
-						return jsonify({'ok': False, 'message': 'Guarda el efectivo entregado y el dejado en caja antes de confirmar Auditoría.'}), 409
+					audit_labels = {'efectivo_entregado': 'Efectivo entregado (real)',
+						'efectivo_dejado_caja_real': 'Efectivo en caja (Real)'}
+					missing = [name for name in audit_labels if name not in saved_fields]
+					if missing:
+						return jsonify(ok=False, fields=missing, message='Falta ingresar y guardar: ' +
+							', '.join(audit_labels[name] for name in missing) + '. Si no hay efectivo, escribe 0.'), 409
 					cierre.efectivo_entregado_guardado = True
 					cierre.efectivo_dejado_guardado = True
 					audit_field = 'auditoria'
@@ -6651,7 +6766,14 @@ def create_app():
 				gastos = fields['gastos']
 				if not isinstance(gastos, list) or any(not isinstance(item, dict) for item in gastos):
 					return jsonify({'ok': False, 'message': 'La lista de gastos no es válida.'}), 400
+				legacy_gastos = {str(item.get('id')): item for item in _safe_json_list(cierre.gastos_json)}
 				for item in gastos:
+					previous = legacy_gastos.get(str(item.get('id')))
+					if any(es_concepto_propina((entry or {}).get(key)) for entry in (item, previous) for key in ('tipo', 'nombre')):
+						if not previous or item.get('deleted') or any(
+							str(item.get(key, '')) != str(previous.get(key, '')) for key in ('tipo', 'nombre')
+						) or _safe_float(item.get('monto'), -1) != _safe_float(previous.get('monto'), -1):
+							return jsonify(ok=False, message='Usa + Propina. Las propinas no son gastos operativos; los registros antiguos se conservan sin cambios.'), 400
 					if item.get('monto') in ('', None):
 						continue
 					try:
@@ -6673,7 +6795,9 @@ def create_app():
 				except (ValueError, TypeError):
 					valid = False
 				if not valid:
-					return jsonify({'ok': False, 'message': 'Ingresa importes numéricos mayores o iguales a cero.'}), 400
+					label = {'efectivo_entregado': 'Efectivo entregado (real)',
+						'efectivo_dejado_caja_real': 'Efectivo en caja (Real)'}.get(name, name.replace('_', ' '))
+					return jsonify(ok=False, fields=[name], message=f'Revisa {label}: ingresa un importe numérico mayor o igual a cero.'), 400
 			field_stages = _arqueo_fields_stage(fields)
 			if field_stages is None or len(field_stages) > 1:
 				return jsonify({'ok': False, 'message': 'Los campos enviados no corresponden a una sola etapa válida.'}), 400
@@ -6714,9 +6838,7 @@ def create_app():
 		else:
 			gastos_actuales = []
 		gastos_actuales, gastos_normalizados = _normalizar_gastos_arqueo(gastos_actuales)
-		if cierre and gastos_normalizados and not readonly:
-			cierre.gastos_json = json.dumps(gastos_actuales, ensure_ascii=True)
-			db.session.commit()
+		# Consultar un arqueo nunca debe normalizar ni guardar sus gastos históricos.
 
 		monto_inicial = _safe_float(cierre.monto_inicial if cierre else 0.0, 0.0)
 		pos_tarjetas = _safe_float(cierre.pos_tarjetas if cierre else 0.0, 0.0)
@@ -6745,6 +6867,7 @@ def create_app():
 			venta_sistema,
 			gastos_actuales,
 			gastos_detallados=_detailed_expenses_total(cierre.id_arqueo) if cierre else 0.0,
+			propinas_pendientes=resumen_propinas(cierre.id_arqueo if cierre else None)['pendiente'],
 		)
 		legacy_started = _arqueo_has_legacy_progress(cierre)
 		apertura_confirmada = bool(cierre and (cierre.apertura_confirmada_en or legacy_started))
@@ -6771,7 +6894,8 @@ def create_app():
 				or (cierre and cierre.etapa_edicion == selected_stage and can_update)
 			)
 		)
-		ingresos_comprobantes = _detailed_income_total(cierre.id_arqueo) if cierre else 0.0
+		propinas = resumen_propinas(cierre.id_arqueo if cierre else None)
+		ingresos_comprobantes = (_detailed_income_total(cierre.id_arqueo) if cierre else 0.0) - propinas['total']
 		diferencia_comprobantes_pos = ingresos_comprobantes - venta_sistema
 
 		historial_query = ArqueoCaja.query.filter(
@@ -6896,6 +7020,7 @@ def create_app():
 			egresos_detallados_listos=detail_readiness['egresos']['ready'],
 			ingresos_detallados_listos=detail_readiness['ingresos']['ready'],
 			ingresos_comprobantes=ingresos_comprobantes,
+			propinas=propinas,
 			initial_receipts=[
 				_comprobante_payload(item, receipt_edit_metadata.get(item.id_comprobante))
 				for item in initial_receipt_items
@@ -7260,7 +7385,7 @@ def create_app():
 	def _report_metrics(arqueo, gastos):
 		total_ingresos = sum(_safe_float(getattr(arqueo, field), 0.0) for field in ('pos_tarjetas', 'yape', 'plin', 'efectivo'))
 		gastos_total = sum(_safe_float(item.get('monto'), 0.0) for item in gastos) + _detailed_expenses_total(arqueo.id_arqueo)
-		subtotal = total_ingresos + gastos_total
+		subtotal = total_ingresos + gastos_total - resumen_propinas(arqueo.id_arqueo)['pendiente']
 		operativo = subtotal - _safe_float(arqueo.monto_inicial, 0.0)
 		diferencia = operativo - _safe_float(arqueo.venta_sistema, 0.0)
 		return total_ingresos, gastos_total, subtotal, operativo, diferencia
@@ -7550,6 +7675,16 @@ def create_app():
 		ws_expenses = wb.create_sheet('Gastos')
 		ws_channels = wb.create_sheet('Ingresos por Canal')
 		ws_audit = wb.create_sheet('Auditoria')
+		ws_tips = wb.create_sheet('Propinas')
+		ws_tips.append(['ID Propina', 'ID Arqueo', 'Fecha', 'Sede', 'Turno', 'Tipo', 'Monto',
+			'Cobrada por', 'Mesero', 'Comprobante', 'Entregada en efectivo', 'Entregado por', 'Fecha de entrega'])
+		for arqueo, sede, turno, usuario in rows:
+			for tip in ArqueoPropina.query.filter_by(id_arqueo=arqueo.id_arqueo).order_by(ArqueoPropina.id_propina):
+				ws_tips.append([tip.id_propina, arqueo.id_arqueo, arqueo.fecha,
+					sede.nombre_sede if sede else '', turno.nombre_turno if turno else arqueo.id_turno,
+					tip.tipo, float(tip.monto), tip.medio_pago, tip.mesero, tip.comprobante,
+					'Sí' if tip.entregada else 'No (pendiente)', tip.entregado_por or '', tip.entregado_en])
+		ws_tips.freeze_panes = 'A2'
 		ws_week = wb.create_sheet('Comparativo Semanal')
 		ws_month = wb.create_sheet('Comparativo Mensual')
 		dark_fill = PatternFill('solid', fgColor='263238')
@@ -7614,6 +7749,7 @@ def create_app():
 			'Total Operativo', 'Efectivo a entregar (recomendado)', 'Efectivo entregado (real)',
 			'Efectivo en caja (recomendado)', 'Efectivo en caja (real)',
 			'Diferencia Efectivo Dejado', 'Diferencia vs Sistema', 'Observaciones',
+			'Propinas total', 'Propinas entregadas', 'Propinas pendientes', 'Comprobantes netos', 'Efectivo neto',
 		]
 		ws_detail.append(detail_headers)
 		for index, (arqueo, sede, turno, usuario, gastos, metrics) in enumerate(prepared, 2):
@@ -7629,6 +7765,11 @@ def create_app():
 				efectivo_entregado_recomendado, efectivo_entregado_real, efectivo_dejado_recomendado,
 				efectivo_dejado_real, diferencia_efectivo_dejado, diferencia_item,
 				arqueo.observaciones or '',
+				resumen_propinas(arqueo.id_arqueo)['total'],
+				resumen_propinas(arqueo.id_arqueo)['entregada'],
+				resumen_propinas(arqueo.id_arqueo)['pendiente'],
+				_detailed_income_total(arqueo.id_arqueo) - resumen_propinas(arqueo.id_arqueo)['total'],
+				_safe_float(arqueo.efectivo) - _safe_float(arqueo.monto_inicial),
 			])
 		ws_detail.freeze_panes = 'A2'
 		ws_detail.auto_filter.ref = f'A1:U{max(ws_detail.max_row, 2)}'
@@ -7649,7 +7790,7 @@ def create_app():
 			audit_rows = ArqueoCajaHistorial.query.filter(ArqueoCajaHistorial.id_arqueo.in_([item[0].id_arqueo for item in prepared])).order_by(ArqueoCajaHistorial.fecha_hora.asc()).all()
 			for log in audit_rows: ws_audit.append([log.id_historial, log.fecha_hora, log.usuario_id, log.tipo_evento, log.campo_o_seccion_afectada or log.accion, log.valor_anterior, log.valor_nuevo])
 
-		for sheet in (ws_detail, ws_expenses, ws_channels, ws_audit):
+		for sheet in (ws_detail, ws_expenses, ws_channels, ws_audit, ws_tips):
 			for cell in sheet[1]: cell.font = Font(bold=True, color='FFFFFF'); cell.fill = dark_fill
 			for cell in sheet[1]: sheet.column_dimensions[cell.column_letter].width = max(14, min(34, len(str(cell.value)) + 3))
 		ws_week.append([
@@ -7716,7 +7857,7 @@ def create_app():
 				cell.number_format = money_fmt
 		# Usar filtros normales en lugar de tablas estructuradas para mantener
 		# compatibilidad con Excel y evitar reparaciones del libro descargado.
-		for sheet in (ws_detail, ws_expenses, ws_channels, ws_audit, ws_week, ws_month, ws_operativos):
+		for sheet in (ws_detail, ws_expenses, ws_channels, ws_audit, ws_tips, ws_week, ws_month, ws_operativos):
 			if sheet.max_row >= 2 and sheet.max_column >= 1:
 				sheet.auto_filter.ref = f'A1:{sheet.cell(sheet.max_row, sheet.max_column).coordinate}'
 		buffer = BytesIO(); wb.save(buffer); buffer.seek(0)
@@ -7773,7 +7914,8 @@ def create_app():
 				'Tarjeta', 'Yape', 'Plin', 'Efectivo', 'Total efectivo contado',
 				'Efectivo a entregar (recomendado)', 'Efectivo entregado (real)',
 				'Efectivo en caja (recomendado)', 'Efectivo en caja (real)',
-				'Diferencia Efectivo Dejado', 'Gastos (JSON)', 'Observaciones'
+				'Diferencia Efectivo Dejado', 'Gastos (JSON)', 'Observaciones',
+				'Propinas total', 'Propinas entregadas', 'Propinas pendientes', 'Venta Calculada', 'Comprobantes netos', 'Propinas detalle'
 			]
 			ws.append(headers)
 			for arqueo, sede, turno, usuario in items:
@@ -7799,6 +7941,12 @@ def create_app():
 					_safe_float(getattr(arqueo, 'diferencia_efectivo_dejado', 0.0), 0.0),
 					(arqueo.gastos_json or ''),
 					(arqueo.observaciones or ''),
+					resumen_propinas(arqueo.id_arqueo)['total'],
+					resumen_propinas(arqueo.id_arqueo)['entregada'],
+					resumen_propinas(arqueo.id_arqueo)['pendiente'],
+					_report_metrics(arqueo, _safe_json_list(arqueo.gastos_json))[3],
+					_detailed_income_total(arqueo.id_arqueo) - resumen_propinas(arqueo.id_arqueo)['total'],
+					json.dumps(resumen_propinas(arqueo.id_arqueo)['items'], ensure_ascii=False),
 				])
 
 		buffer = BytesIO()

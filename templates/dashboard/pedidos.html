@@ -5,9 +5,9 @@
 	<header class="p29-orders-heading">
 		<div>
 			<h1>Pedidos</h1>
-			<p>Control de despacho por sede y turno</p>
+			<p>Control de despacho por sede y turno · Central de Almacén</p>
 		</div>
-		<span class="p29-orders-control-badge">Control de Turnos</span>
+		<span class="p29-orders-control-badge"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-users"></use></svg>Control de Turnos</span>
 	</header>
 
 	<div class="p29-orders-layout">
@@ -27,7 +27,7 @@
 				<span class="p29-orders-count">{{ order_counts.pending }} Pend. / {{ order_counts.done }} Hechos</span>
 			</div>
 
-			<div class="p29-orders-rule">Regla activa: 1 lista por sede y turno</div>
+			<div class="p29-orders-rule"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-lock"></use></svg>Regla activa: 1 lista por sede y turno</div>
 			<div class="p29-orders-legend">
 				<span><i class="p29-legend-pending"></i>Pendiente</span>
 				<span><i class="p29-legend-done"></i>Realizado</span>
@@ -37,19 +37,21 @@
 				{% for group in turno_groups %}
 				<section class="p29-orders-shift">
 					<div class="p29-orders-shift-title">
-						<h3>{{ group.label }}</h3>
+						<h3><svg class="ui-icon" aria-hidden="true"><use href="{{ '#p29-icon-sun' if 'MAÑANA' in group.label.upper() else '#p29-icon-moon' }}"></use></svg>{{ group.label }}</h3>
 						<span>{{ group.rows|length }} sedes</span>
 					</div>
 					<div class="p29-orders-shift-items">
 						{% for pedido, sede, turno in group.rows %}
 						{% set is_done = pedido.estado_general in ['Enviado', 'Finalizado', 'Recibido', 'Despachado'] %}
 						<a class="p29-order-card{% if is_done %} is-done{% endif %}{% if selected_pedido and selected_pedido.id_pedido == pedido.id_pedido %} is-selected{% endif %}"
+							data-pedido-id="{{ pedido.id_pedido }}"
 							href="{{ url_for('pedidos', pedido_id=pedido.id_pedido, sede=requested_site) }}"
 							aria-current="{{ 'true' if selected_pedido and selected_pedido.id_pedido == pedido.id_pedido else 'false' }}">
 							<span class="p29-order-card-top">
 								<strong>{{ (sede.nombre_sede if sede else 'Sede sin asignar')|upper }}</strong>
 								<em>{{ 'Realizado' if is_done else pedido.estado_general }}</em>
 							</span>
+							<span class="p29-order-card-progress" aria-hidden="true"></span>
 							<span class="p29-order-card-bottom">
 								<span>Lista #{{ pedido.id_pedido }}</span>
 								{% if pedido.creado_en %}
@@ -86,9 +88,9 @@
 							<label class="sr-only" for="pedido-print-format">Formato de impresión</label>
 							<select id="pedido-print-format" name="formato" aria-label="Formato de impresión">
 								<option value="A4">A4</option>
-								<option value="80mm">Ticket 80mm</option>
+								<option value="80mm" selected>Ticket 80mm</option>
 							</select>
-							<button type="submit" class="p29-orders-print-button">Imprimir</button>
+							<button type="submit" class="p29-orders-print-button"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-printer"></use></svg><span>Imprimir</span></button>
 						</form>
 						{% if can_update and not is_readonly and selected_pedido.estado_general in ['Borrador', 'Pendiente'] %}
 						<form method="POST" class="pedidos-send-form pedidos-auto-form">
@@ -96,7 +98,7 @@
 							<input type="hidden" name="action" value="mark_sent">
 							<input type="hidden" name="id_pedido" value="{{ selected_pedido.id_pedido }}">
 							<input type="hidden" name="scroll_y" value="0">
-							<button type="submit" class="p29-orders-confirm-button">Confirmar Despacho</button>
+							<button type="submit" class="p29-orders-confirm-button"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-check"></use></svg><span>Confirmar Despacho</span></button>
 						</form>
 						{% endif %}
 					</div>
@@ -104,7 +106,7 @@
 
 				<div class="p29-orders-audit-grid">
 					<article class="p29-audit-upload">
-						<strong>Fecha y Hora Exacta de Subida</strong>
+						<strong><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-clock"></use></svg>Fecha y Hora Exacta de Subida</strong>
 						{% if selected_uploaded_at %}
 						<time datetime="{{ selected_uploaded_at.isoformat() }}">{{ selected_uploaded_display }}</time>
 						<small>Registrado automáticamente en servidor</small>
@@ -114,7 +116,7 @@
 						{% endif %}
 					</article>
 					<article class="p29-audit-user">
-						<strong>Último Usuario en Modificar esta Sede</strong>
+						<strong><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-user"></use></svg>Último Usuario en Modificar esta Sede</strong>
 						<b>{{ selected_actor_name or 'Usuario no registrado' }}{% if selected_actor_role %} ({{ selected_actor_role }}){% endif %}</b>
 						<small>
 							{% if selected_last_updated_at %}
@@ -136,7 +138,7 @@
 						<span class="p29-orders-progress" id="items-progress">0/0 marcados</span>
 					</div>
 					{% if selected_items and can_update and not is_readonly %}
-					<button type="button" class="p29-orders-toggle-all" id="pedido-toggle-all">Marcar / Desmarcar todos</button>
+					<button type="button" class="p29-orders-toggle-all" id="pedido-toggle-all"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-check-square"></use></svg><span>Marcar / Desmarcar todos</span></button>
 					{% endif %}
 				</div>
 
@@ -144,7 +146,7 @@
 					{% set category = namespace(previous=none) %}
 					{% for detalle, producto in selected_items %}
 					{% if category.previous != (producto.id_area or 'Sin categoría') %}
-					<h4 class="p29-orders-category">{{ producto.id_area or 'Sin categoría' }}</h4>
+					<h4 class="p29-orders-category"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-package"></use></svg>{{ producto.id_area or 'Sin categoría' }}</h4>
 					{% set category.previous = producto.id_area or 'Sin categoría' %}
 					{% endif %}
 					{% set qty_envio = detalle.cantidad_entregada if (detalle.cantidad_entregada or 0) > 0 else detalle.cantidad_pedida %}
@@ -208,6 +210,6 @@
 		</section>
 	</div>
 </div>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/pedidos.css') }}">
-<script defer src="{{ url_for('static', filename='js/pedidos.js', v='20261216-1') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pedidos.css', v='20261217-2') }}">
+<script defer src="{{ url_for('static', filename='js/pedidos.js', v='20261217-2') }}"></script>
 {% endblock %}

@@ -451,6 +451,28 @@ class ArqueoCaja(db.Model):
 	)
 
 
+class ArqueoPropina(db.Model):
+	__tablename__ = 'arqueo_propinas'
+	id_propina = db.Column(db.Integer, primary_key=True)
+	id_arqueo = db.Column(db.Integer, db.ForeignKey('arqueo_caja.id_arqueo'), nullable=False, index=True)
+	tipo = db.Column(db.String(10), nullable=False, default='PROPINA')
+	client_uuid = db.Column(db.String(36), nullable=False, unique=True)
+	monto = db.Column(db.Numeric(12, 2), nullable=False)
+	medio_pago = db.Column(db.String(10), nullable=False)
+	mesero = db.Column(db.String(120), nullable=False)
+	comprobante = db.Column(db.String(80), nullable=False)
+	entregada = db.Column(db.Boolean, nullable=False, default=False)
+	creado_por = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'), nullable=False)
+	creado_en = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+	entregado_por = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'))
+	entregado_en = db.Column(db.DateTime)
+	__table_args__ = (
+		db.CheckConstraint("tipo = 'PROPINA'", name='ck_propina_tipo'),
+		db.CheckConstraint('monto > 0', name='ck_propina_monto'),
+		db.CheckConstraint("medio_pago IN ('tarjeta', 'yape', 'plin')", name='ck_propina_medio'),
+	)
+
+
 class ArqueoCajaHistorial(db.Model):
 	__tablename__ = 'arqueo_caja_historial'
 	id_historial = db.Column(db.Integer, primary_key=True)

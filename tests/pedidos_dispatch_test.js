@@ -13,7 +13,8 @@ async function scenario(rejectSend, blockedArqueo = false) {
     <button type="button" data-qty-step="-1">-</button><input class="pedidos-line-qty" name="cantidad_entregada" value="2" type="number">
     <button type="button" data-qty-step="1">+</button>
     <span class="pedido-line-meta">kg | pedido: 2</span><span class="pedido-line-status muted">No enviado</span></form>`;
-  const dom = new JSDOM(`<main><section class="pedidos-detail-card" data-pedido-id="865"><button id="pedido-toggle-all">Marcar todos</button>${line(1)}${line(2)}
+  const dom = new JSDOM(`<main><a class="p29-order-card" data-pedido-id="865"><span class="p29-order-card-progress"></span></a>
+    <section class="pedidos-detail-card" data-pedido-id="865"><button id="pedido-toggle-all">Marcar todos</button>${line(1)}${line(2)}
     <form method="POST" class="pedidos-send-form pedidos-auto-form"><input type="hidden" name="action" value="mark_sent">
     <input type="hidden" name="id_pedido" value="865"><button>Enviar</button></form></section></main>`,
     {url: 'https://example.test/pedidos?pedido_id=865', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc});
@@ -74,6 +75,11 @@ async function scenario(rejectSend, blockedArqueo = false) {
   const sendForm = d.querySelector('.pedidos-send-form');
   sendForm.dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
   await tick(); await tick();
+  const orderCard = d.querySelector('.p29-order-card');
+  assert(orderCard.classList.contains('is-processing'), 'The matching list card shows progress while dispatch is in flight');
+  assert.equal(orderCard.getAttribute('aria-busy'), 'true');
+  assert.match(orderCard.querySelector('.p29-order-card-progress').textContent, /Confirmando despacho/);
+  assert.match(sendForm.querySelector('button').textContent, /Confirmando despacho/);
   w.dispatchEvent(new w.CustomEvent('p29-synced', {detail: {changes: []}}));
   await stream.onmessage({data: JSON.stringify({module: 'pedidos', source: 'another-client'}), lastEventId: '1'});
   assert.equal(navigation.length, 0, 'Neither sync nor SSE may reload while dispatch is awaiting confirmation');
@@ -84,6 +90,9 @@ async function scenario(rejectSend, blockedArqueo = false) {
   acknowledge(); await tick(); await tick();
   if (rejectSend) {
     assert.equal(navigation.length, 0); assert.equal(sendForm.querySelector('button').disabled, false);
+    assert(!orderCard.classList.contains('is-processing'), 'A rejected dispatch clears the card progress state');
+    assert.equal(orderCard.getAttribute('aria-busy'), 'false');
+    assert.equal(sendForm.querySelector('button').textContent, 'Confirmar Despacho');
     assert.equal(checks[1].checked, true); assert.equal(quantities[1].value, '7');
     assert(w.localStorage.getItem('p29-dispatch:warehouse:865'));
     assert.match(d.querySelector('#sync-validation').textContent, /Stock insuficiente/);

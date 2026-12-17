@@ -22,9 +22,9 @@
 
 body {
 	margin: 0;
-	font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+	font-family: "Poppins", sans-serif;
 	background: var(--bg);
-	color: #111;
+	color: var(--negro-carbon);
 }
 
 :root {
@@ -399,7 +399,9 @@ body {
 
 .inventory-kpi-card {
 	display: grid;
-	gap: 4px;
+	gap: var(--space-8);
+	min-width: 0;
+	padding: var(--space-16);
 }
 
 .inventory-kpi-card strong {
@@ -408,18 +410,18 @@ body {
 }
 
 .inventory-kpi-card.warn {
-	border-color: rgba(217, 119, 6, 0.5);
-	background: rgba(255, 251, 235, 0.9);
+	border-color: rgba(229, 199, 127, 0.8);
+	background: rgba(229, 199, 127, 0.12);
 }
 
 .inventory-kpi-card.danger {
-	border-color: rgba(185, 28, 28, 0.45);
-	background: rgba(254, 242, 242, 0.9);
+	border-color: rgba(180, 35, 24, 0.35);
+	background: rgba(180, 35, 24, 0.06);
 }
 
 .inventory-kpi-card.ok {
-	border-color: rgba(22, 101, 52, 0.35);
-	background: rgba(240, 253, 244, 0.9);
+	border-color: rgba(22, 128, 60, 0.3);
+	background: rgba(22, 128, 60, 0.06);
 }
 
 .inventory-alert-card .inventory-table-wrap.compact {
@@ -539,7 +541,7 @@ form button {
 	min-height: 100vh;
 	display: grid;
 	place-items: center;
-	font-family: "Poppins", "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+	font-family: "Poppins", sans-serif;
 	background:
 		linear-gradient(135deg, rgba(30, 30, 30, 0.58) 0%, rgba(45, 45, 45, 0.52) 100%),
 		url('../img/fondo.png') center/cover no-repeat fixed;
@@ -589,7 +591,7 @@ form button {
 	font-size: 24px;
 	color: var(--negro-carbon);
 	font-weight: 700;
-	font-family: "Orbitron", "Poppins", sans-serif;
+	font-family: "Poppins", sans-serif;
 	letter-spacing: 0.5px;
 }
 
@@ -679,7 +681,7 @@ form button {
 }
 
 .login-form button:active {
-	transform: translateY(0);
+	transform: scale(0.97);
 }
 
 .login-form .password-toggle {
@@ -714,7 +716,7 @@ form button {
 }
 
 .login-form .password-toggle:active {
-	transform: translateY(-50%);
+	transform: translateY(-50%) scale(0.97);
 }
 
 .login-form .alert {
@@ -2339,8 +2341,8 @@ form button {
 }
 
 .icon-edit {
-	color: #1d4ed8;
-	border-color: #1d4ed8;
+	color: var(--p29-ink);
+	border-color: var(--p29-ink);
 }
 
 .icon-delete {
@@ -2402,7 +2404,7 @@ form button {
 body {
 	background: var(--blanco-humo);
 	color: var(--negro-carbon);
-	font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+	font-family: "Poppins", sans-serif;
 }
 
 body:not(.login-page) {
@@ -3576,13 +3578,13 @@ input,
 select,
 textarea,
 button {
-	font-family: "Poppins", "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+	font-family: "Poppins", sans-serif;
 }
 
 .quick-product-search,
 input[name="responsable"][type="search"] { width: 100%; min-height: 40px; margin: 0 0 7px; padding: 9px 12px; border: 1px solid #d6dbe3; border-radius: 8px; background: #fff; color: #1f2937; font-size: 13px; transition: border-color .15s ease, box-shadow .15s ease; }
 .quick-product-search:focus,
-input[name="responsable"][type="search"]:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .14); outline: none; }
+input[name="responsable"][type="search"]:focus { border-color: var(--p29-accent); box-shadow: 0 0 0 3px rgba(229, 199, 127, .3); outline: none; }
 .loss-form input[type="search"] { margin-bottom: 0; }
 .module-scope-picker select,
 .filter-form select,
@@ -3644,7 +3646,7 @@ input[name="responsable"][type="search"]:focus { border-color: #2563eb; box-shad
 	max-width: none;
 	max-height: none;
 	margin: 0;
-	padding: 20px;
+	padding: var(--space-16);
 	border: 0;
 	background: transparent;
 	color: inherit;
@@ -3661,7 +3663,7 @@ input[name="responsable"][type="search"]:focus { border-color: #2563eb; box-shad
 .arqueo-modal-backdrop {
 	position: absolute;
 	inset: 0;
-	background: rgba(16, 24, 40, .62);
+	background: rgba(51, 51, 51, .52);
 }
 
 .arqueo-modal-panel {
@@ -3669,11 +3671,11 @@ input[name="responsable"][type="search"]:focus { border-color: #2563eb; box-shad
 	width: min(540px, 100%);
 	max-height: min(90vh, 760px);
 	overflow: auto;
-	padding: 24px;
-	border: 1px solid #e4e7ec;
-	border-radius: 18px;
-	background: #fff;
-	box-shadow: 0 24px 64px rgba(16, 24, 40, .24);
+	padding: var(--space-16);
+	border: 1px solid var(--p29-border);
+	border-radius: var(--radius-32);
+	background: var(--p29-surface);
+	box-shadow: 0 16px 48px rgba(51, 51, 51, .2);
 }
 
 .receipt-camera-panel {
@@ -3905,23 +3907,25 @@ input[name="responsable"][type="search"]:focus { border-color: #2563eb; box-shad
 }
 
 .receipt-detail-total span {
-	color: #175cd3;
+	color: var(--p29-ink);
 	font-weight: 700;
 }
 
 .arqueo-comparison-grid {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 14px;
-	margin-top: 14px;
+	gap: var(--space-16);
+	margin-top: var(--space-16);
 }
 
 .arqueo-comparison-card {
-	border-left: 5px solid #c43232;
-}
-
-.arqueo-comparison-receipts {
-	border-left-color: #16803c;
+	min-width: 0;
+	padding: var(--space-16);
+	border: 1px solid var(--p29-border);
+	border-left: 4px solid var(--p29-accent);
+	border-radius: var(--radius-16);
+	background: var(--p29-surface);
+	box-shadow: 0 2px 8px rgba(51, 51, 51, 0.05);
 }
 
 .arqueo-comparison-card h3 {
@@ -3930,16 +3934,16 @@ input[name="responsable"][type="search"]:focus { border-color: #2563eb; box-shad
 
 .arqueo-comparison-card dl {
 	display: grid;
-	gap: 8px;
+	gap: var(--space-8);
 	margin: 0;
 }
 
 .arqueo-comparison-card dl > div {
 	display: flex;
 	justify-content: space-between;
-	gap: 12px;
-	padding-bottom: 8px;
-	border-bottom: 1px solid #eaecf0;
+	gap: var(--space-8);
+	padding-bottom: var(--space-8);
+	border-bottom: 1px solid var(--p29-border);
 }
 
 .arqueo-comparison-card dt {
@@ -3953,22 +3957,39 @@ input[name="responsable"][type="search"]:focus { border-color: #2563eb; box-shad
 }
 
 .arqueo-comparison-card .pos-reference {
-	color: #175cd3;
+	color: var(--p29-ink);
 }
 
-.comparison-result.is-surplus,
-.arqueo-comparison-operational .comparison-status {
-	color: #b42318;
-}
-
-.comparison-result.is-shortage,
-.arqueo-comparison-receipts .comparison-status {
-	color: #16803c;
+.comparison-result.is-pending,
+.comparison-status.is-pending {
+	color: var(--p29-warning);
 }
 
 .comparison-status {
-	margin: 10px 0 0;
+	margin: var(--space-8) 0 0;
 	font-weight: 700;
+}
+
+@media (max-width: 768px) {
+	.arqueo-comparison-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.arqueo-comparison-card dl > div {
+		flex-wrap: wrap;
+	}
+
+	.arqueo-comparison-card dd {
+		text-align: left;
+	}
+
+	.arqueo-modal {
+		padding: var(--space-16);
+	}
+
+	.arqueo-modal-panel {
+		border-radius: var(--radius-16);
+	}
 }
 
 .ticket-comparison > div {
@@ -4260,8 +4281,8 @@ body.arqueo-page .topbar > .date-box-form {
 }
 
 .comprobante-payment-methods label:has(input:checked) {
-	border-color: #2563eb;
-	box-shadow: 0 0 0 2px rgba(37, 99, 235, .12);
+	border-color: var(--p29-accent);
+	box-shadow: 0 0 0 2px rgba(229, 199, 127, .3);
 	transform: translateY(-2px);
 }
 
@@ -4601,8 +4622,8 @@ body.arqueo-page .topbar > .date-box-form {
 
 .comprobante-suggestions [role="option"]:hover,
 .comprobante-suggestions [role="option"][aria-selected="true"] {
-	background: #eff6ff;
-	color: #175cd3;
+	background: var(--p29-surface-alt);
+	color: var(--p29-ink);
 }
 
 .comprobante-suggestions [role="status"] {
@@ -4653,14 +4674,14 @@ body.arqueo-page .topbar > .date-box-form {
 }
 
 .comprobante-payment-methods label:has(input:checked) {
-	border-color: #2563eb;
-	background: #eff6ff;
+	border-color: var(--p29-accent);
+	background: rgba(229, 199, 127, .2);
 	box-shadow: none;
 	transform: none;
 }
 
 .comprobante-payment-methods label:has(input:focus-visible) {
-	outline: 2px solid #2563eb;
+	outline: 2px solid var(--p29-accent);
 	outline-offset: 2px;
 }
 
@@ -4684,9 +4705,9 @@ body.arqueo-page .topbar > .date-box-form {
 }
 
 .comprobante-operation-field.is-highlighted input {
-	border-color: #60a5fa;
-	background: #f5f9ff;
-	box-shadow: 0 0 0 3px rgba(37, 99, 235, .09);
+	border-color: var(--p29-accent);
+	background: rgba(229, 199, 127, .12);
+	box-shadow: 0 0 0 3px rgba(229, 199, 127, .2);
 }
 
 .comprobante-income-note {
@@ -4780,9 +4801,9 @@ body.arqueo-page .topbar > .date-box-form {
 
 .comprobante-drop-zone.is-dragging,
 .comprobante-drop-zone:focus-visible {
-	border-color: #2563eb;
-	background: #eff6ff;
-	color: #175cd3;
+	border-color: var(--p29-accent);
+	background: rgba(229, 199, 127, .2);
+	color: var(--p29-ink);
 	outline: none;
 }
 
@@ -5190,7 +5211,7 @@ body.arqueo-page .topbar > .date-box-form {
 		border-radius: 0 !important;
 		box-shadow: none !important;
 		overflow: visible !important;
-		font-family: Arial, Helvetica, sans-serif !important;
+		font-family: "Poppins", sans-serif !important;
 		color: #000 !important;
 	}
 
@@ -5225,7 +5246,7 @@ body.arqueo-page .topbar > .date-box-form {
 		margin: 0 auto !important;
 		padding: 3mm !important;
 		border: 0 !important;
-		font-family: Arial, Helvetica, sans-serif !important;
+		font-family: "Poppins", sans-serif !important;
 		color: #000 !important;
 	}
 
@@ -5386,9 +5407,9 @@ body.arqueo-page .topbar > .date-box-form {
 }
 
 .catalog-tabs [role="tab"][aria-selected="true"] {
-	border-color: #175cd3;
-	background: #eff8ff;
-	color: #1849a9;
+	border-color: var(--p29-accent);
+	background: rgba(229, 199, 127, .2);
+	color: var(--p29-ink);
 }
 
 .catalog-admin-card[hidden],
@@ -5485,7 +5506,7 @@ body.arqueo-page .topbar > .date-box-form {
 @media print {
 	body.print-arqueo.paper-80mm #arqueo-ticket-preview {
 		width: 76mm !important;
-		font-family: Consolas, "Courier New", monospace !important;
+		font-family: "Poppins", sans-serif !important;
 		font-size: 9pt !important;
 		line-height: 1.25 !important;
 	}
@@ -5503,7 +5524,7 @@ body.arqueo-page .topbar > .date-box-form {
 
 	body.print-arqueo.paper-58mm #arqueo-ticket-preview {
 		width: 54mm !important;
-		font-family: Consolas, "Courier New", monospace !important;
+		font-family: "Poppins", sans-serif !important;
 		font-size: 8pt !important;
 		line-height: 1.2 !important;
 	}
@@ -5815,15 +5836,15 @@ body.arqueo-page .topbar > .date-box-form {
 }
 
 #arqueo-ticket-preview .is-exact {
-	color: #16803c;
+	color: var(--p29-success);
 }
 
 #arqueo-ticket-preview .is-shortage {
-	color: #b42318;
+	color: var(--p29-danger);
 }
 
 #arqueo-ticket-preview .is-surplus {
-	color: #6941c6;
+	color: var(--p29-info);
 }
 
 #arqueo-ticket-preview #ticket-observaciones {
@@ -5833,17 +5854,22 @@ body.arqueo-page .topbar > .date-box-form {
 
 .comparison-result.is-exact,
 .comparison-status.is-exact {
-	color: #16803c;
+	color: var(--p29-success);
 }
 
 .comparison-result.is-shortage,
 .comparison-status.is-shortage {
-	color: #b42318;
+	color: var(--p29-danger);
 }
 
 .comparison-result.is-surplus,
 .comparison-status.is-surplus {
-	color: #6941c6;
+	color: var(--p29-info);
+}
+
+.comparison-result.is-pending,
+.comparison-status.is-pending {
+	color: var(--p29-warning);
 }
 
 .audit-edit-marker {
@@ -5866,7 +5892,7 @@ body.arqueo-page .topbar > .date-box-form {
 }
 
 .audit-user-role.role-admin-general {
-	color: #175cd3;
+	color: var(--p29-ink);
 }
 
 .audit-user-role.role-cashier {
