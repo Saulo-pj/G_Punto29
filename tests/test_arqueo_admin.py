@@ -521,12 +521,17 @@ class TestArqueoAdmin(unittest.TestCase):
         function = self.template.split('function canEditStage(stage) {', 1)[1].split('function updateStagePanels', 1)[0]
         self.run_js("""
             const assert = require('node:assert/strict');
-            let canInsert=true, canUpdate=false, editingStage=null, activeStage=3, closureClosed=false, isAdminGeneral=false, isReadOnly=false;
+            let canInsert=true, canUpdate=false, canCompleteSharedClosure=false, editingStage=null, activeStage=3, closureClosed=false, isAdminGeneral=false, isReadOnly=false;
             function canEditStage(stage) {""" + function + """
             assert.equal(canEditStage(2), false);
             assert.equal(canEditStage(3), true);
             isReadOnly=true;
             assert.equal(canEditStage(3), false);
+            canCompleteSharedClosure=true;
+            assert.equal(canEditStage(2), false);
+            assert.equal(canEditStage(3), true);
+            assert.equal(canEditStage(4), false);
+            canCompleteSharedClosure=false;
             isReadOnly=false;
             editingStage=2;
             assert.equal(canEditStage(2), false);

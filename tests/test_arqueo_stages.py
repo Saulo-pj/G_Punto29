@@ -117,9 +117,10 @@ class TestArqueoStages(unittest.TestCase):
         self.assertEqual(len(response.json['item']['line_items']), 50)
         self.assertEqual(response.json['item']['importe'], 50)
 
-    def test_other_cashier_can_view_shared_closure_read_only(self):
+    def test_other_cashier_can_only_complete_shared_closure_audit_and_close(self):
         import uuid
         self.post('apertura', {'monto_inicial': 200})
+        self.post(fields={'efectivo': 500, 'venta_sistema': 320}, stage=2)
         with self.app.app_context():
             db.session.add(Usuario(
                 id_usuario='sala-2', username='sala-2', password_hash='unused',
@@ -134,9 +135,11 @@ class TestArqueoStages(unittest.TestCase):
             'client_uuid': str(uuid.uuid4()), 'fields': fields,
         }, headers={'X-CSRFToken': 'test-token'})
         self.assertEqual(saved.status_code, 201, saved.get_data(as_text=True))
+        self.post('confirmar_operacion')
         other_cashier = self.client_for('sala-2')
         page = other_cashier.get('/arqueo?sede=2&turno=NOCHE')
         self.assertEqual(page.status_code, 200)
+        self.assertIn('var canCompleteSharedClosure = true;', page.get_data(as_text=True))
         receipts = other_cashier.get('/api/arqueo/comprobantes?sede=2&turno=NOCHE')
         self.assertEqual(receipts.status_code, 200, receipts.get_data(as_text=True))
         self.assertEqual(receipts.json['items'][0]['concepto'], 'Venta compartida')
@@ -144,6 +147,33 @@ class TestArqueoStages(unittest.TestCase):
             'client_uuid': str(uuid.uuid4()), 'fields': fields,
         }, headers={'X-CSRFToken': 'test-token'})
         self.assertEqual(rejected_write.status_code, 403)
+        rejected_operation_edit = other_cashier.post(self.url, json={
+            'section': 'partial', 'stage': 2, 'fields': {'efectivo': 510},
+        }, headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(rejected_operation_edit.status_code, 403)
+        for field in ('efectivo_entregado', 'efectivo_dejado_caja_real'):
+            response = other_cashier.post(self.url, json={
+                'section': 'partial', 'stage': 3, 'fields': {field: 0},
+            }, headers={'X-CSRFToken': 'test-token'})
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+            if field == 'efectivo_entregado':
+                duplicate_audit_edit = other_cashier.post(self.url, json={
+                    'section': 'partial', 'stage': 3, 'fields': {field: 10},
+                }, headers={'X-CSRFToken': 'test-token'})
+                self.assertEqual(duplicate_audit_edit.status_code, 403)
+        audit = other_cashier.post(self.url, json={
+            'section': 'confirmar_auditoria', 'stage': 3, 'fields': {},
+        }, headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(audit.status_code, 200, audit.get_data(as_text=True))
+        self.assertEqual(audit.json['active_stage'], 4)
+        close = other_cashier.post(self.url, json={
+            'section': 'confirmar_cierre', 'stage': 4, 'fields': {},
+        }, headers={'X-CSRFToken': 'test-token'})
+        self.assertEqual(close.status_code, 200, close.get_data(as_text=True))
+        self.assertTrue(close.json['closure_complete'])
+        with self.app.app_context():
+            closure = ArqueoCaja.query.one()
+            self.assertEqual(closure.cerrado_por, 'sala-2')
 
     def test_partial_expense_snapshots_preserve_other_ids_for_admin(self):
         self.post('apertura', {'monto_inicial': 200})

@@ -6489,19 +6489,29 @@ def create_app():
 				history = cierre
 				target_sede_id, target_turno_id = cierre.id_sede, cierre.id_turno
 		readonly = _arqueo_readonly(current_user, cierre, selected_date)
-		if request.method == 'POST' and cierre and not is_admin_general and cierre.id_usuario != current_user.id_usuario:
-			abort(403, description='Esta caja pertenece a otro usuario.')
+		try:
+			locked_fields_for_shared_close = set(json.loads(cierre.campos_bloqueados_json or '[]')) if cierre else set()
+		except (TypeError, ValueError):
+			locked_fields_for_shared_close = set()
+		if cierre and cierre.efectivo_entregado_guardado:
+			locked_fields_for_shared_close.add('efectivo_entregado')
+		if cierre and cierre.efectivo_dejado_guardado:
+			locked_fields_for_shared_close.add('efectivo_dejado_caja_real')
+		can_complete_shared_closure = bool(
+			cierre and not is_admin_general and cierre.id_usuario != current_user.id_usuario
+			and not cierre.cerrado_en and not is_historical
+			and _arqueo_active_stage(cierre, is_historical) in (3, 4)
+			and (
+				current_user.can_write('arqueo', 'insert')
+				or current_user.can_write('arqueo', 'update')
+			)
+		)
 		opening_blocker = (
 			_unclosed_arqueo_for_scope(target_sede_id, target_turno_id, selected_date, owner_id=current_user.id_usuario)
 			if request.method == 'GET' and not is_admin_general else None
 		)
 
 		if request.method == 'POST':
-			if readonly:
-				return jsonify(ok=False, message='Este cierre está disponible solo para consulta.'), 409
-			if not current_user.can_write('arqueo', 'update') and not current_user.can_write('arqueo', 'insert'):
-				return jsonify({'ok': False, 'message': 'No tienes permiso para guardar el arqueo.'}), 403
-
 			if request.is_json:
 				payload = request.get_json(silent=True) or {}
 			else:
@@ -6512,6 +6522,24 @@ def create_app():
 				return jsonify({'ok': False, 'message': 'Los campos del arqueo no tienen un formato válido.'}), 400
 			payload.setdefault('fields', {})
 			action = payload.get('section', 'partial')
+			fields = payload['fields']
+			shared_audit_fields = {'efectivo_entregado', 'efectivo_dejado_caja_real'}
+			shared_completion_action = bool(
+				can_complete_shared_closure and (
+					(action == 'partial' and payload.get('stage') == 3 and fields
+						and set(fields).issubset(shared_audit_fields)
+						and not set(fields).intersection(locked_fields_for_shared_close))
+					or (action == 'confirmar_auditoria' and payload.get('stage') == 3)
+					or (action == 'confirmar_cierre' and payload.get('stage') == 4
+						and _arqueo_stage_confirmed(cierre, 3, is_historical))
+				)
+			)
+			if cierre and not is_admin_general and cierre.id_usuario != current_user.id_usuario and not shared_completion_action:
+				abort(403, description='Esta caja pertenece a otro usuario; solo puedes completar la auditoría y el cierre.')
+			if readonly and not shared_completion_action:
+				return jsonify(ok=False, message='Este cierre está disponible solo para consulta.'), 409
+			if not current_user.can_write('arqueo', 'update') and not current_user.can_write('arqueo', 'insert'):
+				return jsonify({'ok': False, 'message': 'No tienes permiso para guardar el arqueo.'}), 403
 			opening_action = request.is_json and action == 'apertura'
 			if opening_action and not is_admin_general:
 				morning = _morning_arqueo_blocker(target_sede_id, target_turno_id, selected_date)
@@ -7006,6 +7034,7 @@ def create_app():
 			is_historical=is_historical,
 			readonly=readonly, history_record_id=history.id_arqueo if history else None,
 			can_switch_site=can_switch_site, can_switch_shift=can_switch_shift,
+			can_complete_shared_closure=can_complete_shared_closure,
 			active_stage=active_stage,
 			selected_stage=selected_stage,
 			etapa_edicion=cierre.etapa_edicion if cierre else None,

@@ -106,6 +106,7 @@ class UsersTest(unittest.TestCase):
         page = client.get('/mermas').text
         self.assertNotIn('session-scope-form', page.split('<aside class="sidebar">', 1)[1].split('</aside>', 1)[0])
         self.assertIn('module-session-scope-form', page)
+        self.assertIn('sidebar-privacy-link', page)
         response = client.post('/sesion/ubicacion', data={
             'csrf_token': 'token', 'id_sede': '2', 'id_turno': 'NOCHE', 'next': '/mermas?area=cocina',
         })

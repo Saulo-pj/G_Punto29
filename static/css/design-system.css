@@ -258,6 +258,16 @@ th,
 	color: var(--p29-accent);
 }
 
+.sidebar .sidebar-privacy-link,
+.sidebar .sidebar-privacy-link:visited {
+	color: var(--p29-canvas);
+}
+
+.sidebar .sidebar-privacy-link:hover,
+.sidebar .sidebar-privacy-link:focus-visible {
+	color: var(--p29-accent);
+}
+
 .ui-icon {
 	display: inline-block;
 	width: 18px;

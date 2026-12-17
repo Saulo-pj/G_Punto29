@@ -167,7 +167,8 @@
 </form>
 {% endif %}
 
-{% if readonly %}<p class="status-pill">Ver cierre · Solo lectura</p>{% endif %}
+{% if can_complete_shared_closure %}<p class="status-pill">Caja compartida · Completa la auditoría para poder cerrar; las etapas anteriores están protegidas.</p>
+{% elif readonly %}<p class="status-pill">Ver cierre · Solo lectura</p>{% endif %}
 
 <ol class="arqueo-progress" aria-label="Navegación por etapas del arqueo">
 	<li id="arqueo-step-opening" data-stage-step="1" class="{% if stage_confirmed[1] %}is-complete{% elif active_stage == 1 %}is-current{% endif %}">
@@ -429,7 +430,7 @@
         <button type="button" class="btn-outline" data-finish-stage-edit="3" hidden>Confirmar cambios de etapa</button>
         <button type="button" class="btn-outline" data-edit-stage="3" hidden>Editar etapa</button>
         {% endif %}
-        {% if can_insert or can_update %}<button type="button" id="arqueo-confirm-audit" hidden>Confirmar Auditoría y continuar</button>{% endif %}
+        {% if can_insert or can_update or can_complete_shared_closure %}<button type="button" id="arqueo-confirm-audit" hidden>Confirmar Auditoría y continuar</button>{% endif %}
 	</div>
 </section>
 
@@ -477,7 +478,7 @@
 		<p id="comparison-receipts-status" class="comparison-status {% if not (cierre and cierre.venta_sistema_guardada) or ingresos_comprobantes <= 0 %}is-pending{% elif diferencia_comprobantes > 0 %}is-surplus{% elif diferencia_comprobantes < 0 %}is-shortage{% else %}is-exact{% endif %}">{% if not (cierre and cierre.venta_sistema_guardada) %}Pendiente · falta registrar la Venta del Sistema{% elif ingresos_comprobantes <= 0 %}No hay comprobantes de ingreso registrados para este turno{% elif diferencia_comprobantes > 0 %}▲ Sobra dinero{% elif diferencia_comprobantes < 0 %}▼ Falta dinero{% else %}✓ Cuadre exacto{% endif %}</p>
 	</section>
 </div>
-{% if can_insert or can_update %}
+{% if can_insert or can_update or can_complete_shared_closure %}
 <div class="arqueo-stage-actions cierre-final-actions">
 	<button type="button" id="arqueo-confirm-close" hidden>Guardar y cerrar arqueo</button>
 </div>
@@ -1454,6 +1455,7 @@ window.p29PropinasConfig = {
 		var canInsert = {{ 'true' if can_insert else 'false' }};
 		var canUpdate = {{ 'true' if can_update else 'false' }};
 		var isReadOnly = {{ 'true' if readonly else 'false' }};
+		var canCompleteSharedClosure = {{ 'true' if can_complete_shared_closure else 'false' }};
 		var aperturaConfirmada = {{ 'true' if apertura_confirmada else 'false' }};
 		var seccionOperativaGuardada = {{ 'true' if cierre and cierre.seccion_1_guardada else 'false' }};
 		var activeStage = {{ active_stage }};
@@ -4029,8 +4031,8 @@ window.p29PropinasConfig = {
 		}
 
 		function canEditStage(stage) {
-			if (!(canInsert || canUpdate)) return false;
-			if (isReadOnly && !isAdminGeneral) return false;
+			if (!(canInsert || canUpdate || canCompleteSharedClosure)) return false;
+			if (isReadOnly && !isAdminGeneral) return canCompleteSharedClosure && stage === 3 && activeStage === 3;
 			if (closureClosed && !isAdminGeneral) return false;
 			if (editingStage === stage) return canUpdate;
 			return editingStage === null && stage === activeStage && activeStage < 4 && !closureClosed;
@@ -4069,6 +4071,10 @@ window.p29PropinasConfig = {
 							return;
 						}
 						if (control.hasAttribute('data-permanent-readonly')) { control.disabled = true; return; }
+						if (canCompleteSharedClosure && stage === 3 && lockedFields.has(control.name)) {
+							control.disabled = true;
+							return;
+						}
 						if (control.hasAttribute('data-legacy-expense')) {
 							var legacyTip = control.closest('[data-is-propina="true"]');
 							control.disabled = Boolean(legacyTip) || !(editable && canUpdate && editingStage === 2);
@@ -4155,8 +4161,8 @@ window.p29PropinasConfig = {
             });
             var closeButton = document.getElementById('arqueo-confirm-close');
 			if (closeButton) closeButton.disabled = !(
-				(canInsert || canUpdate) && selectedStage === 4 && activeStage === 4
-				&& (!isReadOnly || isAdminGeneral)
+            (canInsert || canUpdate || canCompleteSharedClosure) && selectedStage === 4 && activeStage === 4
+            && (!isReadOnly || isAdminGeneral || canCompleteSharedClosure)
 				&& (!closureClosed || isAdminGeneral) && editingStage === null
 			);
 			if (closeButton) closeButton.hidden = closeButton.disabled;
