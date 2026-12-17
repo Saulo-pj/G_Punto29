@@ -354,6 +354,9 @@ class ChecklistPedido(db.Model):
 	id_turno = db.Column(db.String(20), db.ForeignKey('turnos.id_turno'))
 	id_usuario = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'))
 	fecha = db.Column(db.DateTime, default=datetime.utcnow)
+	creado_en = db.Column(db.DateTime, default=datetime.utcnow)
+	actualizado_en = db.Column(db.DateTime)
+	id_ultimo_usuario = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'))
 	estado_general = db.Column(db.String(20), default='Pendiente')  # Pendiente, Enviado, Recibido
 
 

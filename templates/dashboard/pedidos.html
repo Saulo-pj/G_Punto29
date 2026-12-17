@@ -1,100 +1,213 @@
 {% extends 'base.html' %}
 {% block title %}Pedidos{% endblock %}
 {% block content %}
-<h1>Pedidos</h1>
-
-<div class="pedidos-layout">
-	<section class="pedidos-list-card">
-		<h3>Listas pendientes</h3>
-		<div class="pedidos-list-scroll">
-			{% for pedido, sede, turno in pedido_rows %}
-			<a class="pedido-item {% if selected_pedido and selected_pedido.id_pedido == pedido.id_pedido %}active{% endif %}" href="{{ url_for('pedidos', pedido_id=pedido.id_pedido, sede=requested_site) }}">
-				<strong>Lista #{{ pedido.id_pedido }}</strong>
-				<span>{{ pedido.fecha.strftime('%d/%m/%Y') if pedido.fecha else '-' }} / {{ sede.nombre_sede if sede else '-' }} / {{ turno_labels.get(pedido.id_pedido) or '-' }}</span>
-				<em>{{ pedido.estado_general }}</em>
-			</a>
-			{% else %}
-			<p class="muted">No hay listas.</p>
-			{% endfor %}
+<div class="p29-orders-page">
+	<header class="p29-orders-heading">
+		<div>
+			<h1>Pedidos</h1>
+			<p>Control de despacho por sede y turno</p>
 		</div>
-	</section>
+		<span class="p29-orders-control-badge">Control de Turnos</span>
+	</header>
 
-	<section class="pedidos-detail-card" {% if selected_pedido %}data-pedido-id="{{ selected_pedido.id_pedido }}" data-estado="{{ selected_pedido.estado_general }}"{% endif %}>
-		{% if selected_pedido %}
-		<div class="pedidos-detail-head" data-sede="{{ selected_sede_nombre or '' }}" data-turno="{{ selected_turno_nombre or '' }}">
-			<h3>Pedido #{{ selected_pedido.id_pedido }}</h3>
-			<span class="status-pill {% if selected_pedido.estado_general == 'Enviado' %}info{% elif selected_pedido.estado_general == 'Pendiente' %}warn{% endif %}">{{ 'Confirmado por Almacén' if selected_pedido.estado_general == 'Enviado' else selected_pedido.estado_general }}</span>
-			<form class="pedidos-detail-actions" method="GET" action="{{ url_for('imprimir_pedido', id_pedido=selected_pedido.id_pedido) }}" target="_blank">
-				<select name="formato" title="Formato de impresión">
-					<option value="A4">A4</option>
-					<option value="80mm">Ticket 80mm</option>
-				</select>
-				<button type="submit" class="btn-outline">Imprimir lista</button>
-			</form>
-		</div>
-		<p class="muted">Ajusta cantidad de envío (por defecto sale la pedida) y marca checkbox por línea.</p>
-
-		<div class="pedidos-lines">
-			{% set category = namespace(previous=none) %}
-			{% for detalle, producto in selected_items %}
-			{% if category.previous != (producto.id_area or 'Sin categoría') %}
-			<h4 class="category-subtitle">{{ producto.id_area or 'Sin categoría' }}</h4>
-			{% set category.previous = producto.id_area or 'Sin categoría' %}
-			{% endif %}
-			{% set qty_envio = detalle.cantidad_entregada if (detalle.cantidad_entregada or 0) > 0 else detalle.cantidad_pedida %}
-			{% set qty_pedida_text = '%g'|format(detalle.cantidad_pedida or 0) %}
-			{% set qty_envio_text = '%g'|format(qty_envio or 0) %}
-			{% set qty_enviada_text = '%g'|format(detalle.cantidad_entregada or 0) %}
-			<form method="POST" class="pedido-line-form pedidos-auto-form">
-				<input type="hidden" name="action" value="save_dispatch_line">
-				<input type="hidden" name="pedido_id" value="{{ selected_pedido.id_pedido }}">
-				<input type="hidden" name="id_detalle" value="{{ detalle.id_detalle }}">
-				<input type="hidden" name="scroll_y" value="0">
-				<label class="pedido-line-left">
-					<input class="pedidos-line-check" type="checkbox" name="enviar_linea" {% if not can_update or selected_pedido.estado_general in ['Enviado', 'Finalizado'] %}disabled{% endif %} {% if (detalle.cantidad_entregada or 0) > 0 %}checked{% endif %}>
-					<span class="pedido-line-text">
-						<strong class="pedido-line-name">{{ producto.nombre_producto }}</strong>
-						<small>Destino: {{ detalle.area_destino|title }} · Solicitó: {{ detalle.rol_solicitante|role_label }}</small>
-						<small class="pedido-line-meta">{{ producto.unidad or 'unidad' }} | pedido: {{ qty_pedida_text }}</small>
-						{% if (detalle.cantidad_entregada or 0) > 0 and detalle.estado_sede == 'Recibido' %}
-						<small class="pedido-line-status ok">Cocina confirmo recepcion: {{ qty_enviada_text }}</small>
-						{% elif (detalle.cantidad_entregada or 0) > 0 %}
-						<small class="pedido-line-status warn">Enviado a cocina: {{ qty_enviada_text }} (sin confirmar)</small>
+	<div class="p29-orders-layout">
+		<aside class="p29-orders-list-card">
+			<div class="p29-orders-list-heading">
+				<h2>Sedes por Turno</h2>
+				{% set order_counts = namespace(pending=0, done=0) %}
+				{% for group in turno_groups %}
+					{% for pedido, sede, turno in group.rows %}
+						{% if pedido.estado_general in ['Enviado', 'Finalizado', 'Recibido', 'Despachado'] %}
+							{% set order_counts.done = order_counts.done + 1 %}
 						{% else %}
-						<small class="pedido-line-status muted">No enviado</small>
+							{% set order_counts.pending = order_counts.pending + 1 %}
 						{% endif %}
-					</span>
-				</label>
-				<div class="pedido-line-right">
-					<input class="pedidos-line-qty" type="number" step="0.01" min="0" name="cantidad_entregada" {% if not can_update or selected_pedido.estado_general in ['Enviado', 'Finalizado'] %}disabled{% endif %} value="{{ qty_envio_text }}">
+					{% endfor %}
+				{% endfor %}
+				<span class="p29-orders-count">{{ order_counts.pending }} Pend. / {{ order_counts.done }} Hechos</span>
+			</div>
+
+			<div class="p29-orders-rule">Regla activa: 1 lista por sede y turno</div>
+			<div class="p29-orders-legend">
+				<span><i class="p29-legend-pending"></i>Pendiente</span>
+				<span><i class="p29-legend-done"></i>Realizado</span>
+			</div>
+
+			<div class="p29-orders-shifts">
+				{% for group in turno_groups %}
+				<section class="p29-orders-shift">
+					<div class="p29-orders-shift-title">
+						<h3>{{ group.label }}</h3>
+						<span>{{ group.rows|length }} sedes</span>
+					</div>
+					<div class="p29-orders-shift-items">
+						{% for pedido, sede, turno in group.rows %}
+						{% set is_done = pedido.estado_general in ['Enviado', 'Finalizado', 'Recibido', 'Despachado'] %}
+						<a class="p29-order-card{% if is_done %} is-done{% endif %}{% if selected_pedido and selected_pedido.id_pedido == pedido.id_pedido %} is-selected{% endif %}"
+							href="{{ url_for('pedidos', pedido_id=pedido.id_pedido, sede=requested_site) }}"
+							aria-current="{{ 'true' if selected_pedido and selected_pedido.id_pedido == pedido.id_pedido else 'false' }}">
+							<span class="p29-order-card-top">
+								<strong>{{ (sede.nombre_sede if sede else 'Sede sin asignar')|upper }}</strong>
+								<em>{{ 'Realizado' if is_done else pedido.estado_general }}</em>
+							</span>
+							<span class="p29-order-card-bottom">
+								<span>Lista #{{ pedido.id_pedido }}</span>
+								{% if pedido.creado_en %}
+								<time datetime="{{ pedido.creado_en.isoformat() }}">{{ pedido.creado_en|peru_datetime(true) }}</time>
+								{% else %}
+								<time>Hora no registrada · {{ pedido.fecha.strftime('%d/%m/%Y') if pedido.fecha else 'Sin fecha' }}</time>
+								{% endif %}
+							</span>
+						</a>
+						{% else %}
+						<p class="p29-orders-empty">Sin listas para este turno.</p>
+						{% endfor %}
+					</div>
+				</section>
+				{% endfor %}
+			</div>
+		</aside>
+
+		<section class="p29-orders-detail">
+			{% if selected_pedido %}
+			{% set is_done = selected_pedido.estado_general in ['Enviado', 'Finalizado', 'Recibido', 'Despachado'] %}
+			{% set is_readonly = not can_update or is_done %}
+			<div class="p29-orders-audit-card pedidos-detail-card" data-pedido-id="{{ selected_pedido.id_pedido }}" data-estado="{{ selected_pedido.estado_general }}">
+				<div class="p29-orders-detail-head pedidos-detail-head" data-sede="{{ selected_sede_nombre or '' }}" data-turno="{{ selected_turno_nombre or '' }}">
+					<div class="p29-orders-title-line">
+						<h2>{{ selected_sede_nombre or 'Sede' }} — Pedido #{{ selected_pedido.id_pedido }}</h2>
+						<span class="p29-orders-shift-badge">{{ selected_turno_nombre or 'Sin turno' }}</span>
+						<span class="p29-orders-state{% if is_done %} is-done{% else %} is-pending{% endif %}">
+							{{ 'Realizado / Despachado' if is_done else selected_pedido.estado_general }}
+						</span>
+					</div>
+					<div class="p29-orders-actions">
+						<form method="GET" action="{{ url_for('imprimir_pedido', id_pedido=selected_pedido.id_pedido) }}" target="_blank">
+							<label class="sr-only" for="pedido-print-format">Formato de impresión</label>
+							<select id="pedido-print-format" name="formato" aria-label="Formato de impresión">
+								<option value="A4">A4</option>
+								<option value="80mm">Ticket 80mm</option>
+							</select>
+							<button type="submit" class="p29-orders-print-button">Imprimir</button>
+						</form>
+						{% if can_update and not is_readonly and selected_pedido.estado_general in ['Borrador', 'Pendiente'] %}
+						<form method="POST" class="pedidos-send-form pedidos-auto-form">
+							<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+							<input type="hidden" name="action" value="mark_sent">
+							<input type="hidden" name="id_pedido" value="{{ selected_pedido.id_pedido }}">
+							<input type="hidden" name="scroll_y" value="0">
+							<button type="submit" class="p29-orders-confirm-button">Confirmar Despacho</button>
+						</form>
+						{% endif %}
+					</div>
 				</div>
+
+				<div class="p29-orders-audit-grid">
+					<article class="p29-audit-upload">
+						<strong>Fecha y Hora Exacta de Subida</strong>
+						{% if selected_uploaded_at %}
+						<time datetime="{{ selected_uploaded_at.isoformat() }}">{{ selected_uploaded_display }}</time>
+						<small>Registrado automáticamente en servidor</small>
+						{% else %}
+						<time>{{ selected_pedido.fecha.strftime('%d/%m/%Y') if selected_pedido.fecha else 'Sin fecha' }}</time>
+						<small>Pedido histórico: la hora de subida no quedó registrada.</small>
+						{% endif %}
+					</article>
+					<article class="p29-audit-user">
+						<strong>Último Usuario en Modificar esta Sede</strong>
+						<b>{{ selected_actor_name or 'Usuario no registrado' }}{% if selected_actor_role %} ({{ selected_actor_role }}){% endif %}</b>
+						<small>
+							{% if selected_last_updated_at %}
+							Modificado {{ selected_last_updated_display }}
+							{% elif selected_pedido.creado_en %}
+							Creado {{ selected_uploaded_display }}
+							{% else %}
+							Autor original registrado; no hay historial de ediciones anterior a esta mejora.
+							{% endif %}
+						</small>
+					</article>
+				</div>
+			</div>
+
+			<div class="p29-orders-products-card">
+				<div class="p29-orders-products-heading">
+					<div>
+						<h3>Productos del pedido</h3>
+						<span class="p29-orders-progress" id="items-progress">0/0 marcados</span>
+					</div>
+					{% if selected_items and can_update and not is_readonly %}
+					<button type="button" class="p29-orders-toggle-all" id="pedido-toggle-all">Marcar / Desmarcar todos</button>
+					{% endif %}
+				</div>
+
+				<div class="pedidos-lines">
+					{% set category = namespace(previous=none) %}
+					{% for detalle, producto in selected_items %}
+					{% if category.previous != (producto.id_area or 'Sin categoría') %}
+					<h4 class="p29-orders-category">{{ producto.id_area or 'Sin categoría' }}</h4>
+					{% set category.previous = producto.id_area or 'Sin categoría' %}
+					{% endif %}
+					{% set qty_envio = detalle.cantidad_entregada if (detalle.cantidad_entregada or 0) > 0 else detalle.cantidad_pedida %}
+					{% set qty_pedida_text = '%g'|format(detalle.cantidad_pedida or 0) %}
+					{% set qty_envio_text = '%g'|format(qty_envio or 0) %}
+					{% set qty_enviada_text = '%g'|format(detalle.cantidad_entregada or 0) %}
+					<form method="POST" class="pedido-line-form pedidos-auto-form p29-order-line{% if not is_readonly %} is-editable{% endif %}"
+						data-requested-qty="{{ qty_pedida_text }}">
+						<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+						<input type="hidden" name="action" value="save_dispatch_line">
+						<input type="hidden" name="pedido_id" value="{{ selected_pedido.id_pedido }}">
+						<input type="hidden" name="id_detalle" value="{{ detalle.id_detalle }}">
+						<input type="hidden" name="scroll_y" value="0">
+						<label class="p29-order-line-left">
+							<input class="pedidos-line-check" type="checkbox" name="enviar_linea"
+								{% if (detalle.cantidad_entregada or 0) > 0 %}checked{% endif %}
+								{% if is_readonly %}disabled{% endif %}>
+							<span class="pedido-line-text">
+								<strong class="pedido-line-name">{{ producto.nombre_producto }}</strong>
+								<small class="pedido-line-meta">{{ detalle.area_destino|title }} · {{ producto.unidad or 'unidad' }} · {{ detalle.solicitante_nombre or 'Solicitante no registrado' }}</small>
+								<small class="pedido-line-status{% if (detalle.cantidad_entregada or 0) > 0 and detalle.estado_sede == 'Recibido' %} ok{% elif (detalle.cantidad_entregada or 0) > 0 %} warn{% else %} muted{% endif %}">
+									{% if (detalle.cantidad_entregada or 0) > 0 and detalle.estado_sede == 'Recibido' %}
+									Recibido: {{ qty_enviada_text }}
+									{% elif (detalle.cantidad_entregada or 0) > 0 %}
+									Enviado: {{ qty_enviada_text }}
+									{% else %}
+									No enviado
+									{% endif %}
+								</small>
+							</span>
+						</label>
+						<div class="p29-order-line-quantities">
+							<span class="p29-order-requested"><small>Pedida</small><strong>{{ qty_pedida_text }}</strong></span>
+							<div class="p29-order-stepper" aria-label="Cantidad real a enviar">
+								<button type="button" class="p29-qty-step" data-qty-step="-1" aria-label="Restar una unidad" {% if is_readonly %}disabled{% endif %}>−</button>
+								<input class="pedidos-line-qty" type="number" step="0.01" min="0" inputmode="decimal"
+									name="cantidad_entregada" value="{{ qty_envio_text }}" aria-label="Cantidad a enviar de {{ producto.nombre_producto }}"
+									{% if is_readonly %}disabled{% endif %}>
+								<button type="button" class="p29-qty-step" data-qty-step="1" aria-label="Sumar una unidad" {% if is_readonly %}disabled{% endif %}>+</button>
+							</div>
+						</div>
+					</form>
+					{% else %}
+					<p class="p29-orders-empty">Sin productos en este pedido.</p>
+					{% endfor %}
+				</div>
+			</div>
+
+			{% if can_delete_requested %}
+			<form method="POST" class="p29-orders-delete-form" onsubmit="return confirm('Se eliminará el pedido completo (solicitado/enviado/recepcionado). ¿Continuar?');">
+				<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+				<input type="hidden" name="action" value="delete_requested_order">
+				<input type="hidden" name="id_pedido" value="{{ selected_pedido.id_pedido }}">
+				<input type="hidden" name="scroll_y" value="0">
+				<button type="submit" class="btn-danger">Eliminar pedido completo</button>
 			</form>
+			{% endif %}
 			{% else %}
-			<p class="muted">Sin productos en esta lista.</p>
-			{% endfor %}
-		</div>
-
-		{% if can_update and selected_pedido.estado_general in ['Borrador', 'Pendiente'] %}
-		<form method="POST" class="pedidos-send-form pedidos-auto-form">
-			<input type="hidden" name="action" value="mark_sent">
-			<input type="hidden" name="id_pedido" value="{{ selected_pedido.id_pedido }}">
-			<input type="hidden" name="scroll_y" value="0">
-			<button type="submit" class="btn-send">Confirmar envío a sede</button>
-		</form>
-		{% endif %}
-
-		{% if can_delete_requested %}
-		<form method="POST" class="pedidos-send-form" onsubmit="return confirm('Se eliminará el pedido completo (solicitado/enviado/recepcionado). ¿Continuar?');">
-			<input type="hidden" name="action" value="delete_requested_order">
-			<input type="hidden" name="id_pedido" value="{{ selected_pedido.id_pedido }}">
-			<input type="hidden" name="scroll_y" value="0">
-			<button type="submit" class="btn-danger"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-trash"></use></svg><span>Eliminar pedido completo</span></button>
-		</form>
-		{% endif %}
-		{% else %}
-		<p class="muted">Selecciona una lista para empezar.</p>
-		{% endif %}
-	</section>
+			<div class="p29-orders-empty-detail">Selecciona una sede y un turno para ver el detalle del pedido.</div>
+			{% endif %}
+		</section>
+	</div>
 </div>
-<script defer src="{{ url_for('static', filename='js/pedidos.js', v='20261213-4') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pedidos.css') }}">
+<script defer src="{{ url_for('static', filename='js/pedidos.js', v='20261216-1') }}"></script>
 {% endblock %}

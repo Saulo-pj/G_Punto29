@@ -1,50 +1,249 @@
 <!doctype html>
 <html lang="es">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Pedido #{{ pedido.id_pedido }}</title>
-    <style>
-        @page { size: {% if formato == '80mm' %}80mm auto{% else %}A4{% endif %}; margin: {% if formato == '80mm' %}5mm{% else %}12mm{% endif %}; }
-        * { box-sizing: border-box; }
-        html, body { margin: 0; padding: 0; }
-        body { width: 100%; font-family: Arial, Helvetica, sans-serif; color: #111; {% if formato == '80mm' %}max-width: 70mm; font-size: 12px;{% else %}font-size: 14px;{% endif %} }
-        h1 { margin: 0 0 4px; font-size: {% if formato == '80mm' %}18px{% else %}24px{% endif %}; }
-        .meta { color: #444; margin-bottom: 14px; }
-        h2 { font-size: {% if formato == '80mm' %}14px{% else %}17px{% endif %}; margin: 14px 0 6px; border-bottom: 1px solid #555; padding-bottom: 4px; }
-        table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-        td { padding: 5px 0; border-bottom: 1px solid #ddd; vertical-align: top; overflow-wrap: anywhere; }
-        td:first-child { width: 72%; }
-        td:last-child { width: 28%; text-align: right; white-space: nowrap; padding-left: 5px; }
-        .signatures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: {% if formato == '80mm' %}4mm{% else %}16mm{% endif %}; margin-top: 35px; }
-        .signature { min-width: 0; border-top: 1px solid #111; padding-top: 5px; text-align: center; font-size: 12px; overflow-wrap: anywhere; }
-        @media print {
-            html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            body { max-width: {% if formato == '80mm' %}70mm{% else %}none{% endif %}; }
-            h1, h2 { break-after: avoid; page-break-after: avoid; }
-            tr, .signatures { break-inside: avoid; page-break-inside: avoid; }
-            table { break-inside: auto; }
-        }
-    </style>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Pedido #{{ pedido.id_pedido }}</title>
+	{% if formato == '80mm' %}
+	<style>
+		@page { size: 80mm auto; margin: 0; }
+		* { box-sizing: border-box; }
+		html, body { margin: 0; padding: 0; }
+		body {
+			display: flex;
+			justify-content: center;
+			width: 100%;
+			font-family: Arial, "Helvetica Neue", "Segoe UI", sans-serif;
+			color: #000;
+			background: #f8fafc;
+			font-size: 11px;
+			font-weight: 600;
+			font-variant-numeric: tabular-nums;
+		}
+		.ticket-80mm {
+			width: 72mm;
+			margin: 0 auto;
+			padding: 1.5mm;
+			background: #fff;
+			line-height: 1.28;
+		}
+		.ticket-section {
+			padding: 5px 0;
+			border-bottom: 1.5px solid #000;
+		}
+		.ticket-section:last-child { border-bottom: 0; }
+		.ticket-row { padding: 2px 0; }
+		.ticket-heading,
+		.ticket-item,
+		.ticket-item-label,
+		.ticket-signatures {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+		}
+		.ticket-heading { gap: 5px; }
+		.ticket-title { font-size: 1.22em; font-weight: 700; }
+		.ticket-consolidated {
+			padding: 2px 5px;
+			background: #000;
+			color: #fff;
+			font-size: .9em;
+			font-weight: 700;
+		}
+		.ticket-meta { color: #000; font-size: .9em; }
+		.ticket-section-title {
+			display: flex;
+			justify-content: space-between;
+			gap: 5px;
+			font-size: .95em;
+			font-weight: 700;
+			text-transform: uppercase;
+		}
+		.ticket-category {
+			margin-top: 3px;
+			padding: 2px 4px;
+			background: #000;
+			color: #fff;
+			font-size: .86em;
+			font-weight: 700;
+		}
+		.ticket-item {
+			gap: 5px;
+			padding: 3px 0;
+			border-bottom: 1px solid #000;
+			font-size: .94em;
+		}
+		.ticket-item:last-child { border-bottom: 0; }
+		.ticket-item-label {
+			justify-content: flex-start;
+			gap: 5px;
+			min-width: 0;
+		}
+		.ticket-check {
+			flex: 0 0 12px;
+			width: 12px;
+			height: 12px;
+			border: 1.5px solid #000;
+		}
+		.ticket-item-name { overflow-wrap: anywhere; }
+		.ticket-item-name em { color: #000; font-size: .86em; font-style: normal; font-weight: 600; }
+		.ticket-item-quantity { flex: 0 0 auto; white-space: nowrap; font-weight: 700; }
+		.ticket-no-stock-title {
+			padding: 3px 4px;
+			border: 1px solid #000;
+			background: #fff;
+			font-size: .92em;
+			font-weight: 700;
+			text-transform: uppercase;
+		}
+		.ticket-signatures {
+			align-items: end;
+			gap: 4mm;
+			padding-top: 27px;
+			text-align: center;
+			font-size: .88em;
+			font-weight: 700;
+		}
+		.ticket-signatures div {
+			flex: 1;
+			border-top: 1px solid #000;
+			padding-top: 4px;
+		}
+		@media print {
+			html, body {
+				width: 80mm;
+				margin: 0;
+				padding: 0;
+				background: #fff;
+				color: #000;
+				print-color-adjust: exact;
+				-webkit-print-color-adjust: exact;
+			}
+			.ticket-80mm {
+				width: 72mm;
+				margin: 0 auto;
+				padding: 1.5mm;
+				box-sizing: border-box;
+			}
+		}
+	</style>
+	{% else %}
+	<style>
+		@page { size: A4; margin: 12mm; }
+		* { box-sizing: border-box; }
+		html, body { margin: 0; padding: 0; }
+		body { width: 100%; font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 14px; }
+		h1 { margin: 0 0 4px; font-size: 24px; }
+		.meta { margin-bottom: 14px; color: #444; }
+		h2 { margin: 14px 0 6px; border-bottom: 1px solid #555; padding-bottom: 4px; font-size: 17px; }
+		table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+		td { padding: 5px 0; border-bottom: 1px solid #ddd; vertical-align: top; overflow-wrap: anywhere; }
+		td:first-child { width: 72%; }
+		td:last-child { width: 28%; padding-left: 5px; text-align: right; white-space: nowrap; }
+		.signatures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16mm; margin-top: 35px; }
+		.signature { min-width: 0; border-top: 1px solid #111; padding-top: 5px; text-align: center; font-size: 12px; overflow-wrap: anywhere; }
+		@media print {
+			html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+			h1, h2 { break-after: avoid; page-break-after: avoid; }
+			tr, .signatures { break-inside: avoid; page-break-inside: avoid; }
+			table { break-inside: auto; }
+		}
+	</style>
+	{% endif %}
 </head>
 <body onload="window.print()">
-    <h1>Pedido #{{ pedido.id_pedido }}</h1>
-    <div class="meta">{{ pedido.fecha.strftime('%d/%m/%Y %H:%M') if pedido.fecha else '' }} · {{ sede.nombre_sede if sede else '-' }} · {{ turno.nombre_turno if turno else '-' }} · {{ pedido.estado_general }}</div>
-    {% if pedido.observaciones|default('', true) %}
-    <p><strong>Observaciones:</strong> {{ pedido.observaciones }}</p>
-    {% endif %}
-    <h2>Enviando</h2>
-    <table>
-        {% for detalle, producto in items if (detalle.cantidad_entregada or 0) > 0 %}
-        <tr><td>{{ producto.nombre_producto }}<br><small>{{ producto.id_area or "Sin categoría" }} · Destino: {{ detalle.area_destino|title }} · Rol: {{ detalle.rol_solicitante|role_label }}</small></td><td>{{ '%g'|format(detalle.cantidad_entregada) }} {{ producto.unidad or '' }}</td></tr>
-        {% else %}<tr><td>No hay productos enviados.</td><td></td></tr>{% endfor %}
-    </table>
-    <h2>No enviado por falta de stock</h2>
-    <table>
-        {% for detalle, producto in items if (detalle.cantidad_entregada or 0) <= 0 %}
-        <tr><td>{{ producto.nombre_producto }}<br><small>{{ producto.id_area or "Sin categoría" }} · Destino: {{ detalle.area_destino|title }} · Rol: {{ detalle.rol_solicitante|role_label }}</small></td><td>{{ '%g'|format(detalle.cantidad_pedida or 0) }} {{ producto.unidad or '' }}</td></tr>
-        {% else %}<tr><td>No hay productos pendientes.</td><td></td></tr>{% endfor %}
-    </table>
-    <div class="signatures"><div class="signature">Enviado por</div><div class="signature">Recibido por</div></div>
+	{% if formato == '80mm' %}
+	<div class="ticket-80mm">
+		<section class="ticket-section">
+			<div class="ticket-row ticket-heading">
+				<span class="ticket-title">PEDIDO SEDE #{{ pedido.id_pedido }}</span>
+				<span class="ticket-consolidated">CONSOLIDADO</span>
+			</div>
+			<div class="ticket-row ticket-meta">
+				<strong>{{ sede.nombre_sede if sede else 'Sede' }} · {{ turno.nombre_turno if turno else 'Sin turno' }}</strong>
+				| Entrega: {{ ticket_delivery_date or 'Sin fecha' }}
+				<div>Registrado: {{ ticket_registered_at or 'hora no registrada' }}<br>
+					Cuentas: {{ ticket_accounts|join(', ') if ticket_accounts else 'Sin cuentas registradas' }}
+				</div>
+			</div>
+		</section>
+
+		<section class="ticket-section">
+			{% set send_count = namespace(value=0) %}
+			{% for group in ticket_sending_groups %}
+				{% set send_count.value = send_count.value + group['items']|length %}
+			{% endfor %}
+			<div class="ticket-row ticket-section-title">
+				<span>✓ ENVIANDO (Marcar c/ lapicero)</span>
+				<span>{{ send_count.value }} ítems</span>
+			</div>
+			{% for group in ticket_sending_groups %}
+			<div class="ticket-row">
+				<div class="ticket-category">[{{ group.category|upper }}]</div>
+				{% for item in group['items'] %}
+				<div class="ticket-item">
+					<span class="ticket-item-label">
+						<span class="ticket-check" aria-hidden="true"></span>
+						<span class="ticket-item-name">{{ item.name }} <em>[{{ item.destination_label }}]</em></span>
+					</span>
+					<strong class="ticket-item-quantity">{{ '%g'|format(item.quantity) }} {{ item.unit }}</strong>
+				</div>
+				{% endfor %}
+			</div>
+			{% else %}
+			<div class="ticket-row">No hay productos enviados.</div>
+			{% endfor %}
+		</section>
+
+		<section class="ticket-section">
+			{% set missing_count = namespace(value=0) %}
+			{% for group in ticket_missing_groups %}
+				{% set missing_count.value = missing_count.value + group['items']|length %}
+			{% endfor %}
+			<div class="ticket-row">
+				<div class="ticket-no-stock-title">✕ NO ENVIADO - SIN STOCK ({{ missing_count.value }})</div>
+			</div>
+			{% for group in ticket_missing_groups %}
+			<div class="ticket-row">
+				<div class="ticket-category">[{{ group.category|upper }}]</div>
+				{% for item in group['items'] %}
+				<div class="ticket-item">
+					<span class="ticket-item-name">{{ item.name }} <em>[{{ item.destination_label }}]</em></span>
+					<strong class="ticket-item-quantity">{{ '%g'|format(item.quantity) }} {{ item.unit }}</strong>
+				</div>
+				{% endfor %}
+			</div>
+			{% else %}
+			<div class="ticket-row">No hay productos pendientes por falta de stock.</div>
+			{% endfor %}
+		</section>
+
+		<section class="ticket-section">
+			<div class="ticket-signatures">
+				<div>Despachado Almacén</div>
+				<div>Recibido Conforme Turno</div>
+			</div>
+		</section>
+	</div>
+	{% else %}
+	<h1>Pedido #{{ pedido.id_pedido }}</h1>
+	<div class="meta">{{ pedido.fecha.strftime('%d/%m/%Y %H:%M') if pedido.fecha else '' }} · {{ sede.nombre_sede if sede else '-' }} · {{ turno.nombre_turno if turno else '-' }} · {{ pedido.estado_general }}</div>
+	{% if pedido.observaciones|default('', true) %}
+	<p><strong>Observaciones:</strong> {{ pedido.observaciones }}</p>
+	{% endif %}
+	<h2>Enviando</h2>
+	<table>
+		{% for detalle, producto in items if (detalle.cantidad_entregada or 0) > 0 %}
+		<tr><td>{{ producto.nombre_producto }}<br><small>{{ producto.id_area or "Sin categoría" }} · Destino: {{ detalle.area_destino|title }} · Rol: {{ detalle.rol_solicitante|role_label }}</small></td><td>{{ '%g'|format(detalle.cantidad_entregada) }} {{ producto.unidad or '' }}</td></tr>
+		{% else %}<tr><td>No hay productos enviados.</td><td></td></tr>{% endfor %}
+	</table>
+	<h2>No enviado por falta de stock</h2>
+	<table>
+		{% for detalle, producto in items if (detalle.cantidad_entregada or 0) <= 0 %}
+		<tr><td>{{ producto.nombre_producto }}<br><small>{{ producto.id_area or "Sin categoría" }} · Destino: {{ detalle.area_destino|title }} · Rol: {{ detalle.rol_solicitante|role_label }}</small></td><td>{{ '%g'|format(detalle.cantidad_pedida or 0) }} {{ producto.unidad or '' }}</td></tr>
+		{% else %}<tr><td>No hay productos pendientes.</td><td></td></tr>{% endfor %}
+	</table>
+	<div class="signatures"><div class="signature">Enviado por</div><div class="signature">Recibido por</div></div>
+	{% endif %}
 </body>
 </html>

@@ -175,12 +175,14 @@ class TestArqueoStages(unittest.TestCase):
         self.assertTrue(state['ingresos_detallados_confirmados'])
         self.assertEqual(state['active_stage'], 3)
         self.post(fields={'efectivo': 999}, stage=2, status=409)
-        self.post('editar_etapa', stage=2, status=403)
+        self.post('editar_etapa', stage=2)
+        self.post(fields={'efectivo': 999}, stage=2)
+        self.post('confirmar_edicion_etapa', stage=2)
         self.post('editar_etapa', stage=2, client=self.sala, status=403)
         self.post('apertura', {'monto_inicial': 100}, status=409)
         with self.app.app_context():
             self.assertEqual(ArqueoCaja.query.one().monto_inicial, 0)
-            self.assertEqual(ArqueoCaja.query.one().efectivo, 1)
+            self.assertEqual(ArqueoCaja.query.one().efectivo, 999)
 
     def test_next_register_requires_closing_the_previous_date(self):
         with self.cash.session_transaction() as session:
@@ -626,6 +628,10 @@ class TestArqueoStages(unittest.TestCase):
         self.post(fields={'efectivo_entregado': 300, 'efectivo_dejado_caja_real': 200}, stage=3)
         self.post('confirmar_auditoria')
         self.post('confirmar_cierre')
+        reclosed = self.post('confirmar_cierre', client=self.general)
+        self.assertTrue(reclosed['closure_complete'])
+        self.assertTrue(reclosed.get('already_confirmed'))
+        self.assertIn('Ver cierre · Solo lectura', self.cash.get(self.url).get_data(as_text=True))
         receipt_url = '/api/arqueo/comprobantes?sede=2&turno=NOCHE'
         headers = {'X-CSRFToken': 'test-token'}
 
@@ -714,9 +720,13 @@ class TestArqueoStages(unittest.TestCase):
             ).first())
 
         self.post(fields={'efectivo': 510}, stage=2, client=self.general)
+        self.post('confirmar_edicion_etapa', stage=2, client=self.general)
+        reconfirmed = self.post('confirmar_operacion', client=self.general)
+        self.assertTrue(reconfirmed.get('already_confirmed'))
         page = self.general.get('/arqueo?sede=2&turno=NOCHE').get_data(as_text=True)
         self.assertIn('Cierre editado por general', page)
         self.assertIn('role-admin-general', page)
+        self.assertNotIn('Ver cierre · Solo lectura', page)
 
     def test_scope_and_read_permission(self):
         self.operation()

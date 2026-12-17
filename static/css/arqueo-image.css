@@ -202,26 +202,79 @@
 	font-weight: 800;
 }
 
-#arqueo-image-preview .ticket-comparison > div {
-	display: flex;
-	justify-content: space-between;
-	gap: 12px;
-	margin-top: 5px;
-}
-
-#arqueo-image-preview .ticket-comparison > div > span {
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-
-#arqueo-image-preview .ticket-comparison > div > strong {
-	flex-shrink: 0;
-	text-align: right;
+#arqueo-image-preview .ticket-comparison-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
 	font-variant-numeric: tabular-nums;
+	table-layout: fixed;
 }
 
-#arqueo-image-preview .ticket-comparison > div:last-child {
+#arqueo-image-preview .ticket-comparison-table th,
+#arqueo-image-preview .ticket-comparison-table td {
+	padding: 6px 7px;
+	border-bottom: 1px solid var(--p29-border);
+}
+
+#arqueo-image-preview .ticket-comparison-table thead th {
+	background: var(--p29-surface-alt);
+	color: var(--p29-muted);
+	font-size: 10px;
 	font-weight: 700;
+	text-align: right;
+	text-transform: uppercase;
+}
+
+#arqueo-image-preview .ticket-comparison-table thead th:first-child,
+#arqueo-image-preview .ticket-comparison-table tbody th {
+	text-align: left;
+}
+
+#arqueo-image-preview .ticket-comparison-table thead th:first-child {
+	width: 34%;
+}
+
+#arqueo-image-preview .ticket-comparison-table tbody th {
+	font-weight: 700;
+}
+
+#arqueo-image-preview .ticket-comparison-table td {
+	text-align: right;
+}
+
+#arqueo-image-preview .ticket-comparison-table td strong {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+#arqueo-image-preview .ticket-comparison-status {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	margin-top: 7px;
+	padding: 7px 9px;
+	border-radius: 8px;
+	background: var(--p29-surface-alt);
+	font-size: 12px;
+	font-weight: 700;
+}
+
+#arqueo-image-preview .ticket-comparison-status-label {
+	color: var(--p29-muted);
+	font-weight: 600;
+}
+
+#arqueo-image-preview .ticket-cash-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-items: stretch;
+	gap: 12px;
+	margin-top: 11px;
+}
+
+#arqueo-image-preview .ticket-cash-grid .ticket-cash-matrix {
+	min-width: 0;
+	margin-top: 0;
 }
 
 #arqueo-image-preview .ticket-cash-matrix h3 {
@@ -280,7 +333,9 @@
 }
 
 #arqueo-image-preview .ticket-matrix-values strong:nth-child(2) {
-	font-size: 21px;
+	font-size: 15px;
+	letter-spacing: -.02em;
+	white-space: nowrap;
 }
 
 #arqueo-image-preview .ticket-observation > strong {

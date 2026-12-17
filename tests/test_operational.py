@@ -61,6 +61,8 @@ class OperationalRegression(unittest.TestCase):
             self.assertEqual(response.status_code, 204, response.get_data(as_text=True))
         with self.app.app_context():
             self.assertEqual(db.session.get(ChecklistPedido, 1).estado_general, 'Enviado')
+            self.assertEqual(db.session.get(ChecklistPedido, 1).id_ultimo_usuario, 'warehouse')
+            self.assertIsNotNone(db.session.get(ChecklistPedido, 1).actualizado_en)
             self.assertEqual(db.session.get(DetallePedido, 1).cantidad_entregada, 3)
             self.assertEqual(db.session.get(DetallePedido, 2).cantidad_entregada, 5)
             self.assertEqual(db.session.get(InventarioSede, (1, 'P1')).stock_actual, 17)
@@ -71,13 +73,13 @@ class OperationalRegression(unittest.TestCase):
 
 
     @patch('app._get_operation_date', return_value=datetime(2026, 10, 15, 12))
-    def test_independent_lists_and_pending_edits_survive_confirmation(self, _):
+    def test_open_site_shift_reuses_one_list_and_pending_edits_survive_confirmation(self, _):
         self.prepare_dispatch()
         first = self.post(self.chef, '/checklist?fecha=2026-10-16', {'action': 'new_list'})
         second = self.post(self.chef, '/checklist?fecha=2026-10-16', {'action': 'new_list'})
         self.assertEqual(first.status_code, 302)
         self.assertEqual(second.status_code, 302)
-        self.assertNotEqual(first.location, second.location)
+        self.assertEqual(first.location, second.location)
         self.assertEqual(self.chef.get(first.location).status_code, 200)
         self.assertEqual(self.chef.get(second.location).status_code, 200)
         self.assertEqual(self.post(self.chef, '/checklist?pedido_id=1', {
@@ -105,7 +107,7 @@ class OperationalRegression(unittest.TestCase):
         with self.app.app_context():
             self.assertEqual(db.session.get(ChecklistPedido, 1).estado_general, 'Finalizado')
             self.assertEqual(db.session.get(InventarioSede, (2, 'P1')).stock_actual, 8)
-            self.assertEqual(ChecklistPedido.query.count(), 4)
+            self.assertEqual(ChecklistPedido.query.count(), 2)
 
     @patch('app._get_operation_date', return_value=datetime(2026, 10, 16, 12))
     def test_pending_previous_day_accepts_offline_edit_and_receipt(self, _):
@@ -335,6 +337,22 @@ class OperationalRegression(unittest.TestCase):
         self.assertEqual(self.chef.get('/admin/permisos').status_code,403)
 
     def test_print_selected_items_and_request_metadata(self):
+        with self.app.app_context():
+            db.session.get(ChecklistPedido, 1).estado_general = 'Pendiente'
+            db.session.add_all([
+                DetallePedido(id_detalle=2, id_pedido=1, id_usuario='chef', id_producto='P1',
+                              cantidad_pedida=1, cantidad_entregada=1, area_destino='Salón'),
+                DetallePedido(id_detalle=3, id_pedido=1, id_usuario='chef', id_producto='P2',
+                              cantidad_pedida=4, cantidad_entregada=0, area_destino='Cocina'),
+            ])
+            db.session.commit()
+        orders_page = self.warehouse.get('/pedidos?pedido_id=1').get_data(as_text=True)
+        self.assertIn('Fecha y Hora Exacta de Subida', orders_page)
+        self.assertIn('Último Usuario en Modificar esta Sede', orders_page)
+        self.assertIn('Marcar / Desmarcar todos', orders_page)
+        self.assertIn('data-qty-step="-1"', orders_page)
+        self.assertIn('Confirmar Despacho', orders_page)
+
         response=self.warehouse.get('/pedidos/1/imprimir?selected=1')
         self.assertEqual(response.status_code,200)
         page=response.get_data(as_text=True)
@@ -347,7 +365,20 @@ class OperationalRegression(unittest.TestCase):
         self.assertIn('00:00',page)
         ticket=self.warehouse.get('/pedidos/1/imprimir?formato=80mm')
         self.assertEqual(ticket.status_code,200)
-        self.assertIn('max-width: 70mm',ticket.get_data(as_text=True))
+        ticket_page = ticket.get_data(as_text=True)
+        self.assertIn('@page { size: 80mm auto; margin: 0; }', ticket_page)
+        self.assertIn('width: 72mm;', ticket_page)
+        self.assertIn('padding: 1.5mm;', ticket_page)
+        self.assertIn('font-variant-numeric: tabular-nums;', ticket_page)
+        self.assertIn('font-family: Arial, "Helvetica Neue", "Segoe UI", sans-serif;', ticket_page)
+        self.assertNotIn('Courier New', ticket_page)
+        self.assertIn('PEDIDO SEDE #1', ticket_page)
+        self.assertIn('CONSOLIDADO', ticket_page)
+        self.assertIn('3 kg', ticket_page)
+        self.assertIn('[1 Cal · 1 Sal]', ticket_page)
+        self.assertIn('NO ENVIADO - SIN STOCK (1)', ticket_page)
+        self.assertIn('Zanahoria', ticket_page)
+        self.assertIn('Despachado Almacén', ticket_page)
 
     def test_editing_preserves_independent_orders_for_the_same_site_and_shift(self):
         from app import _build_checklist_from_template_if_needed, _get_operation_date
@@ -408,6 +439,48 @@ class OperationalRegression(unittest.TestCase):
         self.assertEqual([row[0].id_pedido for row in contexts[-1]['pedido_rows']], [2])
         self.assertEqual(self.warehouse.get('/pedidos?pedido_id=1').status_code, 200)
 
+    def test_order_list_prefers_open_pedido_over_an_empty_draft_duplicate(self):
+        with self.app.app_context():
+            db.session.add_all([
+                ChecklistPedido(id_pedido=2, id_sede=2, id_turno='NA',
+                                id_usuario='chef', fecha=datetime(2026, 10, 15),
+                                estado_general='Borrador'),
+                ChecklistPedido(id_pedido=3, id_sede=2, id_turno='NA',
+                                id_usuario='chef', fecha=datetime(2026, 10, 15),
+                                estado_general='Pendiente'),
+            ])
+            db.session.flush()
+            db.session.add(DetallePedido(id_pedido=3, id_usuario='chef', id_producto='P2',
+                                         cantidad_pedida=1))
+            db.session.commit()
+        from flask import template_rendered
+        contexts = []
+
+        def capture(sender, template, context, **extra):
+            contexts.append(context)
+
+        with template_rendered.connected_to(capture, self.app):
+            response = self.warehouse.get('/pedidos')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row[0].id_pedido for row in contexts[-1]['pedido_rows']], [3])
+        self.assertIn('Lista #3', response.get_data(as_text=True))
+        self.assertNotIn('Lista #2', response.get_data(as_text=True))
+
+    def test_direct_pedido_creation_blocks_an_existing_open_site_shift(self):
+        with self.app.app_context():
+            db.session.add(ChecklistPedido(
+                id_pedido=2, id_sede=1, id_turno='NA', id_usuario='warehouse',
+                fecha=datetime(2026, 10, 15), estado_general='Pendiente',
+            ))
+            db.session.commit()
+        response = self.post(self.warehouse, '/pedidos', {
+            'id_producto': 'P1', 'cantidad_pedida': '1',
+        }, 'duplicate-pedido')
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('Ya existe el pedido #2', response.json['message'])
+        with self.app.app_context():
+            self.assertEqual(ChecklistPedido.query.filter_by(id_sede=1, id_turno='NA').count(), 1)
+
     def test_latest_site_orders_are_the_ones_shown_and_printed(self):
         with self.app.app_context():
             db.session.add(Sede(id_sede=3, nombre_sede='Sucursal Norte'))
@@ -441,7 +514,7 @@ class OperationalRegression(unittest.TestCase):
             response = self.warehouse.get('/pedidos')
         self.assertEqual(response.status_code, 200)
         current_orders = contexts[-1]['pedido_rows']
-        self.assertEqual([row[0].id_pedido for row in current_orders], [4, 3, 2])
+        self.assertEqual([row[0].id_pedido for row in current_orders], [4, 2])
         self.assertEqual(len({row[0].id_sede for row in current_orders}), 2)
         self.assertEqual(contexts[-1]['selected_pedido'].id_pedido, 4)
         self.assertIn('/pedidos/4/imprimir', response.get_data(as_text=True))

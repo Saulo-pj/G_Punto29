@@ -1281,8 +1281,7 @@ def _morning_arqueo_blocker(site, shift, day):
 
 
 def _can_edit_arqueo_stage(user):
-	# admin_sala is the cash operator ("Caja" in the existing audit role map).
-	return user.rol_nombre == 'admin_general' and user.can_write('arqueo', 'update')
+	return user.can_write('arqueo', 'update')
 
 
 def _arqueo_active_stage(cierre, is_historical=False):
@@ -1499,6 +1498,8 @@ def _apply_checklist_quantity(user, selected_date, form, values, check_expected=
 				abort(409, description=str(exc))
 			detail.estado_sede = 'Recibido'
 			_complete_checklist_if_all_received(order)
+			order.id_ultimo_usuario = user.id_usuario
+			order.actualizado_en = datetime.utcnow()
 			return
 		if not admin and order.estado_general not in {'Borrador', 'Pendiente'}:
 			abort(409, description='La lista ya fue enviada.')
@@ -1519,6 +1520,8 @@ def _apply_checklist_quantity(user, selected_date, form, values, check_expected=
 		elif action == 'qty_set':
 			quantity = max(_safe_float(form.get('cantidad_pedida'), quantity), 0)
 		detail.cantidad_pedida = quantity
+		order.id_ultimo_usuario = user.id_usuario
+		order.actualizado_en = datetime.utcnow()
 
 
 def _save_checklist_quantity(user, selected_date):
@@ -1538,11 +1541,108 @@ def _save_checklist_quantity(user, selected_date):
 def _pedido_turno_label(turno):
 	if not turno:
 		return ''
-	for value in (turno.id_turno, turno.nombre_turno):
-		name = _slugify(value or '')
-		if name in {'manana', 'noche'}:
-			return {'manana': 'Mañana', 'noche': 'Noche'}[name]
+	turno_key = _pedido_turno_key(turno)
+	if turno_key in {'manana', 'noche'}:
+		return {'manana': 'Mañana', 'noche': 'Noche'}[turno_key]
 	return turno.nombre_turno
+
+
+def _pedido_turno_key(turno, fallback_id=''):
+	for value in ((turno.nombre_turno if turno else ''), fallback_id, (turno.id_turno if turno else '')):
+		key = _slugify(value)
+		if 'manana' in key:
+			return 'manana'
+		if 'noche' in key:
+			return 'noche'
+	return _slugify((turno.nombre_turno if turno else '') or fallback_id) or 'sin_turno'
+
+
+def _pedido_status_priority(pedido, item_count):
+	if pedido.estado_general in {'Pendiente', 'Enviado'}:
+		return 3
+	if pedido.estado_general in {'Finalizado', 'Recibido', 'Despachado'}:
+		return 2
+	if item_count:
+		return 2
+	return 1 if pedido.estado_general != 'Borrador' else 0
+
+
+def _pedido_ticket_destination(value):
+	key = _slugify(value)
+	if key in {'cocina', 'cocina_caliente', 'caliente'}:
+		return 'Cal'
+	if key in {'salon', 'sala'}:
+		return 'Sal'
+	if key in {'fria', 'cocina_fria'}:
+		return 'Fría'
+	if key in {'administracion', 'administrativo'}:
+		return 'Adm'
+	if key in {'almacen', 'warehouse'}:
+		return 'Alm'
+	return (str(value or 'Sin área').strip()[:12] or 'Sin área')
+
+
+def _pedido_ticket_groups(items, sent):
+	products = {}
+	for detail, product in items:
+		requested = max(_safe_float(detail.cantidad_pedida, 0), 0)
+		delivered = max(_safe_float(detail.cantidad_entregada, 0), 0)
+		quantity = min(delivered, requested) if not sent else delivered
+		if sent:
+			if quantity <= 0:
+				continue
+		else:
+			quantity = max(requested - delivered, 0)
+			if quantity <= 0:
+				continue
+		category = product.id_area or 'Sin categoría'
+		key = (product.id_producto, category.casefold())
+		entry = products.setdefault(key, {
+			'category': category,
+			'name': product.nombre_producto,
+			'unit': product.unidad or 'unid',
+			'quantity': 0.0,
+			'destinations': defaultdict(int),
+		})
+		entry['quantity'] += quantity
+		entry['destinations'][_pedido_ticket_destination(detail.area_destino or product.area)] += 1
+
+	grouped = defaultdict(list)
+	for entry in products.values():
+		destinations = sorted(entry.pop('destinations').items())
+		if len(destinations) == 1 and destinations[0][1] == 1:
+			entry['destination_label'] = destinations[0][0]
+		else:
+			entry['destination_label'] = ' · '.join(
+				f'{count} {name}' for name, count in destinations
+			)
+		grouped[entry['category']].append(entry)
+
+	return [
+		{
+			'category': category,
+			'items': sorted(rows, key=lambda row: row['name'].casefold()),
+		}
+		for category, rows in sorted(grouped.items(), key=lambda item: item[0].casefold())
+	]
+
+
+def _pedido_ticket_timestamp(value):
+	if not value:
+		return ''
+	dt = value if isinstance(value, datetime) else datetime.combine(value, datetime.min.time())
+	if dt.tzinfo is None:
+		dt = dt.replace(tzinfo=timezone.utc)
+	return dt.astimezone(ZoneInfo('America/Lima')).strftime('%d/%m/%y %I:%M %p').lower()
+
+
+def _pedido_audit_timestamp(value):
+	if not value:
+		return ''
+	dt = value if isinstance(value, datetime) else datetime.combine(value, datetime.min.time())
+	if dt.tzinfo is None:
+		dt = dt.replace(tzinfo=timezone.utc)
+	return dt.astimezone(ZoneInfo('America/Lima')).strftime('%d/%m/%Y — %I:%M:%S %p')
 
 
 def _deduplicate_pedido_products(items):
@@ -1911,9 +2011,9 @@ def _sync_open_checklists_with_template(user, selected_date):
 
 
 def _consolidate_open_checklists_for_scope(user, selected_date):
-	"""Reuse the selected open list without merging independent orders."""
-	return _visible_checklist_scope(user, selected_date).filter(
-		ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente'])
+	"""Reuse the open list for this site, shift and operating date."""
+	return _checklist_base_query(user, selected_date).filter(
+		ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente', 'Enviado'])
 	).order_by(ChecklistPedido.id_pedido.desc()).with_for_update().first()
 
 
@@ -1928,12 +2028,13 @@ def _build_checklist_from_template_if_needed(user, selected_date, force_new=Fals
 			Usuario.id_turno == user.id_turno,
 		).order_by(Usuario.id_usuario.asc()).with_for_update().all()
 
-	current = None if force_new else _consolidate_open_checklists_for_scope(user, selected_date)
+	current = _consolidate_open_checklists_for_scope(user, selected_date)
 	template_product_ids = _get_template_product_ids(user)
 	if not template_product_ids and not force_new:
 		return current
 	if current:
-		_sync_checklist_items_with_template(current, template_product_ids, user.id_usuario)
+		if current.estado_general in {'Borrador', 'Pendiente'}:
+			_sync_checklist_items_with_template(current, template_product_ids, user.id_usuario)
 		return current
 
 	locked = _checklist_base_query(user, selected_date).filter(
@@ -1947,6 +2048,8 @@ def _build_checklist_from_template_if_needed(user, selected_date, force_new=Fals
 		id_turno=user.id_turno,
 		id_usuario=user.id_usuario,
 		fecha=datetime.combine(selected_date, datetime.min.time()),
+		creado_en=datetime.utcnow(),
+		id_ultimo_usuario=user.id_usuario,
 		estado_general='Borrador',
 	)
 	db.session.add(checklist)
@@ -2099,7 +2202,12 @@ def _ensure_inventory_schema(app):
 
 	additive_columns = {
 		'operaciones_locales': {'resultado_id': 'INTEGER'},
-		'checklist_pedidos': {'bloqueado_almacen_en': 'TIMESTAMP'},
+		'checklist_pedidos': {
+			'bloqueado_almacen_en': 'TIMESTAMP',
+			'creado_en': 'TIMESTAMP',
+			'actualizado_en': 'TIMESTAMP',
+			'id_ultimo_usuario': 'VARCHAR(50) REFERENCES usuarios(id_usuario)',
+		},
 		'arqueo_camara_vinculos': {
 			'sesion_pc': 'VARCHAR(64)', 'invitacion_hash': 'VARCHAR(64)', 'token_movil_hash': 'VARCHAR(64)',
 			'captura_id': 'VARCHAR(36)', 'fila_id': 'VARCHAR(64)', 'entregada_en': 'TIMESTAMP',
@@ -2140,6 +2248,9 @@ def _ensure_inventory_schema(app):
 		connection.execute(text(
 			'CREATE INDEX IF NOT EXISTS ix_arqueo_camara_vinculos_token_movil_hash '
 			'ON arqueo_camara_vinculos (token_movil_hash)'
+		))
+		connection.execute(text(
+			'UPDATE checklist_pedidos SET id_ultimo_usuario = id_usuario WHERE id_ultimo_usuario IS NULL'
 		))
 		if not inspect(db.engine).has_table('recordatorios_cierre'):
 			RecordatorioCierre.__table__.create(bind=db.engine)
@@ -3834,6 +3945,8 @@ def create_app():
 					else:
 						pedido.estado_general = 'Enviado'
 						pedido.bloqueado_almacen_en = datetime.utcnow()
+						pedido.id_ultimo_usuario = current_user.id_usuario
+						pedido.actualizado_en = datetime.utcnow()
 						db.session.add(EventoSistema(
 							modulo='checklist', id_sede=pedido.id_sede, id_usuario=current_user.id_usuario,
 							origen=request.headers.get('X-Client-ID', '')[:80],
@@ -3898,6 +4011,8 @@ def create_app():
 				detalle.cantidad_entregada = cantidad_nueva
 				if detalle.estado_sede != 'Recibido':
 					detalle.estado_sede = 'Pendiente'
+				pedido.id_ultimo_usuario = current_user.id_usuario
+				pedido.actualizado_en = datetime.utcnow()
 				db.session.commit()
 				return _pedidos_post_response(request.form.get('pedido_id'))
 			elif action == 'delete_requested_order':
@@ -3931,11 +4046,26 @@ def create_app():
 			else:
 				if not current_user.can_write('pedidos', 'insert'):
 					return _forbidden_redirect()
+				if not current_user.id_sede or not current_user.id_turno:
+					return _pedidos_post_error('Asigna una sede y un turno antes de crear pedidos.')
+				db.session.query(Usuario.id_usuario).filter(
+					Usuario.id_sede == current_user.id_sede,
+					Usuario.id_turno == current_user.id_turno,
+				).order_by(Usuario.id_usuario.asc()).with_for_update().all()
+				existing_order = _consolidate_open_checklists_for_scope(current_user, selected_date)
+				if existing_order:
+					return _pedidos_post_error(
+						f'Ya existe el pedido #{existing_order.id_pedido} abierto para esta sede y turno. '
+						'Agrega los productos a esa lista en lugar de crear otra.'
+					)
 
 				pedido = ChecklistPedido(
 					id_sede=current_user.id_sede,
 					id_turno=current_user.id_turno,
 					id_usuario=current_user.id_usuario,
+					fecha=datetime.combine(selected_date, datetime.min.time()),
+					creado_en=datetime.utcnow(),
+					id_ultimo_usuario=current_user.id_usuario,
 					estado_general='Pendiente',
 				)
 				db.session.add(pedido)
@@ -3961,33 +4091,60 @@ def create_app():
 			Turno, Turno.id_turno == ChecklistPedido.id_turno
 		)
 		pedidos_query = pedidos_query.filter(_lima_day_filter(ChecklistPedido.fecha, selected_date))
-		# Keep a current snapshot per site and shift for this operating date.
-		def normalized_shift(column):
-			return db.func.lower(db.func.replace(db.func.replace(db.func.trim(column), 'Ñ', 'N'), 'ñ', 'n'))
-
-		shift_code = normalized_shift(ChecklistPedido.id_turno)
-		shift_label = normalized_shift(Turno.nombre_turno)
-		shift_group = case(
-			(or_(shift_code == 'manana', shift_label == 'manana'), 'manana'),
-			(or_(shift_code == 'noche', shift_label == 'noche'), 'noche'),
-			else_=ChecklistPedido.id_turno,
-		)
-		latest_per_shift = db.session.query(db.func.max(ChecklistPedido.id_pedido)).outerjoin(
-			Turno, Turno.id_turno == ChecklistPedido.id_turno,
-		).filter(
-			_lima_day_filter(ChecklistPedido.fecha, selected_date)
-		).group_by(ChecklistPedido.id_sede, shift_group)
-		pedidos_query = pedidos_query.filter(or_(
-			ChecklistPedido.id_pedido.in_(latest_per_shift),
-			ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente', 'Enviado']),
-		))
 		requested_site = request.args.get('sede', type=int)
 		if requested_site is not None:
 			pedidos_query = pedidos_query.filter(ChecklistPedido.id_sede == requested_site)
 		if current_user.rol_nombre not in {'admin_general', 'admin_almacen', 'personal_prod'}:
 			pedidos_query = pedidos_query.filter(ChecklistPedido.id_sede == current_user.id_sede)
 		pedidos_query = pedidos_query.order_by(ChecklistPedido.id_pedido.desc())
-		pedido_rows = pedidos_query.limit(80).all()
+		candidate_rows = pedidos_query.all()
+		candidate_ids = [pedido.id_pedido for pedido, _, _ in candidate_rows]
+		item_counts = dict(db.session.query(
+			DetallePedido.id_pedido, db.func.count(DetallePedido.id_detalle)
+		).filter(
+			DetallePedido.id_pedido.in_(candidate_ids),
+			DetallePedido.cantidad_pedida > 0,
+		).group_by(DetallePedido.id_pedido).all()) if candidate_ids else {}
+		best_by_scope = {}
+		row_scope_by_id = {}
+		for row in candidate_rows:
+			pedido, _, turno = row
+			scope = (pedido.id_sede, _pedido_turno_key(turno, pedido.id_turno))
+			row_scope_by_id[pedido.id_pedido] = scope
+			priority = (
+				_pedido_status_priority(pedido, item_counts.get(pedido.id_pedido, 0)),
+				item_counts.get(pedido.id_pedido, 0),
+				pedido.creado_en or pedido.fecha or datetime.min,
+				pedido.id_pedido,
+			)
+			if scope not in best_by_scope or priority > best_by_scope[scope][0]:
+				best_by_scope[scope] = (priority, row)
+		winner_by_scope = {scope: value[1] for scope, value in best_by_scope.items()}
+		winner_ids = {row[0].id_pedido for row in winner_by_scope.values()}
+		pedido_rows = [row for row in candidate_rows if row[0].id_pedido in winner_ids][:80]
+		if pedido_id in row_scope_by_id and pedido_id not in winner_ids:
+			pedido_id = winner_by_scope[row_scope_by_id[pedido_id]][0].id_pedido
+
+		group_rows = defaultdict(list)
+		for row in pedido_rows:
+			pedido, _, turno = row
+			group_rows[_pedido_turno_key(turno, pedido.id_turno)].append(row)
+		turno_groups = []
+		for key, label in (('manana', '1. Turno Mañana'), ('noche', '2. Turno Noche')):
+			rows = group_rows.pop(key, [])
+			rows.sort(key=lambda row: (
+				row[0].estado_general in {'Enviado', 'Finalizado', 'Recibido', 'Despachado'},
+				-row[0].id_pedido,
+			))
+			turno_groups.append({'key': key, 'label': label, 'rows': rows})
+		for index, key in enumerate(sorted(group_rows), start=3):
+			rows = group_rows[key]
+			rows.sort(key=lambda row: (
+				row[0].estado_general in {'Enviado', 'Finalizado', 'Recibido', 'Despachado'},
+				-row[0].id_pedido,
+			))
+			label = rows[0][2].nombre_turno if rows[0][2] else key.replace('_', ' ').title()
+			turno_groups.append({'key': key, 'label': f'{index}. Turno {label}', 'rows': rows})
 
 		if pedido_id is None and pedido_rows:
 			pedido_id = pedido_rows[0][0].id_pedido
@@ -3996,9 +4153,19 @@ def create_app():
 		selected_items = []
 		selected_sede_nombre = ''
 		selected_turno_nombre = ''
+		selected_actor_name = ''
+		selected_actor_role = ''
+		selected_uploaded_at = None
+		selected_last_updated_at = None
+		selected_uploaded_display = ''
+		selected_last_updated_display = ''
 		if pedido_id is not None:
 			selected_pedido = ChecklistPedido.query.get(pedido_id)
 			if selected_pedido:
+				selected_uploaded_at = selected_pedido.creado_en
+				selected_last_updated_at = selected_pedido.actualizado_en
+				selected_uploaded_display = _pedido_audit_timestamp(selected_uploaded_at)
+				selected_last_updated_display = _pedido_audit_timestamp(selected_last_updated_at)
 				if current_user.rol_nombre not in {'admin_general', 'admin_almacen', 'personal_prod'} and selected_pedido.id_sede != current_user.id_sede:
 					abort(403)
 				selected_items_query = db.session.query(DetallePedido, Producto).join(
@@ -4021,6 +4188,14 @@ def create_app():
 
 				# Nombre legible de sede/turno para la UI de impresión
 				if selected_pedido:
+					last_user = db.session.get(
+						Usuario,
+						selected_pedido.id_ultimo_usuario or selected_pedido.id_usuario,
+					)
+					if last_user:
+						selected_actor_name = last_user.nombre_completo or last_user.username or last_user.id_usuario
+						last_role = db.session.get(Rol, last_user.id_rol) if last_user.id_rol else None
+						selected_actor_role = role_label(last_role.nombre_rol) if last_role else 'Sin rol'
 					if selected_pedido.id_sede:
 						sede_obj = Sede.query.get(selected_pedido.id_sede)
 						selected_sede_nombre = sede_obj.nombre_sede if sede_obj else ''
@@ -4042,15 +4217,22 @@ def create_app():
 			'dashboard/pedidos.html',
 			allowed_views=_allowed_views(current_user),
 			pedido_rows=pedido_rows,
+			turno_groups=turno_groups,
 			selected_pedido=selected_pedido,
 			selected_items=selected_items,
 			pedido_area_map=pedido_area_map,
 			turno_labels={pedido.id_pedido: _pedido_turno_label(turno) for pedido, _, turno in pedido_rows},
 			requested_site=requested_site,
 			productos=Producto.query.order_by(Producto.nombre_producto).all(),
-				can_insert=current_user.can_write('pedidos', 'insert'),
-				selected_sede_nombre=selected_sede_nombre,
-				selected_turno_nombre=selected_turno_nombre,
+			can_insert=current_user.can_write('pedidos', 'insert'),
+			selected_sede_nombre=selected_sede_nombre,
+			selected_turno_nombre=selected_turno_nombre,
+			selected_actor_name=selected_actor_name,
+			selected_actor_role=selected_actor_role,
+			selected_uploaded_at=selected_uploaded_at,
+			selected_last_updated_at=selected_last_updated_at,
+			selected_uploaded_display=selected_uploaded_display,
+			selected_last_updated_display=selected_last_updated_display,
 			can_update=can_update,
 			can_delete_requested=can_delete_requested,
 		)
@@ -4076,13 +4258,21 @@ def create_app():
 		).filter(
 			DetallePedido.id_pedido == pedido.id_pedido,
 			DetallePedido.cantidad_pedida > 0,
-		).order_by(Producto.nombre_producto.asc()).all()
+		).order_by(Producto.id_area.asc(), Producto.nombre_producto.asc()).all()
 		selected_ids = request.args.getlist('selected', type=int)
 		if selected_ids:
 			items = [(d, p) for d, p in items if d.id_detalle in selected_ids]
+		_attach_request_metadata(items, pedido.id_usuario)
+		ticket_sending_groups = _pedido_ticket_groups(items, sent=True)
+		ticket_missing_groups = _pedido_ticket_groups(items, sent=False)
+		ticket_accounts = sorted({
+			f"{detail.solicitante_nombre} ({_pedido_ticket_destination(detail.area_destino or product.area)})"
+			for detail, product in items
+		})
+		ticket_registered_at = _pedido_ticket_timestamp(pedido.creado_en)
+		ticket_delivery_date = pedido.fecha.strftime('%d/%m/%y') if pedido.fecha else ''
 		items = _deduplicate_pedido_products(items)
 		items.sort(key=lambda pair: ((pair[1].id_area or '').casefold(), pair[1].nombre_producto.casefold()))
-		_attach_request_metadata(items, pedido.id_usuario)
 		sede = db.session.get(Sede, pedido.id_sede) if pedido.id_sede else None
 		turno = db.session.get(Turno, pedido.id_turno) if pedido.id_turno else None
 		return render_template(
@@ -4092,6 +4282,11 @@ def create_app():
 			sede=sede,
 			turno=turno,
 			formato=formato,
+			ticket_sending_groups=ticket_sending_groups,
+			ticket_missing_groups=ticket_missing_groups,
+			ticket_accounts=ticket_accounts,
+			ticket_registered_at=ticket_registered_at,
+			ticket_delivery_date=ticket_delivery_date,
 		)
 
 	@app.post('/api/checklist/batch')
@@ -4482,6 +4677,12 @@ def create_app():
 					flash('Lista enviada. Esperando a almacén.', 'ok')
 
 
+			if active_checklist and action in {
+				'add_item', 'remove_selected', 'qty_plus', 'qty_minus', 'qty_clear',
+				'qty_set', 'remove_item', 'send_list',
+			}:
+				active_checklist.id_ultimo_usuario = current_user.id_usuario
+				active_checklist.actualizado_en = datetime.utcnow()
 			db.session.commit()
 			scroll_y = request.form.get('scroll_y', '').strip()
 			if is_async_request:
@@ -6483,7 +6684,7 @@ def create_app():
 			allowed_stage = editing_stage if editing_stage is not None else active_stage
 			requested_stage = payload.get('stage', allowed_stage)
 			if type(requested_stage) is not int or requested_stage != allowed_stage or (field_stages and field_stages != {allowed_stage}):
-				return jsonify({'ok': False, 'message': 'La etapa confirmada está en solo lectura o no es la etapa habilitada.'}), 409
+				return jsonify({'ok': False, 'message': 'La etapa solicitada no está habilitada para los campos enviados.'}), 409
 			if allowed_stage not in (1, 2, 3):
 				return jsonify({'ok': False, 'message': 'No hay campos editables en esta etapa.'}), 409
 			channel_fields = {'pos_tarjetas', 'yape', 'plin', 'efectivo', 'venta_sistema'}
@@ -6562,7 +6763,11 @@ def create_app():
 		can_edit_selected_stage = bool(
 			(can_insert or can_update)
 			and (
-				(selected_stage == active_stage and active_stage < 4 and not (cierre and cierre.cerrado_en))
+				(
+					not (cierre and cierre.cerrado_en)
+					and selected_stage < 4
+					and (selected_stage == active_stage or _arqueo_stage_confirmed(cierre, selected_stage, is_historical))
+				)
 				or (cierre and cierre.etapa_edicion == selected_stage and can_update)
 			)
 		)

@@ -730,7 +730,7 @@
                   </div>
     </div>
     <div class="ticket-row">
-<div class="flex justify-between items-center bg-slate-100 border border-slate-400 px-1.5 py-1 mt-0.5 font-bold">
+<div class="flex justify-between items-center border border-black px-1.5 py-1 mt-0.5 font-bold">
                     <span class="text-[0.94em]">Suma de Medios:</span>
                     <span class="text-[1.08em]" id="cash-label-total-counted">{{ '%.2f'|format(ticket_total_medios) }}</span>
                   </div>
@@ -742,14 +742,14 @@
                     <div class="border-[1.5px] border-black rounded p-1.5 text-center">
                       <div class="font-bold text-[0.84em] border-b border-black pb-0.5 mb-1 tracking-tight">ENTREGADO (REAL)</div>
                       <div class="font-bold text-[1.35em] leading-tight my-1" id="cash-label-delivered-amount">S/ {{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</div>
-                      <div class="text-[0.82em] text-slate-700 border-t border-dotted border-slate-500 pt-0.5">
+                      <div class="text-[0.82em] border-t border-black pt-0.5">
                         <span>Recom.</span> <strong id="cash-label-delivered-recommended">{{ '%.2f'|format(([0, (efectivo|default(0)) - (expected_base|default(0))]|max)) }}</strong>
                       </div>
                     </div>
                     <div class="border-[1.5px] border-black rounded p-1.5 text-center">
                       <div class="font-bold text-[0.84em] border-b border-black pb-0.5 mb-1 tracking-tight">EN CAJA (REAL)</div>
                       <div class="font-bold text-[1.35em] leading-tight my-1" id="cash-label-left-amount">S/ {{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</div>
-                      <div class="text-[0.82em] text-slate-700 border-t border-dotted border-slate-500 pt-0.5">
+                      <div class="text-[0.82em] border-t border-black pt-0.5">
                         <span>Recom.</span> <strong id="cash-label-left-recommended">{{ '%.2f'|format(([0, (efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0)]|max)) }}</strong>
                       </div>
                     </div>
@@ -772,7 +772,7 @@
               <div class="flex items-center justify-between gap-2 pb-1">
                 <div>
                   <div class="font-bold text-[1.15em] leading-tight tracking-tight">COMPROBANTE DE ARQUEO</div>
-                  <div class="inline-block bg-slate-900 text-white text-[0.88em] font-bold px-1.5 py-0.2 rounded-xs mt-0.5">#{{ cierre.id_arqueo if cierre else "—" }}</div>
+                  <div class="inline-block bg-black text-white text-[0.88em] font-bold px-1.5 py-0.2 rounded-xs mt-0.5">#{{ cierre.id_arqueo if cierre else "—" }}</div>
                 </div>
                 <div class="bg-black text-white px-2.5 py-1.5 font-bold text-[0.95em] tracking-wider text-center shrink-0">
                   PUNTO 29
@@ -792,13 +792,13 @@
               </div>
             </div>
 <div class="ticket-row">
-              <div class="flex justify-between text-[0.92em] border-t border-dotted border-slate-400 pt-0.5">
+              <div class="flex justify-between text-[0.92em] border-t border-black pt-0.5">
                 <span><strong>Apertura:</strong> <span>{{ opening_confirmed_at or 'Pendiente' }}</span></span>
                 <span><strong>Cierre:</strong> <span>{{ cash_close_timestamp if cash_close_timestamp != 'No registrado' else 'Pendiente' }}</span></span>
               </div>
             </div>
 <div class="ticket-row">
-              <div class="flex justify-between items-center bg-slate-100 border border-slate-300 px-1.5 py-0.5 mt-0.5">
+              <div class="flex justify-between items-center border border-black px-1.5 py-0.5 mt-0.5">
                 <span class="font-semibold">🔒 Monto de apertura</span>
                 <span class="font-bold text-[1.08em]" id="ticket-monto-inicial">S/ {{ '%.2f'|format(cierre_monto_inicial) }}</span>
               </div>
@@ -830,7 +830,7 @@
               </div>
             </div>
 <div class="ticket-row">
-              <div class="flex justify-between font-bold border-t border-dashed border-slate-600 pt-1">
+              <div class="flex justify-between font-bold border-t border-black pt-1">
                 <span>Suma de Medios</span>
                 <span id="ticket-total-medios">{{ '%.2f'|format(ticket_total_medios) }}</span>
               </div>
@@ -838,7 +838,7 @@
 </div>
 <div class="ticket-section">
 <div class="ticket-row"><div class="font-bold uppercase text-[0.92em]">Gastos Operativos</div></div>
-<div class="ticket-row"><div class="text-[0.92em] text-slate-700" id="ticket-gastos-list">{% for gasto in gastos_actuales %}<div class="thermal-expense"><span>{{ gasto.nombre|default(gasto.tipo|default('Otros')) }}</span><strong>{{ '%.2f'|format(gasto.monto|default(0)|float) }}</strong></div>{% else %}Sin gastos operativos.{% endfor %}</div></div>
+<div class="ticket-row"><div class="text-[0.92em]" id="ticket-gastos-list">{% for gasto in gastos_actuales %}<div class="thermal-expense"><span>{{ gasto.nombre|default(gasto.tipo|default('Otros')) }}</span><strong>{{ '%.2f'|format(gasto.monto|default(0)|float) }}</strong></div>{% else %}Sin gastos operativos.{% endfor %}</div></div>
 <div class="ticket-row">
               <div class="flex justify-between">
                 <span class="font-medium">Gastos Totales</span>
@@ -849,7 +849,7 @@
               <div class="flex justify-between items-center bg-black text-white px-2 py-1 font-bold mt-0.5">
                 <div>
                   <div class="text-[0.98em]">Venta Calculada P29</div>
-                  <div class="text-[0.8em] font-normal text-slate-300">(Medios + Gastos)</div>
+                  <div class="text-[0.8em]">(Medios + Gastos)</div>
                 </div>
                 <span class="text-[1.12em]" id="ticket-subtotal">{{ '%.2f'|format(ticket_venta_calculada) }}</span>
               </div>
@@ -865,7 +865,7 @@
               </div>
             </div>
 <div class="ticket-row">
-              <div class="grid grid-cols-12 text-[0.92em] border-b border-dotted border-slate-300 py-0.5">
+              <div class="grid grid-cols-12 text-[0.92em] border-b border-black py-0.5">
                 <div class="col-span-5 font-medium">Arqueo vs Sist.</div>
                 <div class="col-span-2 text-right" id="ticket-comparison-operational-total">{{ '%.2f'|format(ticket_venta_calculada) }}</div>
                 <div class="col-span-3 text-right" id="ticket-comparison-operational-pos">{% if cierre and cierre.venta_sistema_guardada %}{{ '%.2f'|format(venta_sistema_cierre) }}{% else %}Pend.{% endif %}</div>
@@ -881,7 +881,7 @@
               </div>
             </div>
 <div class="ticket-row">
-              <div class="text-[0.86em] font-medium bg-slate-100 px-1.5 py-0.5 border-l-2 border-black mt-0.5" id="ticket-comparison-operational-status">{% if not (cierre and cierre.venta_sistema_guardada) %}Pendiente · falta registrar Venta del Sistema{% elif ticket_venta_calculada > venta_sistema_cierre %}Sobra dinero{% elif ticket_venta_calculada < venta_sistema_cierre %}Falta dinero{% else %}Cuadre exacto{% endif %}</div>
+              <div class="text-[0.86em] font-medium px-1.5 py-0.5 border-l-2 border-black mt-0.5" id="ticket-comparison-operational-status">{% if not (cierre and cierre.venta_sistema_guardada) %}Pendiente · falta registrar Venta del Sistema{% elif ticket_venta_calculada > venta_sistema_cierre %}Sobra dinero{% elif ticket_venta_calculada < venta_sistema_cierre %}Falta dinero{% else %}Cuadre exacto{% endif %}</div>
             </div>
 </div>
 <div class="ticket-section">
@@ -898,7 +898,7 @@
                     <span>Real</span>
                     <span id="ticket-efectivo-entregado">S/ {{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</span>
                   </div>
-                  <div class="flex justify-between text-[0.9em] border-t border-dotted border-slate-500 pt-0.5">
+                  <div class="flex justify-between text-[0.9em] border-t border-black pt-0.5">
                     <span>Dif.</span>
                     <span class="font-semibold" id="ticket-efectivo-entregado-diferencia">{{ '%.2f'|format((cierre.efectivo_entregado if cierre else 0) - ([0, (efectivo|default(0)) - (expected_base|default(0))]|max)) }}</span>
                   </div>
@@ -915,7 +915,7 @@
                     <span>Real</span>
                     <span id="ticket-efectivo-dejado">S/ {{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</span>
                   </div>
-                  <div class="flex justify-between text-[0.9em] border-t border-dotted border-slate-500 pt-0.5">
+                  <div class="flex justify-between text-[0.9em] border-t border-black pt-0.5">
                     <span>Dif.</span>
                     <span class="font-semibold" id="ticket-efectivo-dejado-diferencia">{{ '%.2f'|format((cierre.efectivo_dejado_caja_real if cierre else 0) - ([0, (efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0)]|max)) }}</span>
                   </div>
@@ -970,38 +970,52 @@
 		<div class="ticket-total-row"><span>Gastos Totales</span><strong data-ticket-source="ticket-gastos">{{ '%.2f'|format(resumen.gastos_totales if resumen else 0) }}</strong></div>
 		<div class="ticket-total-row ticket-calculated-total"><span>Venta Calculada P29 <small>(Suma de Medios + Gastos Totales)</small></span><strong data-ticket-source="ticket-subtotal">{{ '%.2f'|format(venta_calculada_p29) }}</strong></div>
 	</section>
-	<section class="ticket-comparison ticket-comparison-operational">
-		<strong>Cuadre por Arqueo vs. Sistema</strong>
-		<div><span>Venta Calculada P29</span><strong data-ticket-source="ticket-comparison-operational-total">S/ {{ '%.2f'|format(venta_calculada_p29) }}</strong></div>
-		<div><span>Sistema</span><strong data-ticket-source="ticket-comparison-operational-pos">S/ {{ '%.2f'|format(cierre.venta_sistema if cierre else 0) }}</strong></div>
-		<div><span>Diferencia</span><strong data-ticket-source="ticket-comparison-operational-difference" class="{% if diferencia_p29 > 0 %}is-surplus{% elif diferencia_p29 < 0 %}is-shortage{% else %}is-exact{% endif %}">S/ {{ '+' if diferencia_p29 > 0 else '' }}{{ '%.2f'|format(diferencia_p29) }}</strong></div>
-		<div data-ticket-source="ticket-comparison-operational-status">{% if diferencia_p29 > 0 %}▲ Sobra dinero{% elif diferencia_p29 < 0 %}▼ Falta dinero{% else %}✓ Cuadre exacto{% endif %}</div>
-	</section>
-	<section class="ticket-comparison ticket-comparison-receipts">
-		<strong>Cuadre por Comprobantes vs. Sistema</strong>
-		<div><span>Total ventas según ingresos de comprobantes</span><strong data-ticket-source="ticket-comparison-receipts-total">S/ {{ '%.2f'|format(ingresos_comprobantes) }}</strong></div>
-		<div><span>Sistema</span><strong data-ticket-source="ticket-comparison-receipts-pos">S/ {{ '%.2f'|format(cierre.venta_sistema if cierre else 0) }}</strong></div>
-		<div><span>Diferencia</span><strong data-ticket-source="ticket-comparison-receipts-difference" class="{% if diferencia_comprobantes > 0 %}is-surplus{% elif diferencia_comprobantes < 0 %}is-shortage{% else %}is-exact{% endif %}">S/ {{ '+' if diferencia_comprobantes > 0 else '' }}{{ '%.2f'|format(diferencia_comprobantes) }}</strong></div>
-		<div data-ticket-source="ticket-comparison-receipts-status">{% if not (cierre and cierre.venta_sistema_guardada) %}Pendiente · falta registrar la Venta del Sistema{% elif ingresos_comprobantes <= 0 %}No hay comprobantes de ingreso registrados para este turno{% elif diferencia_comprobantes > 0 %}▲ Sobra dinero{% elif diferencia_comprobantes < 0 %}▼ Falta dinero{% else %}✓ Cuadre exacto{% endif %}</div>
-	</section>
-	<section class="ticket-cash-matrix ticket-cash-delivery">
-		<h3><img src="{{ url_for('static', filename='img/efectivo_entregado.png') }}" alt="" aria-hidden="true">Efectivo a Entregar</h3>
-		<div class="ticket-matrix-head"><span>Recomendado</span><span>Real</span><span>Diferencia</span></div>
-		<div class="ticket-matrix-values">
-			<strong data-ticket-source="ticket-efectivo-entregado-recomendado">{{ '%.2f'|format((efectivo|default(0)) - (expected_base|default(0))) }}</strong>
-			<strong data-ticket-source="ticket-efectivo-entregado">S/ {{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</strong>
-			<strong data-ticket-source="ticket-efectivo-entregado-diferencia">{{ '%.2f'|format((cierre.efectivo_entregado if cierre else 0) - (efectivo|default(0) - (expected_base|default(0)))) }}</strong>
+	<section class="ticket-comparison">
+		<strong>Cuadres</strong>
+		<table class="ticket-comparison-table">
+			<thead>
+				<tr><th scope="col">Cuadre</th><th scope="col">P29</th><th scope="col">Sist.</th><th scope="col">Dif.</th></tr>
+			</thead>
+			<tbody>
+				<tr>
+					<th scope="row">Arqueo vs Sist.</th>
+					<td><strong data-ticket-source="ticket-comparison-operational-total">{{ '%.2f'|format(ticket_venta_calculada) }}</strong></td>
+					<td><strong data-ticket-source="ticket-comparison-operational-pos">{% if cierre and cierre.venta_sistema_guardada %}{{ '%.2f'|format(venta_sistema_cierre) }}{% else %}Pend.{% endif %}</strong></td>
+					<td><strong data-ticket-source="ticket-comparison-operational-difference">{% if cierre and cierre.venta_sistema_guardada %}{{ '%.2f'|format(ticket_venta_calculada - venta_sistema_cierre) }}{% else %}Pend.{% endif %}</strong></td>
+				</tr>
+				<tr>
+					<th scope="row">Comprob. vs Sist.</th>
+					<td><strong data-ticket-source="ticket-comparison-receipts-total">{{ '%.2f'|format(ingresos_comprobantes) }}</strong></td>
+					<td><strong data-ticket-source="ticket-comparison-receipts-pos">{% if cierre and cierre.venta_sistema_guardada %}{{ '%.2f'|format(venta_sistema_cierre) }}{% else %}Pend.{% endif %}</strong></td>
+					<td><strong data-ticket-source="ticket-comparison-receipts-difference">{% if cierre and cierre.venta_sistema_guardada %}{{ '%.2f'|format(ingresos_comprobantes - venta_sistema_cierre) }}{% else %}Pend.{% endif %}</strong></td>
+				</tr>
+			</tbody>
+		</table>
+		<div class="ticket-comparison-status">
+			<span class="ticket-comparison-status-label">Arqueo:</span>
+			<span data-ticket-source="ticket-comparison-operational-status">{% if not (cierre and cierre.venta_sistema_guardada) %}Pendiente · falta registrar Venta del Sistema{% elif diferencia_p29 > 0 %}▲ Sobra dinero{% elif diferencia_p29 < 0 %}▼ Falta dinero{% else %}✓ Cuadre exacto{% endif %}</span>
 		</div>
 	</section>
-	<section class="ticket-cash-matrix ticket-cash-left">
-		<h3><img src="{{ url_for('static', filename='img/efectivo_dejado_caja.png') }}" alt="" aria-hidden="true">Efectivo en caja</h3>
-		<div class="ticket-matrix-head"><span>Recomendado</span><span>Real</span><span>Diferencia</span></div>
-		<div class="ticket-matrix-values">
-			<strong data-ticket-source="ticket-efectivo-dejado-recomendado">{{ '%.2f'|format(cierre.efectivo_dejado_caja_recomendado if cierre else ((efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0))) }}</strong>
-			<strong data-ticket-source="ticket-efectivo-dejado">S/ {{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</strong>
-			<strong data-ticket-source="ticket-efectivo-dejado-diferencia">{{ '%.2f'|format(cierre.diferencia_efectivo_dejado if cierre else 0) }}</strong>
-		</div>
-	</section>
+	<div class="ticket-cash-grid">
+		<section class="ticket-cash-matrix ticket-cash-delivery">
+			<h3><img src="{{ url_for('static', filename='img/efectivo_entregado.png') }}" alt="" aria-hidden="true">Efectivo a Entregar</h3>
+			<div class="ticket-matrix-head"><span>Recomendado</span><span>Real</span><span>Diferencia</span></div>
+			<div class="ticket-matrix-values">
+				<strong data-ticket-source="ticket-efectivo-entregado-recomendado">{{ '%.2f'|format((efectivo|default(0)) - (expected_base|default(0))) }}</strong>
+				<strong data-ticket-source="ticket-efectivo-entregado">S/ {{ '%.2f'|format(cierre.efectivo_entregado if cierre else 0) }}</strong>
+				<strong data-ticket-source="ticket-efectivo-entregado-diferencia">{{ '%.2f'|format((cierre.efectivo_entregado if cierre else 0) - (efectivo|default(0) - (expected_base|default(0)))) }}</strong>
+			</div>
+		</section>
+		<section class="ticket-cash-matrix ticket-cash-left">
+			<h3><img src="{{ url_for('static', filename='img/efectivo_dejado_caja.png') }}" alt="" aria-hidden="true">Efectivo Dejado en Caja</h3>
+			<div class="ticket-matrix-head"><span>Recomendado</span><span>Real</span><span>Diferencia</span></div>
+			<div class="ticket-matrix-values">
+				<strong data-ticket-source="ticket-efectivo-dejado-recomendado">{{ '%.2f'|format(cierre.efectivo_dejado_caja_recomendado if cierre else ((efectivo|default(0)) - (cierre.efectivo_entregado if cierre else 0))) }}</strong>
+				<strong data-ticket-source="ticket-efectivo-dejado">S/ {{ '%.2f'|format(cierre.efectivo_dejado_caja_real if cierre else 0) }}</strong>
+				<strong data-ticket-source="ticket-efectivo-dejado-diferencia">{{ '%.2f'|format(cierre.diferencia_efectivo_dejado if cierre else 0) }}</strong>
+			</div>
+		</section>
+	</div>
 	<section class="ticket-observation">
 		<strong>Observación</strong>
 		<div data-ticket-source="ticket-observaciones">{{ cierre.observaciones if cierre and cierre.observaciones else 'Sin observaciones.' }}</div>
@@ -1426,6 +1440,7 @@
 		var canEditReceipts = {{ 'true' if can_update else 'false' }};
 		var canInsert = {{ 'true' if can_insert else 'false' }};
 		var canUpdate = {{ 'true' if can_update else 'false' }};
+		var isReadOnly = {{ 'true' if readonly else 'false' }};
 		var aperturaConfirmada = {{ 'true' if apertura_confirmada else 'false' }};
 		var seccionOperativaGuardada = {{ 'true' if cierre and cierre.seccion_1_guardada else 'false' }};
 		var activeStage = {{ active_stage }};
@@ -4000,6 +4015,8 @@
 
 		function canEditStage(stage) {
 			if (!(canInsert || canUpdate)) return false;
+			if (isReadOnly && !isAdminGeneral) return false;
+			if (closureClosed && !isAdminGeneral) return false;
 			if (editingStage === stage) return canUpdate;
 			return editingStage === null && stage === activeStage && activeStage < 4 && !closureClosed;
 		}
@@ -4011,7 +4028,7 @@
 				panel.hidden = !visible;
 				var editable = canEditStage(stage);
 				var notice = panel.querySelector('[data-readonly-notice]');
-				if (notice) notice.hidden = !visible || editable || !(stageConfirmed[stage] || closureClosed);
+				if (notice) notice.hidden = !visible || editable || isAdminGeneral || (!isReadOnly && !closureClosed);
 				panel.querySelectorAll('[data-stage-form]').forEach(function (form) {
 					form.querySelectorAll('input, select, textarea, button').forEach(function (control) {
 						if (control.type === 'hidden' || control.classList.contains('section-save-hint')) return;
@@ -4021,8 +4038,8 @@
 							if (viewReceiptKind) {
 								var viewReceiptClosed = viewReceiptKind === 'egreso'
 									? detailedExpensesClosed : detailedIncomeClosed;
-								var adminCanEditViewReceipt = isAdminGeneral && editingStage === 2 && canEditStage(2);
-								control.disabled = !canEditStage(2) || (viewReceiptClosed && !adminCanEditViewReceipt);
+								var canEditViewReceipt = editingStage === 2 && canEditStage(2);
+								control.disabled = !canEditStage(2) || (viewReceiptClosed && !canEditViewReceipt);
 							} else {
 								control.disabled = false;
 							}
@@ -4032,8 +4049,8 @@
 							var createReceiptKind = control.id === 'add-detailed-expense' ? 'egreso' : 'ingreso';
 							var createReceiptClosed = createReceiptKind === 'egreso'
 								? detailedExpensesClosed : detailedIncomeClosed;
-							var adminCanCreateReceipt = isAdminGeneral && editingStage === 2 && canEditStage(2);
-							control.disabled = canEditStage(2) && createReceiptClosed && !adminCanCreateReceipt;
+							var canCreateReceipt = editingStage === 2 && canEditStage(2);
+							control.disabled = canEditStage(2) && createReceiptClosed && !canCreateReceipt;
 							return;
 						}
 						if (control.hasAttribute('data-permanent-readonly')) { control.disabled = true; return; }
@@ -4113,7 +4130,9 @@
 							: 'Guarda la Venta del Sistema y al menos un canal de ingreso para continuar.';
 			}
 			document.querySelectorAll('[data-edit-stage]').forEach(function (button) {
-                button.hidden = !canUpdate || !stageConfirmed[Number(button.dataset.editStage)] || editingStage !== null;
+                button.hidden = !canUpdate || (isReadOnly && !isAdminGeneral)
+					|| (closureClosed && !isAdminGeneral)
+					|| !stageConfirmed[Number(button.dataset.editStage)] || editingStage !== null;
             });
             document.querySelectorAll('[data-finish-stage-edit]').forEach(function (button) {
                 button.hidden = !canUpdate || editingStage !== Number(button.dataset.finishStageEdit);
@@ -4121,7 +4140,8 @@
             var closeButton = document.getElementById('arqueo-confirm-close');
 			if (closeButton) closeButton.disabled = !(
 				(canInsert || canUpdate) && selectedStage === 4 && activeStage === 4
-				&& !closureClosed && editingStage === null
+				&& (!isReadOnly || isAdminGeneral)
+				&& (!closureClosed || isAdminGeneral) && editingStage === null
 			);
 			if (closeButton) closeButton.hidden = closeButton.disabled;
 			var openingRequiredPanel = document.getElementById('arqueo-open-required');

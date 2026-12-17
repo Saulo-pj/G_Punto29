@@ -447,7 +447,8 @@
               response = await replay(row, token);
             } catch (error) {
               if (error.status === 409 &&
-                  error.message === 'La etapa confirmada está en solo lectura o no es la etapa habilitada.' &&
+                  (error.message === 'La etapa solicitada no está habilitada para los campos enviados.' ||
+                   error.message === 'La etapa confirmada está en solo lectura o no es la etapa habilitada.') &&
                   correctKnownArqueoStage(row)) {
                 await store('readwrite', s => s.put(row));
                 response = await replay(row, token);

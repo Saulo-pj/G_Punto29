@@ -7,12 +7,13 @@ async function scenario(rejectSend, blockedArqueo = false) {
   const navigation = [], errors = [], requests = [], records = new Map();
   const vc = new VirtualConsole();
   vc.on('jsdomError', error => { if (error.message.includes('navigation')) navigation.push(error); else errors.push(error); });
-  const line = id => `<form method="POST" class="pedido-line-form pedidos-auto-form">
+  const line = id => `<form method="POST" class="pedido-line-form pedidos-auto-form" data-requested-qty="2">
     <input name="action" value="save_dispatch_line" type="hidden"><input name="pedido_id" value="865" type="hidden">
     <input name="id_detalle" value="${id}" type="hidden"><input class="pedidos-line-check" name="enviar_linea" type="checkbox">
-    <input class="pedidos-line-qty" name="cantidad_entregada" value="2" type="number">
+    <button type="button" data-qty-step="-1">-</button><input class="pedidos-line-qty" name="cantidad_entregada" value="2" type="number">
+    <button type="button" data-qty-step="1">+</button>
     <span class="pedido-line-meta">kg | pedido: 2</span><span class="pedido-line-status muted">No enviado</span></form>`;
-  const dom = new JSDOM(`<main><section class="pedidos-detail-card" data-pedido-id="865">${line(1)}${line(2)}
+  const dom = new JSDOM(`<main><section class="pedidos-detail-card" data-pedido-id="865"><button id="pedido-toggle-all">Marcar todos</button>${line(1)}${line(2)}
     <form method="POST" class="pedidos-send-form pedidos-auto-form"><input type="hidden" name="action" value="mark_sent">
     <input type="hidden" name="id_pedido" value="865"><button>Enviar</button></form></section></main>`,
     {url: 'https://example.test/pedidos?pedido_id=865', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc});
@@ -62,8 +63,13 @@ async function scenario(rejectSend, blockedArqueo = false) {
   const checks = d.querySelectorAll('.pedidos-line-check'), quantities = d.querySelectorAll('.pedidos-line-qty');
   assert.equal(checks[0].checked, true, 'Outbox restoration must not overwrite a newer UI draft');
   assert.equal(quantities[0].value, '4');
-  checks[1].checked = true;
-  checks[1].dispatchEvent(new w.Event('change', {bubbles: true}));
+  d.querySelector('[data-qty-step="1"]').click();
+  await tick(); await tick();
+  assert.equal(quantities[0].value, '5', 'Touch stepper changes the quantity and saves the line');
+  d.getElementById('pedido-toggle-all').click();
+  await tick(); await tick();
+  assert.equal(checks[0].checked, true);
+  assert.equal(checks[1].checked, true, 'Mark all selects every editable product');
   quantities[1].value = '7'; quantities[1].dispatchEvent(new w.Event('input', {bubbles: true}));
   const sendForm = d.querySelector('.pedidos-send-form');
   sendForm.dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
@@ -73,7 +79,7 @@ async function scenario(rejectSend, blockedArqueo = false) {
   assert.equal(navigation.length, 0, 'Neither sync nor SSE may reload while dispatch is awaiting confirmation');
   assert.equal(checks[0].checked, true); assert.equal(checks[1].checked, true);
   const snapshot = JSON.parse(requests.find(row => row.action === 'mark_sent').dispatch_lines);
-  assert.deepEqual(snapshot.map(row => [row.selected, row.cantidad_entregada]), [[true, '4'], [true, '7']]);
+  assert.deepEqual(snapshot.map(row => [row.selected, row.cantidad_entregada]), [[true, '5'], [true, '7']]);
   assert(w.localStorage.getItem('p29-dispatch:warehouse:865'));
   acknowledge(); await tick(); await tick();
   if (rejectSend) {

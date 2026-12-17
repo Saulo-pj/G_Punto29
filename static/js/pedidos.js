@@ -53,6 +53,8 @@ function formatNumber(value) {
 }
 
 function getRequestedQty(form) {
+	const stored = Number.parseFloat(form.dataset.requestedQty || '');
+	if (Number.isFinite(stored)) return stored;
 	const meta = form.querySelector('.pedido-line-meta');
 	if (!meta) {
 		return 0;
@@ -373,6 +375,43 @@ document.addEventListener('DOMContentLoaded', () => {
 				}
 			});
 		}
+
+		for (const stepButton of form.querySelectorAll('[data-qty-step]')) {
+			stepButton.addEventListener('click', () => {
+				if (!qtyInput || !checkbox || qtyInput.disabled) return;
+				const delta = Number(stepButton.dataset.qtyStep);
+				const next = Math.max(0, parseNumber(qtyInput.value) + delta);
+				qtyInput.value = formatNumber(next);
+				form.dataset.localEdited = '1';
+				persistPedidoDraft();
+				if (checkbox.checked !== (next > 0)) {
+					checkbox.checked = next > 0;
+					checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+				} else if (typeof form.requestSubmit === 'function') {
+					form.requestSubmit();
+				} else {
+					form.submit();
+				}
+			});
+		}
+	}
+
+	const toggleAllButton = document.getElementById('pedido-toggle-all');
+	if (toggleAllButton) {
+		toggleAllButton.addEventListener('click', () => {
+			const checkboxes = Array.from(document.querySelectorAll('.pedidos-line-check:not(:disabled)'));
+			const shouldCheck = checkboxes.some(checkbox => !checkbox.checked);
+			for (const checkbox of checkboxes) {
+				if (checkbox.checked === shouldCheck) continue;
+				const form = checkbox.closest('.pedido-line-form');
+				const qtyInput = form?.querySelector('.pedidos-line-qty');
+				if (shouldCheck && qtyInput && parseNumber(qtyInput.value) <= 0) {
+					qtyInput.value = formatNumber(Math.max(getRequestedQty(form), 1));
+				}
+				checkbox.checked = shouldCheck;
+				checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+			}
+		});
 	}
 
 	const genericForms = document.querySelectorAll('.pedidos-auto-form');
@@ -463,4 +502,15 @@ document.addEventListener('DOMContentLoaded', () => {
 			}, 500);
 		});
 	}
+
+	const progress = document.getElementById('items-progress');
+	const updateProgress = () => {
+		if (!progress) return;
+		const checkboxes = Array.from(document.querySelectorAll('.pedidos-line-check'));
+		progress.textContent = `${checkboxes.filter(checkbox => checkbox.checked).length}/${checkboxes.length} marcados`;
+	};
+	document.querySelectorAll('.pedidos-line-check').forEach(checkbox => {
+		checkbox.addEventListener('change', updateProgress);
+	});
+	updateProgress();
 });

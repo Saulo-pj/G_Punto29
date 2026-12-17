@@ -13,12 +13,14 @@ const w = dom.window, d = w.document;
 const ids = [...d.querySelectorAll('[id]')].map(e => e.id);
 assert.equal(ids.length, new Set(ids).size, 'Rendered HTML must not duplicate IDs');
 const style = d.createElement('style');
+const thermalCss = fs.readFileSync('static/css/thermal-tickets.css', 'utf8');
 style.textContent = [
   fs.readFileSync('static/css/style.css', 'utf8'),
   fs.readFileSync('static/css/operational.css', 'utf8'),
   fs.readFileSync('static/css/design-system.css', 'utf8'),
   fs.readFileSync('static/css/quick-capture.css', 'utf8'),
-  fs.readFileSync('static/css/thermal-tickets.css', 'utf8'),
+  thermalCss,
+  fs.readFileSync('static/css/arqueo-image.css', 'utf8'),
 ].join('\n');
 d.head.appendChild(style);
 assert.deepEqual(cssErrors, [], 'CSS must parse without unclosed blocks');
@@ -91,6 +93,8 @@ w.html2canvas = async node => {
   assert(node.querySelector('.ticket-logo'));
   assert(node.querySelector('.ticket-cash-delivery'));
   assert(node.querySelector('.ticket-cash-left'));
+  assert.equal(node.querySelectorAll('.ticket-comparison-table tbody tr').length, 2);
+  assert.equal(node.querySelectorAll('.ticket-cash-grid > .ticket-cash-matrix').length, 2);
   assert.equal(node.querySelector('[data-ticket-source="ticket-total-medios"]').textContent,
     d.getElementById('ticket-total-medios').textContent);
   captures.push(node.textContent);
@@ -188,10 +192,16 @@ assert(ticket.textContent.includes('Tarjeta'));
 assert(ticket.textContent.includes('EFECTIVO A ENTREGAR'));
 assert(ticket.textContent.includes('EFECTIVO EN CAJA'));
 assert(ticket.textContent.includes('Resp:'));
-assert(style.textContent.includes('size:80mm auto; margin:0'));
+assert(style.textContent.includes('size: 80mm auto; margin: 0'));
 assert(style.textContent.includes('body.thermal-printing > :not(#thermal-print-root)'));
+assert(thermalCss.includes('width:72mm') && thermalCss.includes('padding:1.5mm') && thermalCss.includes('margin:0 auto'));
+assert(thermalCss.includes("Arial,'Helvetica Neue','Segoe UI',sans-serif") &&
+  thermalCss.includes('font-variant-numeric:tabular-nums'));
+assert(!thermalCss.includes('Courier New') && !thermalCss.includes('text-slate-'));
 assert(d.querySelector('#cash-delivery-label.ticket-80mm'));
 assert(!d.querySelector('#cash-delivery-label [style]'));
+assert(style.textContent.includes('#arqueo-image-preview .ticket-cash-grid {'));
+assert(style.textContent.includes('#arqueo-image-preview .ticket-comparison-table {'));
 assert(!ticket.querySelector('img'));
 assert(ticket.textContent.includes('Gastos Totales'));
 assert(d.querySelector('#arqueo-comprobante-form').noValidate,
@@ -286,6 +296,10 @@ function visible(stage) {
     await click('[data-stage-target="2"]'); visible(2);
     assert(d.querySelector('[name="efectivo"]').disabled);
     assert.equal(d.activeElement.textContent, 'Operación');
+    assert(!d.querySelector('[data-edit-stage="2"]').hidden,
+      'A confirmed stage remains explicitly editable until final closure');
+    assert(d.querySelector('[data-stage-panel="2"] [data-readonly-notice]').hidden,
+      'An open cash closure must not show a read-only notice');
     assert(d.getElementById('arqueo-comprobante-editor').hidden, 'The movement editor should stay closed for read-only access');
     assert(!d.querySelector('#new-detailed-income').disabled);
     await click('#new-detailed-income');
@@ -689,7 +703,16 @@ function visible(stage) {
   assert(downloads.some(x => x.name.endsWith('.jpg') && x.href.startsWith('data:image/jpeg')));
   assert(downloads.some(x => x.name.endsWith('.png') && x.href.startsWith('data:image/png')));
   await click('#arqueo-print-btn');
-  const ticketCaptures = captures.filter(capture => capture.includes('Arqueo vs Sist.'));
+  const imageCaptures = captures.filter(capture => capture.includes('Comprobante de Arqueo'));
+  assert(imageCaptures.length);
+  for (const capture of imageCaptures) {
+    assert(capture.includes('Cuadre') && capture.includes('P29') &&
+      capture.includes('Sist.') && capture.includes('Dif.'));
+    assert(capture.includes('Arqueo vs Sist.') && capture.includes('Comprob. vs Sist.'));
+    assert(capture.includes('Efectivo a Entregar'));
+    assert(capture.includes('Efectivo Dejado en Caja'));
+  }
+  const ticketCaptures = captures.filter(capture => capture.includes('COMPROBANTE DE ARQUEO'));
   for (const capture of ticketCaptures) {
     assert(capture.includes('Arqueo vs Sist.'));
     assert(capture.includes('Comprob. vs Sist.'));

@@ -96,7 +96,7 @@ function browser(owner) {
         const payload = JSON.parse(init.body);
         arqueoStages.push(payload.stage);
         if (badArqueoStage && payload.stage === 4) {
-          return new Response(JSON.stringify({ message: 'La etapa confirmada está en solo lectura o no es la etapa habilitada.' }), { status: 409 });
+          return new Response(JSON.stringify({ message: 'La etapa solicitada no está habilitada para los campos enviados.' }), { status: 409 });
         }
         return new Response(JSON.stringify({ ok: true, active_stage: 2 }), {
           status: 200, headers: { 'Content-Type': 'application/json' },
