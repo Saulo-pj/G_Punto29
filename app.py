@@ -2211,6 +2211,8 @@ def _ensure_inventory_schema(app):
 			'id_ultimo_usuario': 'VARCHAR(50) REFERENCES usuarios(id_usuario)',
 		},
 		'arqueo_camara_vinculos': {
+			'pc_nombre': 'VARCHAR(100)', 'movil_nombre': 'VARCHAR(100)',
+			'pc_visto_en': 'TIMESTAMP', 'movil_visto_en': 'TIMESTAMP',
 			'sesion_pc': 'VARCHAR(64)', 'invitacion_hash': 'VARCHAR(64)', 'token_movil_hash': 'VARCHAR(64)',
 			'captura_id': 'VARCHAR(36)', 'fila_id': 'VARCHAR(64)', 'entregada_en': 'TIMESTAMP',
 		},
@@ -2460,8 +2462,8 @@ def create_app():
 	app.config['SQLALCHEMY_DATABASE_URI'] = database_url or 'sqlite:///mi_app.db'
 	app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 	app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {'pool_pre_ping': True, 'pool_recycle': 300}
-	# Evita que el navegador conserve plantillas y recursos durante el desarrollo.
-	app.config['TEMPLATES_AUTO_RELOAD'] = True
+	# En producción las plantillas permanecen compiladas entre solicitudes.
+	app.config['TEMPLATES_AUTO_RELOAD'] = not is_production
 	app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 86400
 	asset_version = str(max((os.path.getmtime(os.path.join(root, name)) for root, _, names in os.walk(app.static_folder) for name in names), default=0))
 	app.jinja_env.globals['asset_version'] = asset_version
@@ -4239,7 +4241,7 @@ def create_app():
 			can_delete_requested=can_delete_requested,
 		)
 
-	@app.route('/pedidos/<int:id_pedido>/imprimir', methods=['GET'])
+	@app.route('/pedidos/<int:id_pedido>/imprimir', methods=['GET', 'POST'])
 	@login_required
 	def imprimir_pedido(id_pedido):
 		if not current_user.can_view('pedidos'):
@@ -4252,7 +4254,7 @@ def create_app():
 		if current_user.rol_nombre not in {'admin_general', 'admin_almacen', 'personal_prod'} and pedido.id_sede != current_user.id_sede:
 			return _forbidden_redirect()
 
-		formato = request.args.get('formato', 'A4')
+		formato = request.values.get('formato', 'A4')
 		if formato not in {'A4', '80mm'}:
 			formato = 'A4'
 		items = db.session.query(DetallePedido, Producto).join(
@@ -4264,6 +4266,26 @@ def create_app():
 		selected_ids = request.args.getlist('selected', type=int)
 		if selected_ids:
 			items = [(d, p) for d, p in items if d.id_detalle in selected_ids]
+		if request.method == 'POST' and 'dispatch_lines' in request.form:
+			from types import SimpleNamespace
+			try:
+				lines = json.loads(request.form['dispatch_lines'])
+				if not isinstance(lines, list):
+					raise ValueError()
+				known = {detail.id_detalle for detail, _ in items}
+				snapshot = {}
+				for line in lines:
+					key = int(line['id_detalle'])
+					quantity = float(line['cantidad_entregada'])
+					if key not in known or key in snapshot or type(line['selected']) is not bool or not isfinite(quantity) or quantity < 0:
+						raise ValueError()
+					snapshot[key] = quantity if line['selected'] else 0
+			except (ValueError, TypeError, KeyError):
+				abort(400, description='La selección de impresión no es válida.')
+			# Detached presentation values: printing never commits a dispatch or stock change.
+			items = [(SimpleNamespace(**{column.key: (snapshot.get(detail.id_detalle, detail.cantidad_entregada)
+				if column.key == 'cantidad_entregada' else getattr(detail, column.key))
+				for column in DetallePedido.__table__.columns}), product) for detail, product in items]
 		_attach_request_metadata(items, pedido.id_usuario)
 		ticket_sending_groups = _pedido_ticket_groups(items, sent=True)
 		ticket_missing_groups = _pedido_ticket_groups(items, sent=False)
@@ -5392,6 +5414,26 @@ def create_app():
 	def arqueo_camara():
 		return render_template('dashboard/arqueo_camara.html')
 
+	def camera_device_name(mobile=False):
+		ua = request.headers.get('User-Agent', '')
+		device = 'Android' if 'Android' in ua else 'iPhone/iPad' if any(v in ua for v in ('iPhone', 'iPad')) else 'Celular' if mobile else 'PC'
+		browser = next((name for marker, name in [('Edg', 'Edge'), ('Firefox', 'Firefox'), ('Chrome', 'Chrome'), ('Safari', 'Safari')] if marker in ua), 'Navegador')
+		return f'{device} · {browser}'
+
+	def camera_presence(link, mobile=False):
+		now = datetime.utcnow()
+		if mobile:
+			link.movil_visto_en = now
+			link.movil_nombre = camera_device_name(True)
+		else:
+			link.pc_visto_en = now
+			link.pc_nombre = camera_device_name()
+		db.session.commit()
+		operator = db.session.get(Usuario, link.id_usuario)
+		connected = all(value and (now - value).total_seconds() < 20 for value in (link.pc_visto_en, link.movil_visto_en))
+		return dict(conectado=bool(connected), usuario=operator.nombre_completo or operator.username,
+			pc=link.pc_nombre or 'PC', movil=link.movil_nombre or 'Celular')
+
 	def camera_link(*, mobile=False, lock=False):
 		token = request.headers.get('X-Camera-Token', '')
 		if not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
@@ -5510,9 +5552,11 @@ def create_app():
 	@login_required
 	def recibir_foto_camara_arqueo():
 		link = camera_link()
+		presence = camera_presence(link)
 		if request.args.get('captura_id') != link.captura_id or not link.foto_data:
-			return jsonify(ok=True, status='pending')
+			return jsonify(ok=True, status='pending', conexion=presence)
 		return jsonify(ok=True, status='received', fila_id=link.fila_id,
+			conexion=presence,
 			name=link.foto_nombre, type=link.foto_mime,
 			data=base64.b64encode(link.foto_data).decode('ascii'))
 
@@ -5531,7 +5575,7 @@ def create_app():
 	def pendiente_foto_camara_arqueo():
 		link = camera_link(mobile=True)
 		return jsonify(captura_id=link.captura_id if not link.foto_data and not link.entregada_en else None,
-			fila_id=link.fila_id)
+			fila_id=link.fila_id, conexion=camera_presence(link, mobile=True))
 
 	@app.post('/api/arqueo/camara/captura')
 	def subir_foto_camara_arqueo():
@@ -6365,6 +6409,8 @@ def create_app():
 		cierre = query.order_by(ArqueoCaja.id_arqueo.desc()).first()
 		if not cierre:
 			return jsonify(ok=False, message='Confirma la apertura antes de registrar propinas.'), 409
+		if 'arqueo_id' in request.args and request.args.get('arqueo_id', type=int) != cierre.id_arqueo:
+			return jsonify(ok=False, message='La caja activa cambió. Recarga el arqueo antes de guardar la propina.'), 409
 		if current_user.rol_nombre != 'admin_general' and cierre.id_usuario != current_user.id_usuario:
 			return jsonify(ok=False, message='Esta caja pertenece a otro usuario.'), 403
 		if request.method == 'POST' and _arqueo_readonly(current_user, cierre, day):
@@ -6378,9 +6424,9 @@ def create_app():
 		permission = 'update' if action == 'entregar' else 'insert'
 		if not current_user.can_write('arqueo', permission):
 			return jsonify(ok=False, message='No tienes permiso para registrar o entregar propinas.'), 403
-		# No se cambia ni se reclasifica un cierre histórico mediante esta función.
-		if day < _get_operation_date().date() or cierre.cerrado_en:
-			return jsonify(ok=False, message='No se modifican propinas de cierres históricos o cerrados.'), 409
+		# La fecha operativa no cambia cuando una caja abierta cruza medianoche.
+		if cierre.cerrado_en:
+			return jsonify(ok=False, message='No se modifican propinas de cajas cerradas.'), 409
 		stage = _arqueo_active_stage(cierre)
 		if action == 'registrar':
 			if cierre.etapa_edicion is not None and not _can_edit_arqueo_stage(current_user):

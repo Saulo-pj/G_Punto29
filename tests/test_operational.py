@@ -50,6 +50,21 @@ class OperationalRegression(unittest.TestCase):
             db.session.add(InventarioSede(id_sede=1, id_producto='P2', stock_actual=10))
             db.session.commit()
 
+    def test_print_reads_live_selection_without_saving_dispatch(self):
+        self.prepare_dispatch()
+        for selected in (True, False):
+            response = self.post(self.warehouse, '/pedidos/1/imprimir', {
+                'formato': '80mm', 'dispatch_lines': json.dumps([
+                    {'id_detalle': '1', 'selected': selected, 'cantidad_entregada': '2'},
+                    {'id_detalle': '2', 'selected': selected, 'cantidad_entregada': '4'},
+                ])})
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+            text = response.get_data(as_text=True)
+            self.assertIn('No hay productos pendientes por falta de stock.' if selected else 'No hay productos enviados.', text)
+        with self.app.app_context():
+            self.assertEqual(db.session.get(DetallePedido, 1).cantidad_entregada, 0)
+            self.assertEqual(db.session.get(ChecklistPedido, 1).estado_general, 'Pendiente')
+
     def test_dispatch_saves_live_selection_and_send_atomically_with_idempotent_retry(self):
         self.prepare_dispatch()
         data = {'action': 'mark_sent', 'id_pedido': '1', 'dispatch_lines': json.dumps([

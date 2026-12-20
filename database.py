@@ -554,6 +554,10 @@ class ArqueoComprobanteHistorial(db.Model):
 
 class ArqueoCamaraVinculo(db.Model):
 	__tablename__ = 'arqueo_camara_vinculos'
+	pc_nombre = db.Column(db.String(100))
+	movil_nombre = db.Column(db.String(100))
+	pc_visto_en = db.Column(db.DateTime)
+	movil_visto_en = db.Column(db.DateTime)
 	id_vinculo = db.Column(db.Integer, primary_key=True)
 	id_usuario = db.Column(db.String(50), db.ForeignKey('usuarios.id_usuario'), nullable=False, index=True)
 	id_sede = db.Column(db.Integer, db.ForeignKey('sedes.id_sede'), nullable=False)

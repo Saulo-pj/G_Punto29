@@ -12,6 +12,7 @@
   const cashPaths = new Set(['/arqueo', receiptPath]);
   const quantityActions = new Set(['qty_set', 'qty_plus', 'qty_minus', 'qty_clear', 'confirm_item']);
   let drainTimer, sendingAttachments = false;
+  let drainNetworkFailed = false;
   let onlineTail = Promise.resolve();
   const catalogKey = `p29-offline-catalog:${owner}`;
   function sameOperationScope(candidate, operation) {
@@ -173,7 +174,7 @@
     for (const row of await rows()) {
       const line = document.createElement('p');
       const details = row.blockedMessage ? ` · ${row.blockedMessage}` : '';
-      line.textContent = `${row.date} · ${new URL(row.url).pathname} · ${row.receipt || row.attachmentOnly || row.json ? describeChange(row) : new Map(row.body).get('action')}${details}`;
+      line.textContent = `${row.blocked ? 'Rechazado' : 'Pendiente'} · ${row.date} · ${new URL(row.url).pathname} · ${row.receipt || row.attachmentOnly || row.json ? describeChange(row) : new Map(row.body).get('action')}${details}`;
       const discard = document.createElement('button'); discard.textContent = 'Descartar cambio local';
       discard.onclick = async () => {
         if (running) return;
@@ -197,17 +198,35 @@
       dialog.close();
       void drain();
     };
+    const discardRejected = document.createElement('button');
+    discardRejected.textContent = 'Descartar rechazados en lote';
+    discardRejected.onclick = async () => {
+      if (running || !confirm('¿Descartar todos los cambios rechazados? Se eliminarán sus borradores locales.')) return;
+      await mutateRows((all, objectStore) => all.filter(row => row.owner === owner && row.blocked).forEach(row => objectStore.delete(row.id)));
+      await status();
+      window.dispatchEvent(new CustomEvent('p29-outbox-changed'));
+      dialog.close();
+    };
+    dialog.append(discardRejected);
     const close = document.createElement('button'); close.textContent = 'Cerrar'; close.onclick = () => dialog.close();
     dialog.append(retry, close); document.body.append(dialog); dialog.addEventListener('close', () => dialog.remove()); dialog.showModal();
   }
   async function freshToken() {
-    const response = await nativeFetch('/api/session/csrf', { credentials: 'same-origin', cache: 'no-store' });
+    const response = await networkFetch('/api/session/csrf', { credentials: 'same-origin', cache: 'no-store' });
     if (!response.ok || response.redirected) throw new Error('Inicia sesión para sincronizar los cambios.');
     const data = await response.json();
     if (data.user !== owner) throw new Error('Los cambios pertenecen a otro usuario.');
     window.CSRF_TOKEN = data.token;
     document.querySelectorAll('[name="csrf_token"]').forEach(el => { el.value = data.token; });
     return data.token;
+  }
+  async function networkFetch(url, options) {
+    try { return await nativeFetch(url, options); }
+    catch (error) {
+      // Only transport failures may turn an online write into an offline draft.
+      if (error.name === 'TypeError') error.networkFailure = true;
+      throw error;
+    }
   }
   async function send(row, token) {
     const headers = { 'X-CSRFToken': token, 'X-Requested-With': 'XMLHttpRequest', 'X-Operation-ID': row.id, 'X-Operation-Date': row.date, 'X-Client-ID': row.source || clientId };
@@ -216,7 +235,7 @@
     let body;
     if (row.json) { headers['Content-Type'] = 'application/json'; body = row.body; }
     else { body = new FormData(); row.body.forEach(([k,v]) => body.append(k,v)); body.set('csrf_token', token); }
-    const sendRequest = () => nativeFetch(row.url, { method: 'POST', headers, body, credentials: 'same-origin' });
+    const sendRequest = () => networkFetch(row.url, { method: 'POST', headers, body, credentials: 'same-origin' });
     let response = await sendRequest();
     if (response.status === 403) {
       let rejection; try { rejection = await response.clone().json(); } catch (_) {}
@@ -317,7 +336,7 @@
       });
     });
     if (!batch.length) return { applied: [], superseded: true };
-    const response = await nativeFetch('/api/checklist/batch', {
+    const response = await networkFetch('/api/checklist/batch', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json', 'X-CSRFToken': token,
@@ -370,6 +389,7 @@
   }
   async function drainWork(scope) {
     if (running || onlineWrites || !navigator.onLine) return;
+    drainNetworkFailed = false;
     running = true;
     const syncedRows = [];
     try {
@@ -381,6 +401,7 @@
         try {
           token = await freshToken();
         } catch (error) {
+          drainNetworkFailed = Boolean(error.networkFailure);
           if (error instanceof TypeError || error.name === 'TypeError') {
             if (batch.some(row => row.checklistBatch)) checklistNetworkHealth(true);
             return;
@@ -398,16 +419,16 @@
             blocked = blockedNotified = false;
           }
         }
-        while ((scope || !blocked) && batch.length) {
+        while (batch.length) {
           const row = batch[0];
           if (!navigator.onLine) break;
           if (row.blocked) {
-            blocked = true;
             if (!blockedNotified) {
               blockedNotified = true;
-              toast(row.blockedMessage || 'Hay un cambio que requiere revisión.', { label: 'Revisar', run: reviewPending });
+              toast(row.blockedMessage || 'Hay cambios rechazados.', { label: 'Revisar', run: reviewPending });
             }
-            break;
+            batch.shift();
+            continue;
           }
           try {
             if (row.checklistBatch) {
@@ -435,9 +456,9 @@
                 rejected.blocked = true;
                 rejected.blockedMessage = error.message;
                 await store('readwrite', s => s.put(rejected));
-                blocked = blockedNotified = true;
                 toast(error.message, { label: 'Revisar', run: reviewPending });
-                break;
+                batch = (await rows()).filter(candidate => !candidate.attachmentOnly && (!scope || scope(candidate)));
+                continue;
               }
               batch = (await rows()).filter(candidate => !candidate.attachmentOnly && (!scope || scope(candidate)));
               continue;
@@ -475,15 +496,16 @@
             if (row.json) window.dispatchEvent(new CustomEvent('p29-arqueo-confirmed', { detail: { row, data: await response.json() } }));
           }
           catch (error) {
+            drainNetworkFailed = Boolean(error.networkFailure);
             if (row.checklistBatch && (error.status >= 500 || error instanceof TypeError || error.name === 'TypeError')) checklistNetworkHealth(true);
             if (error.response) {
               row.blocked = true;
               row.blockedMessage = error.message;
               await store('readwrite', s => s.put(row));
               window.dispatchEvent(new CustomEvent('p29-operation-rejected', { detail: { row } }));
-              blocked = true;
-              blockedNotified = true;
               toast(error.message, { label: 'Revisar', run: reviewPending });
+              batch.shift();
+              continue;
             } else if (error.status >= 500 && !row.checklistBatch) {
               if (!row.serverErrorNotified) {
                 row.serverErrorNotified = true;
@@ -516,10 +538,13 @@
   }
   async function saveOnline(row, allowPending = false) {
     if (!navigator.onLine) return queue(row);
-    const sameScope = candidate => sameOperationScope(candidate, row);
+    const sameScope = candidate => !candidate.blocked && sameOperationScope(candidate, row);
     if (!allowPending && (await rows()).some(sameScope)) {
       await drain(sameScope);
-      if ((await rows()).some(sameScope)) return queue(row);
+      if ((await rows()).some(sameScope)) {
+        if (!navigator.onLine || drainNetworkFailed) return queue(row);
+        throw new Error('Hay cambios anteriores sin confirmar. Reintenta cuando termine la sincronización.');
+      }
     }
     if (!navigator.onLine) return queue(row);
     onlineWrites++;
@@ -546,7 +571,7 @@
       }
       return response;
     } catch (error) {
-      if (error instanceof TypeError || error.name === 'TypeError') return queue(row);
+      if (error.networkFailure) return queue(row);
       throw error;
     } finally {
       onlineWrites--;
@@ -570,7 +595,7 @@
     }
     if (target.pathname === '/checklist' && !json) {
       row.checklistBatch = quantityActions.has(new Map(body).get('action'));
-      return queue(row);
+      if (!navigator.onLine) return queue(row);
     }
     if (!navigator.onLine) return queue(row);
     const operation = onlineTail.then(() => saveOnline(row));

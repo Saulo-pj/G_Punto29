@@ -2,6 +2,12 @@
   'use strict';
   const page = document.getElementById('arqueo-camera');
   const status = document.getElementById('camera-status');
+  const connection = document.getElementById('camera-connection');
+  let lastConnection;
+  function showConnection(data) {
+    if (data) lastConnection = data;
+    connection.textContent = `${data?.conectado ? 'Conectado' : 'Desconectado'} · ${lastConnection?.usuario || ''} · ${lastConnection?.pc || 'PC'} ↔ ${lastConnection?.movil || 'Celular'}`;
+  }
   const video = document.getElementById('camera-preview');
   const capture = document.getElementById('camera-capture');
   const input = document.getElementById('camera-file');
@@ -104,7 +110,7 @@
   });
 
   async function sync() {
-    if (running || !navigator.onLine || !token) return;
+    if (running || !navigator.onLine || !token || document.hidden) return;
     running = true;
     try {
       if (invite) {
@@ -113,6 +119,7 @@
           body: JSON.stringify({dispositivo: token}),
         });
         if (pairing.status === 410) {
+          showConnection(null);
           localStorage.removeItem(storageKey);
           localStorage.removeItem(storageKey + ':invite');
           token = null;
@@ -147,14 +154,16 @@
       if (document.hidden) return;
       const response = await fetch(page.dataset.poll, {headers, cache: 'no-store'});
       if ([403, 410].includes(response.status)) {
+        showConnection(null);
         localStorage.removeItem(storageKey);
         token = null;
         closeCamera();
         status.textContent = 'El vínculo terminó. Abre un nuevo enlace desde la PC.';
         return;
       }
-      if (!response.ok) return;
-      const {captura_id: job} = await response.json();
+      if (!response.ok) { showConnection(null); return; }
+      const {captura_id: job, conexion} = await response.json();
+      showConnection(conexion);
       if (job && job !== active && !takingPhoto) {
         active = job;
         void openCamera(job);
@@ -164,6 +173,7 @@
         status.textContent = 'Cámara vinculada. Esperando una solicitud de la PC…';
       }
     } catch (_) {
+      showConnection(null);
       status.textContent = 'Conexión interrumpida. Las fotos pendientes se enviarán al reconectar.';
     } finally {
       running = false;
@@ -171,6 +181,7 @@
   }
 
   window.addEventListener('online', sync);
+  window.addEventListener('offline', () => showConnection(null));
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       active = null;
@@ -180,6 +191,6 @@
     }
   });
   window.addEventListener('pagehide', closeCamera);
-  window.setInterval(sync, 2000);
+  window.setInterval(sync, 5000);
   void sync();
 })();

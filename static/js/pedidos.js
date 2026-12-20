@@ -430,6 +430,7 @@ document.addEventListener('DOMContentLoaded', () => {
 					qtyInput.value = formatNumber(Math.max(getRequestedQty(form), 1));
 				}
 				checkbox.checked = shouldCheck;
+				checkbox.toggleAttribute('checked', shouldCheck);
 				checkbox.dispatchEvent(new Event('change', { bubbles: true }));
 			}
 		});
@@ -443,6 +444,16 @@ document.addEventListener('DOMContentLoaded', () => {
 	}
 
 	// Impresión de pedido: separa enviados y no enviados y abre diálogo de impresión
+	document.querySelectorAll('.pedido-live-print').forEach(form => {
+		form.addEventListener('submit', () => {
+			let snapshot = form.querySelector('[name="dispatch_lines"]');
+			if (!snapshot) {
+				snapshot = document.createElement('input');
+				snapshot.type = 'hidden'; snapshot.name = 'dispatch_lines'; form.appendChild(snapshot);
+			}
+			snapshot.value = JSON.stringify(collectDispatchLines());
+		});
+	});
 	const printBtn = document.getElementById('pedido-print-btn');
 	const printFormatSelect = document.getElementById('pedido-print-format');
 	if (printBtn) {
@@ -467,7 +478,8 @@ document.addEventListener('DOMContentLoaded', () => {
 					pedidoQty = m ? m[1] : (metaEl.textContent||'').trim();
 				}
 				const qtyEnv = qtyInput ? qtyInput.value : '';
-				const isSent = statusEl && (statusEl.classList.contains('ok') || statusEl.classList.contains('warn'));
+				const checkbox = form.querySelector('.pedidos-line-check');
+				const isSent = checkbox ? checkbox.checked : Boolean(statusEl && (statusEl.classList.contains('ok') || statusEl.classList.contains('warn')));
 				const row = { name, pedidoQty, qtyEnv };
 				if (isSent) enviados.push(row); else no_enviados.push(row);
 			}

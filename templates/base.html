@@ -96,6 +96,7 @@
             </a>
             {% if request.endpoint == 'arqueo' and not readonly %}
                 <button type="button" id="receipt-camera-link" class="btn-outline">Vincular Cámara</button>
+                <span id="camera-pc-summary" role="status" aria-live="polite" hidden></span>
             {% endif %}
 
             <nav class="menu">

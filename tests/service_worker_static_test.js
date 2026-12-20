@@ -84,6 +84,14 @@ async function main() {
   });
   await preload;
   assert.equal(message.type, 'OFFLINE_CATALOG');
+  const afterWarmup = networkCalls;
+  listeners.message({
+    source: {id: 'next-page', postMessage() {}},
+    data: {type: 'OWNER', owner: 'cashier', date: '2026-10-15', urls: []},
+    waitUntil: promise => { preload = promise; },
+  });
+  await preload;
+  assert.equal(networkCalls, afterWarmup, 'Navigation should reuse the recent offline warmup');
   offline = true;
   for (const path of ['/checklist', '/arqueo', '/pedidos']) {
     assert.equal(await (await browserRequest(path, 'navigate')).text(), path);

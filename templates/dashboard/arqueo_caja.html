@@ -689,6 +689,7 @@
 		<div id="receipt-camera-link-status" class="p29-camera-link-card">
 			<strong class="p29-camera-link-card-title">Captura de evidencia</strong>
 			<p id="receipt-camera-link-message" role="status" aria-live="polite">Generando enlace seguro…</p>
+			<p id="camera-pc-connection" role="status" aria-live="polite">Desconectado · PC ↔ Celular</p>
 			<div class="p29-camera-link-code-row">
 				<input id="receipt-camera-link-code" type="url" readonly aria-label="Enlace de vinculación">
 				<button type="button" id="copy-receipt-camera-code" class="p29-copy-code-button" disabled>
@@ -1031,8 +1032,8 @@
 <script>
 window.p29Propinas = {{ propinas|tojson }};
 window.p29PropinasConfig = {
-  url: {{ url_for('arqueo_propinas_api', sede=target_sede_id, turno=target_turno_id, fecha=selected_date.isoformat())|tojson }},
-  canDeliver: {{ (can_update and not readonly and not is_historical and not (cierre and cierre.cerrado_en))|tojson }}
+  url: {{ url_for('arqueo_propinas_api', sede=target_sede_id, turno=target_turno_id, fecha=selected_date.isoformat(), arqueo_id=cierre.id_arqueo if cierre else none)|tojson }},
+  canDeliver: {{ (can_update and not readonly and not (cierre and cierre.cerrado_en))|tojson }}
 };
 </script>
 <script src="{{ url_for('static', filename='js/arqueo-propinas.js') }}"></script>
@@ -1114,9 +1115,9 @@ window.p29PropinasConfig = {
 				wrapper.dataset.open = 'false';
 				trigger.setAttribute('aria-expanded', 'false');
 				if (restoreFocus) {
-					var row = trigger.closest('[data-grid-row]');
-					var fields = advance && settings.advanceOnEnter && row
-						? Array.from(row.querySelectorAll('input:not([type="hidden"]), [data-p29-select-trigger], .income-file-picker'))
+					var movementForm = trigger.closest('#arqueo-comprobante-form');
+					var fields = advance && movementForm
+						? Array.from(movementForm.querySelectorAll('input:not([type="hidden"]):not([type="file"]), select, [data-p29-select-trigger], .income-file-picker'))
 							.filter(function (field) {
 								return !field.disabled && !field.readOnly && !field.closest('[hidden]');
 							})
@@ -1190,6 +1191,7 @@ window.p29PropinasConfig = {
 				else closeMenu(false);
 			});
 			trigger.addEventListener('keydown', function (event) {
+				if (event.isComposing || event.defaultPrevented) return;
 				if (event.ctrlKey && event.key.toLocaleLowerCase() === 'enter') return;
 				if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
 					event.preventDefault();
@@ -1658,6 +1660,29 @@ window.p29PropinasConfig = {
 			var cameraCapture = null;
 			var cameraPollTimer;
 			var cameraPollPending = false;
+			var presencePending = false;
+			async function refreshCameraPresence() {
+				if (!cameraLinkToken || !cameraLinkButton || document.hidden || presencePending) return;
+				presencePending = true;
+				var indicator = document.getElementById('camera-pc-connection');
+				try {
+					var response = await cameraRequest(cameraReceiveApiUrl, null, cameraLinkToken);
+					var data = response.conexion;
+					indicator.textContent = (data.conectado ? 'Conectado' : 'Desconectado') + ' · ' + data.usuario + ' · ' + data.pc + ' ↔ ' + data.movil;
+					cameraLinkButton.title = indicator.textContent;
+				} catch (_) { indicator.textContent = 'Desconectado · PC ↔ Celular'; }
+				finally { presencePending = false; }
+				var summary = document.getElementById('camera-pc-summary');
+				summary.hidden = false;
+				summary.textContent = indicator.textContent;
+			}
+			window.setInterval(refreshCameraPresence, 5000);
+			window.addEventListener('online', refreshCameraPresence);
+			window.addEventListener('offline', function () {
+				document.getElementById('camera-pc-connection').textContent = 'Desconectado · PC ↔ Celular';
+				var summary = document.getElementById('camera-pc-summary');
+				if (summary) summary.textContent = summary.textContent.replace(/^Conectado/, 'Desconectado');
+			});
 			var expenseRowCounter = 0;
 			var incomeRowCounter = 0;
 			var defaultExpenseEditorOpened = false;
@@ -2032,6 +2057,7 @@ window.p29PropinasConfig = {
 					}
 					cameraCapture = null;
 					cameraLinkToken = result.token;
+					void refreshCameraPresence();
 					sessionStorage.setItem(cameraKey, result.token);
 					cameraLinkCode.value = new URL(result.enlace, location.href).href;
 					cameraLinkCopyButton.disabled = false;
@@ -3417,7 +3443,7 @@ window.p29PropinasConfig = {
 			});
 			function focusNextMovementField(current) {
 				if (!form) return;
-				var fields = Array.from(form.querySelectorAll('input:not([type="hidden"]), [data-p29-select-trigger], .income-file-picker'))
+				var fields = Array.from(form.querySelectorAll('input:not([type="hidden"]):not([type="file"]), select, [data-p29-select-trigger], .income-file-picker'))
 					.filter(function (field) {
 						return !field.disabled && !field.readOnly && !field.closest('[hidden]');
 					});
@@ -3425,6 +3451,7 @@ window.p29PropinasConfig = {
 				if (next) next.focus();
 			}
 			if (form) form.addEventListener('keydown', function (event) {
+				if (event.isComposing || event.defaultPrevented) return;
 				if (event.ctrlKey && event.key.toLocaleLowerCase() === 'enter') {
 					event.preventDefault();
 					if (receiptSaveState === 'idle') form.requestSubmit();
@@ -4171,7 +4198,7 @@ window.p29PropinasConfig = {
 			canEditReceipts = canEditStage(2);
 			window.dispatchEvent(new Event('p29-arqueo-sync-receipt-access'));
 			window.dispatchEvent(new CustomEvent('p29-propinas-access', {detail: {
-				canDeliver: canUpdate && !isReadOnly && !closureClosed && !{{ is_historical|tojson }}
+				canDeliver: canUpdate && !isReadOnly && !closureClosed
 					&& (editingStage === null || editingStage === 2)
 			}}));
 			if (receiptEditLockHelp) {
@@ -4388,7 +4415,17 @@ window.p29PropinasConfig = {
 				updateStageUrl(selectedStage);
 				updateStagePanels(true);
 				setStatus(stage === 4 ? 'Arqueo cerrado y guardado.' : 'Etapa confirmada correctamente.');
-				if (stage === 4) showSuccessToast('¡Se cerró el arqueo con éxito!');
+				if (stage === 4) {
+                    var overlay = document.createElement('dialog');
+                    overlay.className = 'cash-close-success';
+                    overlay.setAttribute('aria-label', 'Caja cerrada correctamente');
+                    overlay.innerHTML = '<span class="cash-close-check" aria-hidden="true">✓</span><p role="status">Caja cerrada correctamente</p><button type="button">Continuar</button>';
+                    document.body.appendChild(overlay);
+                    overlay.querySelector('button').onclick = function () { overlay.close(); };
+                    overlay.addEventListener('close', function () { overlay.remove(); });
+                    overlay.showModal();
+                    setTimeout(function () { if (overlay.open) overlay.close(); }, 2200);
+                }
 			}).catch(function (error) {
 				showErrorToast(error.message || 'No se pudo confirmar la etapa.');
 			});

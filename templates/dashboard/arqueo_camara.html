@@ -16,9 +16,10 @@
 		  data-poll="{{ url_for('pendiente_foto_camara_arqueo') }}"
 		  data-upload="{{ url_for('subir_foto_camara_arqueo') }}">
 		<h1>Cámara de Arqueo</h1>
+		<p id="camera-connection" role="status" aria-live="polite">Desconectado · PC ↔ Celular</p>
 		<p id="camera-status" role="status" aria-live="polite">Conectando con la PC…</p>
 		<video id="camera-preview" autoplay muted playsinline hidden width="360"></video>
-		<button type="button" id="camera-capture" hidden>Capturar foto</button>
+		<button type="button" id="camera-capture" hidden>Tomar foto directo</button>
 		<label id="camera-file-label" hidden>Tomar foto con la cámara del celular
 			<input id="camera-file" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
 		</label>

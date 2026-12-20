@@ -6,6 +6,7 @@ const { randomUUID } = require('node:crypto');
 const records = new Map(), applied = new Set();
 let changes = 0, loseAcknowledgment = false, conflict = false, badArqueoStage = false;
 let checklistNetworkDown = false;
+let onlineStatus = 204;
 const arqueoStages = [];
 const checklistBatches = [];
 const receiptRequests = [];
@@ -106,6 +107,7 @@ function browser(owner) {
       assert(['fresh', 'old'].includes(init.headers['X-CSRFToken']));
       assert.equal(init.headers['X-Operation-Date'], '2026-10-15');
       assert(init.headers['X-Operation-ID']);
+      if (onlineStatus !== 204) return Response.json({message: 'Invalid request'}, {status: onlineStatus});
       const id = init.headers['X-Operation-ID'];
       if (!applied.has(id)) { applied.add(id); changes++; }
       if (loseAcknowledgment) {
@@ -176,12 +178,17 @@ function quantity(value) { const form = new FormData(); form.set('action','qty_s
   online.navigator.onLine = true;
   const onlineResponse = await online.local.save('/checklist', { body: quantity('7') });
   await online.local.save('/checklist', { body: quantity('8') });
-  assert.equal(onlineResponse.status, 202);
-  assert.equal((await online.local.rows()).length, 2);
-  assert.equal(changes, 1, 'The user gets a local acknowledgment before the server write');
+  assert.equal(onlineResponse.status, 204);
+  assert.equal((await online.local.rows()).length, 0, 'Online checklist saves wait for a server acknowledgment');
+  assert.equal(changes, 3);
   await online.local.drain();
   assert.equal((await online.local.rows()).length, 0);
-  assert.equal(checklistBatches.at(-1).length, 2, 'Consecutive marks take one request');
+  for (const status of [400, 500]) {
+    onlineStatus = status;
+    await assert.rejects(online.local.save('/checklist', {body: quantity('9')}), /Invalid request/);
+    assert.equal((await online.local.rows()).length, 0, 'HTTP errors are not network failures');
+  }
+  onlineStatus = 204;
 
   const receipt = browser('expense-cashier');
   const form = new FormData();
@@ -284,6 +291,13 @@ function quantity(value) { const form = new FormData(); form.set('action','qty_s
   });
   assert.equal((await cashSave.json()).ok, true, 'An unrelated blocked queue must not prevent an online cash save');
   assert.equal((await cash.local.rows()).length, 2, 'Unrelated changes and optional evidence remain available for review');
+  const rejectedCash = {...unrelatedCashQueue, id: randomUUID(), url: 'https://example.test/arqueo', json: true,
+    body: JSON.stringify({section: 'partial', stage: 2, fields: {gastos: []}})};
+  records.set(rejectedCash.id, rejectedCash);
+  const freshCash = await cash.fetch('/arqueo', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({section: 'partial', stage: 2, fields: {efectivo: 60}})});
+  assert.equal((await freshCash.json()).ok, true, 'A rejected operation in the same box must not queue an online write');
+  assert.equal((await cash.local.rows()).length, 3, 'Only the previous rejected drafts remain');
   const income = browser('income');
   const incomeForm = new FormData(); incomeForm.set('tipo_movimiento', 'ingreso'); incomeForm.set('importe', '10');
   await income.local.saveExpense('/api/arqueo/comprobantes', incomeForm, null, {importe: 10});

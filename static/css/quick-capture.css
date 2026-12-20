@@ -269,3 +269,20 @@
 	.arqueo-page .p29-save-motion,
 	.arqueo-page .p29-save-motion .p29-save-motion-icon { transition:none; }
 }
+
+/* Allow attachment actions to contain an icon and live status text. */
+.arqueo-page .p29-quick-capture .income-line-camera,
+.arqueo-page .p29-quick-capture .income-file-picker {
+ display:inline-flex; align-items:center; justify-content:center; gap:6px;
+ width:auto; min-width:max-content; max-width:none; flex-shrink:0; white-space:nowrap;
+}
+.arqueo-page .p29-quick-capture .income-attachment-actions { display:flex; flex-wrap:wrap; gap:6px; }
+@media (min-width:768px) {
+ .arqueo-page .p29-quick-capture .income-entry-grid-wrap { overflow-x:auto; }
+ .arqueo-page .p29-quick-capture .income-entry-grid { min-width:1100px; }
+}
+.cash-close-success { border:0; border-radius:20px; padding:32px; text-align:center; }
+.cash-close-success::backdrop { background:rgba(0,0,0,.5); }
+.cash-close-check { display:block; color:#15803d; font-size:72px; animation:cash-close-pop .35s ease-out; }
+@keyframes cash-close-pop { from { transform:scale(.3); opacity:0; } to { transform:scale(1); opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .cash-close-check { animation:none; } }

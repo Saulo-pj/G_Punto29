@@ -4,7 +4,8 @@ import re
 import unittest
 import subprocess
 import uuid
-from datetime import date
+from datetime import date, datetime
+from unittest.mock import patch
 from io import BytesIO
 
 from openpyxl import load_workbook
@@ -163,13 +164,24 @@ class TestArqueoPropinas(unittest.TestCase):
         self.assertEqual(self.post('confirmar_auditoria')['active_stage'], 4)
         self.assertTrue(self.post('confirmar_cierre')['closure_complete'])
 
-    def test_history_and_closed_records_reject_tip_changes(self):
+    def test_open_box_accepts_tips_after_midnight_but_closed_box_rejects(self):
         self.opening()
+        with patch('app._get_operation_date', return_value=datetime(2026, 9, 17, 1)):
+            _, response = self.tip()
+            self.assertEqual(response.status_code, 201, response.json)
+            page = self.sala.get(self.url).get_data(as_text=True)
+            self.assertIn('canDeliver: true', page)
         with self.app.app_context():
             closure = ArqueoCaja.query.one()
-            closure.fecha = date(2026, 9, 15)
+            closure.cerrado_en = datetime(2026, 9, 17, 2)
             db.session.commit()
-        response = self.general.post(self.tips_url.replace('2026-09-16', '2026-09-15'),
+        response = self.general.post(self.tips_url,
+            json={'accion': 'registrar'}, headers=self.headers)
+        self.assertEqual(response.status_code, 409, response.json)
+
+    def test_tip_cannot_target_a_different_box_id(self):
+        self.opening()
+        response = self.sala.post(self.tips_url + '&arqueo_id=99999',
             json={'accion': 'registrar'}, headers=self.headers)
         self.assertEqual(response.status_code, 409, response.json)
 

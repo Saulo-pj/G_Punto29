@@ -72,7 +72,7 @@ self.addEventListener('message', event => {
   owners.set(event.source.id, { owner, date });
   if (!Array.isArray(urls)) return;
   const identity = { owner, date };
-  if (warmup?.owner === owner && warmup.date === date) {
+  if (warmup?.owner === owner && warmup.date === date && Date.now() - warmup.started < 300000) {
     event.waitUntil(warmup.task);
     return;
   }
@@ -106,8 +106,8 @@ self.addEventListener('message', event => {
       // A previously downloaded snapshot remains available.
     }
   })();
-  warmup = { ...identity, task };
-  event.waitUntil(task.finally(() => { if (warmup?.task === task) warmup = null; }));
+  warmup = { ...identity, task, started: Date.now() };
+  event.waitUntil(task);
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();

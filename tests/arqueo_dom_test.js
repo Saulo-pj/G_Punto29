@@ -206,6 +206,7 @@ assert(!ticket.querySelector('img'));
 assert(ticket.textContent.includes('Gastos Operativos'));
 assert(d.querySelector('#arqueo-comprobante-form').noValidate,
   'The custom submit handler must validate active fields, not hidden summary inputs');
+assert(d.getElementById('receipt-camera-link'), 'The mobile pairing action must exist in the rendered page');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const click = async selector => {
   const el = d.querySelector(selector);
@@ -752,6 +753,7 @@ function visible(stage) {
   await click('#arqueo-confirm-close');
   assert(d.getElementById('arqueo-confirm-close').hidden);
   assert(requests.some(r => r.section === 'confirmar_cierre'));
+  assert.equal(d.querySelector('.cash-close-success p').textContent, 'Caja cerrada correctamente');
   for (const field of ['pos_tarjetas', 'yape', 'plin', 'efectivo']) {
     d.querySelector('[name="' + field + '"]').value = '0';
   }

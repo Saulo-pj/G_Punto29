@@ -84,7 +84,8 @@
 						</span>
 					</div>
 					<div class="p29-orders-actions">
-						<form method="GET" action="{{ url_for('imprimir_pedido', id_pedido=selected_pedido.id_pedido) }}" target="_blank">
+						<form method="POST" class="pedido-live-print" action="{{ url_for('imprimir_pedido', id_pedido=selected_pedido.id_pedido) }}" target="_blank">
+							<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 							<label class="sr-only" for="pedido-print-format">Formato de impresión</label>
 							<select id="pedido-print-format" name="formato" aria-label="Formato de impresión">
 								<option value="A4">A4</option>

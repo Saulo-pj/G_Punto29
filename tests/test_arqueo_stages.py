@@ -562,7 +562,13 @@ class TestArqueoStages(unittest.TestCase):
             job = {'fila_id': f'fila-{number}', 'captura_id': f'00000000-0000-4000-8000-{number:012}'}
             receive = '/api/arqueo/camara/recibir?captura_id=' + job['captura_id']
             self.assertEqual(self.cash.post('/api/arqueo/camara/solicitar', json=job, headers=pc).status_code, 200)
-            self.assertEqual(mobile.get('/api/arqueo/camara/pendiente', headers=device).json, job)
+            pending = mobile.get('/api/arqueo/camara/pendiente', headers=device).json
+            self.assertEqual({key: pending[key] for key in job}, job)
+            presence = self.cash.get(receive, headers=pc).json['conexion']
+            self.assertTrue(presence['conectado'])
+            self.assertEqual(presence['usuario'], 'cash')
+            self.assertIn('PC', presence['pc'])
+            self.assertIn('Celular', presence['movil'])
             self.assertEqual(another_pc.get(receive, headers=pc).status_code, 410)
             for _ in range(2):
                 uploaded = mobile.post('/api/arqueo/camara/captura', data={

@@ -12,9 +12,9 @@ async function scenario(rejectSend, blockedArqueo = false) {
     <input name="id_detalle" value="${id}" type="hidden"><input class="pedidos-line-check" name="enviar_linea" type="checkbox">
     <button type="button" data-qty-step="-1">-</button><input class="pedidos-line-qty" name="cantidad_entregada" value="2" type="number">
     <button type="button" data-qty-step="1">+</button>
-    <span class="pedido-line-meta">kg | pedido: 2</span><span class="pedido-line-status muted">No enviado</span></form>`;
+    <span class="pedido-line-name">Producto ${id}</span><span class="pedido-line-meta">kg | pedido: 2</span><span class="pedido-line-status muted">No enviado</span></form>`;
   const dom = new JSDOM(`<main><a class="p29-order-card" data-pedido-id="865"><span class="p29-order-card-progress"></span></a>
-    <section class="pedidos-detail-card" data-pedido-id="865"><button id="pedido-toggle-all">Marcar todos</button>${line(1)}${line(2)}
+    <section class="pedidos-detail-card" data-pedido-id="865"><button id="pedido-toggle-all">Marcar todos</button><button id="pedido-print-btn">Imprimir</button><form class="pedido-live-print" method="POST"></form><div class="pedidos-lines">${line(1)}${line(2)}</div>
     <form method="POST" class="pedidos-send-form pedidos-auto-form"><input type="hidden" name="action" value="mark_sent">
     <input type="hidden" name="id_pedido" value="865"><button>Enviar</button></form></section></main>`,
     {url: 'https://example.test/pedidos?pedido_id=865', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc});
@@ -71,6 +71,17 @@ async function scenario(rejectSend, blockedArqueo = false) {
   await tick(); await tick();
   assert.equal(checks[0].checked, true);
   assert.equal(checks[1].checked, true, 'Mark all selects every editable product');
+  const livePrint = d.querySelector('.pedido-live-print');
+  livePrint.dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
+  assert(JSON.parse(livePrint.querySelector('[name="dispatch_lines"]').value).every(row => row.selected));
+  let printed = '';
+  w.open = () => ({document: {open() {}, write(html) { printed = html; }, close() {}}, focus() {}, print() {}});
+  d.getElementById('pedido-print-btn').click();
+  assert(printed.includes('No hay productos pendientes por falta de stock.'), 'Print uses the checked state before dispatch');
+  checks[1].checked = false;
+  d.getElementById('pedido-print-btn').click();
+  assert(printed.split('No enviado por falta de stock')[1].includes('Producto 2'), 'Print reads the current unchecked property');
+  checks[1].checked = true;
   quantities[1].value = '7'; quantities[1].dispatchEvent(new w.Event('input', {bubbles: true}));
   const sendForm = d.querySelector('.pedidos-send-form');
   sendForm.dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
