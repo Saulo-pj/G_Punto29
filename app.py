@@ -5430,8 +5430,10 @@ def create_app():
 			link.pc_nombre = camera_device_name()
 		db.session.commit()
 		operator = db.session.get(Usuario, link.id_usuario)
+		site = db.session.get(Sede, link.id_sede)
 		connected = all(value and (now - value).total_seconds() < 20 for value in (link.pc_visto_en, link.movil_visto_en))
 		return dict(conectado=bool(connected), usuario=operator.nombre_completo or operator.username,
+			sede=site.nombre_sede if site else 'Sin sede',
 			pc=link.pc_nombre or 'PC', movil=link.movil_nombre or 'Celular')
 
 	def camera_link(*, mobile=False, lock=False):

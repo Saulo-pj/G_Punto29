@@ -1,28 +1,37 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="es">
 <head>
-	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<meta name="referrer" content="no-referrer">
-	<title>Cámara de Arqueo · Punto 29</title>
-	<link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css') }}">
-	<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-	<script defer src="{{ url_for('static', filename='js/image-compression.js') }}"></script>
-	<script defer src="{{ url_for('static', filename='js/arqueo-camera.js') }}"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0b1220">
+  <title>Cámara de Arqueo · G_Punto29</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/quick-capture.css') }}">
+  <script defer src="{{ url_for('static', filename='js/image-compression.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/arqueo-camera.js') }}"></script>
 </head>
-<body>
-	<main class="card arqueo-camera-page" id="arqueo-camera"
-		  data-pair="{{ url_for('emparejar_camara_arqueo') }}"
-		  data-poll="{{ url_for('pendiente_foto_camara_arqueo') }}"
-		  data-upload="{{ url_for('subir_foto_camara_arqueo') }}">
-		<h1>Cámara de Arqueo</h1>
-		<p id="camera-connection" role="status" aria-live="polite">Desconectado · PC ↔ Celular</p>
-		<p id="camera-status" role="status" aria-live="polite">Conectando con la PC…</p>
-		<video id="camera-preview" autoplay muted playsinline hidden width="360"></video>
-		<button type="button" id="camera-capture" hidden>Tomar foto directo</button>
-		<label id="camera-file-label" hidden>Tomar foto con la cámara del celular
-			<input id="camera-file" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
-		</label>
-	</main>
+<body class="camera-app">
+  <main class="arqueo-camera-page" id="arqueo-camera" data-state="waiting"
+    data-pair="{{ url_for('emparejar_camara_arqueo') }}"
+    data-poll="{{ url_for('pendiente_foto_camara_arqueo') }}"
+    data-upload="{{ url_for('subir_foto_camara_arqueo') }}">
+    <header class="camera-app-header">
+      <div><p class="camera-app-eyebrow">Cámara de arqueo</p><h1>G_Punto29</h1><p id="camera-account">Vinculando cuenta…</p></div>
+      <div class="camera-connection-badge"><i class="camera-state-dot" aria-hidden="true"></i><span id="camera-connection" role="status">Esperando conexión</span></div>
+    </header>
+    <section class="camera-pair-card" aria-label="Equipos vinculados">
+      <div class="camera-pair-device"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="13" rx="2"/><path d="M8 21h8m-4-5v5"/></svg><span id="camera-pc-name">PC</span></div>
+      <span class="camera-pair-arrow" aria-hidden="true">↔</span>
+      <div class="camera-pair-device"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg><span id="camera-mobile-name">Celular</span></div>
+    </section>
+    <section class="camera-viewfinder" aria-label="Visor de comprobante">
+      <div class="camera-idle" id="camera-idle"><div class="camera-radar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h4l2-3h4l2 3h4v14H4z"/><circle cx="12" cy="12" r="4"/></svg></div><strong>Esperando solicitud desde la PC…</strong><p>Selecciona «Tomar foto» en el arqueo de la PC. Aquí podrás enfocar y enviar tu comprobante.</p></div>
+      <video id="camera-preview" autoplay muted playsinline hidden></video>
+      <img id="camera-photo" alt="Comprobante capturado" hidden>
+    </section>
+    <div class="camera-feedback"><span id="camera-success" class="camera-success" aria-hidden="true" hidden>✓</span><p id="camera-status" role="status" aria-live="polite">Conectando con la PC…</p><progress id="camera-upload-progress" aria-label="Subiendo comprobante" hidden></progress></div>
+    <button type="button" id="camera-capture" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h4l2-3h4l2 3h4v14H4z"/><circle cx="12" cy="12" r="4"/></svg><span>Tomar foto</span></button>
+    <label id="camera-file-label" hidden>Usar cámara del dispositivo o elegir una foto<input id="camera-file" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></label>
+  </main>
 </body>
 </html>

@@ -286,3 +286,85 @@
 .cash-close-check { display:block; color:#15803d; font-size:72px; animation:cash-close-pop .35s ease-out; }
 @keyframes cash-close-pop { from { transform:scale(.3); opacity:0; } to { transform:scale(1); opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .cash-close-check { animation:none; } }
+/* Evidence controls: reserve a complete row rather than squeezing into one grid cell. */
+.arqueo-page .p29-quick-capture .quick-receipt-header { grid-template-columns:minmax(0,4fr) minmax(0,2fr) minmax(0,3fr); }
+.arqueo-page .p29-quick-capture .comprobante-upload-actions { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+.arqueo-page .p29-quick-capture .quick-attachment-row { flex:0 0 100%; display:flex; align-items:center; gap:10px; flex-wrap:nowrap; margin:0; }
+.arqueo-page .p29-quick-capture .comprobante-drop-zone { flex:1; min-width:0; height:auto; min-height:44px; }
+.arqueo-page .p29-quick-capture #receipt-file-select { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:auto; min-height:44px; padding:10px 14px; }
+.arqueo-page .p29-quick-capture #receipt-file-select span { font-size:12px; white-space:normal; overflow:visible; }
+.arqueo-page .p29-quick-capture #receipt-camera-select { display:inline-flex; align-items:center; justify-content:center; gap:8px; flex:0 0 auto; width:auto; min-width:0; height:auto; min-height:44px; padding:10px 16px; border-radius:10px; white-space:nowrap; }
+.arqueo-page .p29-quick-capture #receipt-camera-select svg { width:18px; height:18px; flex:none; }
+.receipt-capture-status { margin-left:auto; font-size:12px; overflow-wrap:anywhere; }
+.receipt-capture-status:empty { display:none; }
+.receipt-capture-status.is-received { padding:4px 9px; border-radius:999px; color:#166534; background:#dcfce7; }
+.receipt-capture-status.is-received::before { content:'✓ '; }
+.arqueo-page .p29-quick-capture .comprobante-upload-actions > progress { width:48px; height:6px; }
+.arqueo-page .p29-quick-capture .comprobante-file-preview { flex:0 0 100%; box-sizing:border-box; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 12px; margin:0; border-radius:10px; font-size:12px; }
+.arqueo-page .p29-quick-capture #receipt-file-thumbnail { width:44px; height:36px; flex:none; object-fit:cover; border-radius:6px; }
+.arqueo-page .p29-quick-capture #receipt-file-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.receipt-file-actions { display:flex; flex:none; align-items:center; gap:6px; }
+.arqueo-page .p29-quick-capture .receipt-file-actions button { display:inline-flex; align-items:center; justify-content:center; flex:0 0 34px; width:34px; height:34px; min-height:34px; padding:0; border-radius:8px; font-size:20px; }
+.receipt-file-actions svg { width:17px; height:17px; }
+.sidebar #receipt-camera-link { display:inline-flex; align-items:center; justify-content:center; gap:8px; width:100%; min-width:0; min-height:42px; height:auto; padding:8px 14px; white-space:nowrap; box-sizing:border-box; font-size:13px; line-height:20px; }
+.camera-state-dot { display:inline-block; flex:0 0 7px; width:7px; height:7px; border-radius:50%; background:#d6a348; }
+[data-state=connected] .camera-state-dot { background:#22c55e; }
+[data-state=disconnected] .camera-state-dot { background:#94a3b8; }
+.camera-device-details { display:grid; gap:8px; margin:16px 0; }
+.camera-device-details > div { padding:10px 12px; border:1px solid var(--p29-border); border-radius:10px; background:var(--p29-surface); min-width:0; }
+.camera-device-details dt { font-size:11px; color:var(--p29-muted); }
+.camera-device-details dd { margin:3px 0 0; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
+@media (max-width:767px) { .arqueo-page .p29-quick-capture .quick-receipt-header { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:380px) {
+ .arqueo-page .p29-quick-capture .quick-attachment-row { flex-wrap:wrap; }
+ .arqueo-page .p29-quick-capture .comprobante-drop-zone { flex-basis:100%; }
+ .arqueo-page .p29-quick-capture #receipt-camera-select { width:100%; }
+}
+
+/* Standalone mobile camera, isolated from dashboard form styles. */
+body.camera-app { margin:0; min-height:100dvh; background:#0b1220; color:#edf3fc; font-family:system-ui,sans-serif; }
+.camera-app * { box-sizing:border-box; }
+.camera-app [hidden] { display:none !important; }
+.camera-app .arqueo-camera-page { width:100%; max-width:560px; margin:0 auto; padding:24px 20px max(24px,env(safe-area-inset-bottom)); }
+.camera-app h1 { margin:0; color:#fff; font-size:22px; letter-spacing:-.5px; }
+.camera-app p { margin:0; }
+.camera-app-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px; margin-bottom:24px; }
+.camera-app-eyebrow { color:#93a4bc; font-size:11px; letter-spacing:1.5px; text-transform:uppercase; margin-bottom:5px !important; }
+#camera-account { margin-top:6px; color:#b8c7db; font-size:12px; overflow-wrap:anywhere; }
+.camera-connection-badge { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border:1px solid #354258; border-radius:999px; font-size:11px; color:#fcd485; }
+.camera-connection-badge .camera-state-dot { animation:camera-pulse 2s ease-in-out infinite; }
+.camera-app [data-state=connected] .camera-connection-badge { color:#86efac; }
+.camera-app [data-state=disconnected] .camera-connection-badge { color:#fca5a5; }
+.camera-app [data-state=disconnected] .camera-state-dot { background:#f87171; animation:none; }
+.camera-pair-card { display:grid; grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr); align-items:center; gap:12px; border:1px solid #2a394f; background:#131f31; border-radius:16px; padding:18px; }
+.camera-pair-device { display:grid; justify-items:center; gap:8px; text-align:center; font-size:12px; min-width:0; overflow-wrap:anywhere; }
+.camera-app svg { width:24px; height:24px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.camera-pair-arrow { color:#71d9bd; text-align:center; }
+.camera-viewfinder { position:relative; display:grid; place-items:center; min-height:300px; margin:20px 0; overflow:hidden; border:1px solid #2a394f; border-radius:22px; background:radial-gradient(ellipse at center,#1c3046,#101b2b 75%); }
+.camera-idle { display:grid; justify-items:center; gap:20px; padding:32px 24px; text-align:center; }
+.camera-idle strong { font-size:17px; line-height:1.5; }
+.camera-idle p { font-size:13px; line-height:1.6; color:#a7b7ce; }
+.camera-radar { display:grid; place-items:center; width:76px; height:76px; border:1px solid #4c9b88; border-radius:50%; color:#86efcf; box-shadow:0 0 0 14px #62d4b70b; animation:camera-pulse 2s ease-in-out infinite; }
+.camera-app #camera-preview, .camera-app #camera-photo { display:block; width:100%; max-height:60dvh; object-fit:contain; border-radius:20px; background:#050a12; }
+.camera-feedback { min-height:64px; display:grid; gap:12px; align-content:center; margin:0 0 18px; text-align:center; font-size:13px; line-height:1.6; color:#bed0e5; overflow-wrap:anywhere; }
+.camera-feedback progress { width:100%; height:5px; accent-color:#6ee7b7; }
+.camera-success { color:#86efac; font-size:32px; animation:camera-check .3s ease-out; }
+.camera-app #camera-capture { display:flex; align-items:center; justify-content:center; gap:12px; width:100%; min-height:62px; height:auto; padding:16px; border:0; border-radius:18px; background:#9cf0cc; color:#102f29; font-size:17px; font-weight:750; transition:transform .15s,background .15s; }
+.camera-app #camera-capture:active { transform:scale(.97); background:#6ee7b7; }
+.camera-app #camera-capture:disabled { opacity:.55; }
+.camera-app #camera-file-label { display:block; margin-top:16px; padding:14px; border:1px solid #3b506c; border-radius:12px; text-align:center; font-size:13px; cursor:pointer; }
+.camera-app #camera-file { display:block; width:100%; margin-top:12px; color:#c4d4e9; font-size:12px; }
+.camera-app :focus-visible { outline:3px solid #9cf0cc; outline-offset:4px; }
+@keyframes camera-pulse { 50% { opacity:.55; box-shadow:0 0 0 8px #62d4b715; } }
+@keyframes camera-check { from { transform:scale(.5); opacity:0; } to { transform:scale(1); opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .camera-app *, .camera-app *::before { animation:none !important; transition:none !important; } }
+.p29-camera-link-code-row > input { flex:1; min-width:0; width:100%; }
+.p29-camera-link-code-row[hidden] { display:none; }
+#receipt-camera-renew { width:100%; min-height:42px; height:auto; margin-top:12px; white-space:normal; }
+.camera-app-header > div { min-width:0; max-width:100%; }
+.camera-app .camera-viewfinder video, .camera-app .camera-viewfinder img { animation:camera-check .2s ease-out; }
+@media (max-width:380px) {
+ .p29-camera-link-code-row { flex-wrap:wrap; }
+ .p29-camera-link-code-row > input { flex-basis:100%; }
+ .p29-camera-link-code-row > button { width:100%; }
+}

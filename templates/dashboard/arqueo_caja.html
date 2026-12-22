@@ -600,11 +600,11 @@
                     <div id="receipt-drop-zone" class="comprobante-drop-zone" tabindex="0" role="button" aria-label="Pega aquí con Ctrl más V o arrastra una imagen">
                         <button type="button" id="receipt-file-select" class="p29-upload-picker" title="Elegir archivo"><span>Adjuntar o pegar (Ctrl+V)</span><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-camera"></use></svg></button>
                     </div>
-                    <button type="button" id="receipt-camera-select" class="quick-icon-button" title="Tomar foto" aria-label="Tomar foto"><svg class="ui-icon"><use href="#p29-icon-camera"></use></svg></button>
+                    <button type="button" id="receipt-camera-select" class="quick-icon-button" title="Tomar foto" aria-label="Tomar foto"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-camera"></use></svg><span>Tomar foto</span></button>
 
                 </div>
                 <input id="receipt-file-input" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" hidden>
-                <div id="receipt-file-preview" class="comprobante-file-preview" hidden><img id="receipt-file-thumbnail" alt="Adjunto" hidden><span id="receipt-file-name"></span><button type="button" id="receipt-file-remove" aria-label="Quitar adjunto">×</button></div>
+                <div id="receipt-file-preview" class="comprobante-file-preview" hidden><img id="receipt-file-thumbnail" alt="Adjunto" hidden><span id="receipt-file-name"></span><div class="receipt-file-actions"><button type="button" id="receipt-file-replace" aria-label="Reemplazar adjunto" title="Reemplazar adjunto"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-upload"></use></svg></button><button type="button" id="receipt-file-remove" data-no-action-icon aria-label="Quitar adjunto">×</button></div></div>
             </div>
         </div>
         <div class="quick-payment-row">
@@ -689,6 +689,7 @@
 		<div id="receipt-camera-link-status" class="p29-camera-link-card">
 			<strong class="p29-camera-link-card-title">Captura de evidencia</strong>
 			<p id="receipt-camera-link-message" role="status" aria-live="polite">Generando enlace seguro…</p>
+			<dl class="camera-device-details"><div><dt>Cuenta</dt><dd id="camera-pc-user">Sin vincular</dd></div><div><dt>Equipo PC</dt><dd id="camera-pc-device">PC</dd></div><div><dt>Equipo móvil</dt><dd id="camera-mobile-device">Celular</dd></div></dl>
 			<p id="camera-pc-connection" role="status" aria-live="polite">Desconectado · PC ↔ Celular</p>
 			<div class="p29-camera-link-code-row">
 				<input id="receipt-camera-link-code" type="url" readonly aria-label="Enlace de vinculación">
@@ -697,6 +698,7 @@
 				</button>
 			</div>
 			<span id="receipt-camera-copy-status" class="p29-camera-copy-status" role="status" aria-live="polite"></span>
+			<button type="button" id="receipt-camera-renew" class="btn-outline">Generar nuevo enlace</button>
 		</div>
 		<div class="arqueo-modal-actions">
 			<button type="button" class="btn-outline" data-close-camera-link>Cerrar</button>
@@ -1668,20 +1670,19 @@ window.p29PropinasConfig = {
 				try {
 					var response = await cameraRequest(cameraReceiveApiUrl, null, cameraLinkToken);
 					var data = response.conexion;
-					indicator.textContent = (data.conectado ? 'Conectado' : 'Desconectado') + ' · ' + data.usuario + ' · ' + data.pc + ' ↔ ' + data.movil;
-					cameraLinkButton.title = indicator.textContent;
-				} catch (_) { indicator.textContent = 'Desconectado · PC ↔ Celular'; }
-				finally { presencePending = false; }
-				var summary = document.getElementById('camera-pc-summary');
-				summary.hidden = false;
-				summary.textContent = indicator.textContent;
+                    indicator.textContent = data.conectado ? 'Conectado' : 'Esperando conexión';
+                    cameraLinkButton.dataset.state = data.conectado ? 'connected' : 'waiting';
+                    document.getElementById('camera-pc-user').textContent = data.usuario;
+                    document.getElementById('camera-pc-device').textContent = data.pc;
+                    document.getElementById('camera-mobile-device').textContent = data.movil;
+                } catch (_) { indicator.textContent = 'Desconectado'; cameraLinkButton.dataset.state = 'disconnected'; }
+                finally { presencePending = false; }
 			}
 			window.setInterval(refreshCameraPresence, 5000);
 			window.addEventListener('online', refreshCameraPresence);
 			window.addEventListener('offline', function () {
 				document.getElementById('camera-pc-connection').textContent = 'Desconectado · PC ↔ Celular';
-				var summary = document.getElementById('camera-pc-summary');
-				if (summary) summary.textContent = summary.textContent.replace(/^Conectado/, 'Desconectado');
+                if (cameraLinkButton) cameraLinkButton.dataset.state = 'disconnected';
 			});
 			var expenseRowCounter = 0;
 			var incomeRowCounter = 0;
@@ -1764,6 +1765,7 @@ window.p29PropinasConfig = {
 			}
 
 			function clearReceiptAttachment() {
+				if (expenseCaptureStatus) { expenseCaptureStatus.textContent = ''; expenseCaptureStatus.classList.remove('is-received'); }
 				if (fileInput) fileInput.value = '';
 				pastedReceiptFile = null;
 				if (receiptPreviewUrl && window.URL.revokeObjectURL) {
@@ -1780,6 +1782,7 @@ window.p29PropinasConfig = {
 
 			function showReceiptAttachment(file) {
 				if (!filePreview || !fileName) return;
+				if (expenseCaptureStatus) { expenseCaptureStatus.textContent = ''; expenseCaptureStatus.classList.remove('is-received'); }
 				fileName.textContent = file.name;
 				filePreview.hidden = false;
 				syncReceiptEditorAccess();
@@ -2041,9 +2044,19 @@ window.p29PropinasConfig = {
 				return result;
 			}
 
-			async function startCameraLink() {
+			async function startCameraLink(renew) {
 				if (!cameraLinkDialog || !cameraLinkButton) return;
+				if (!cameraLinkDialog.open) cameraLinkDialog.showModal();
+				if (cameraLinkToken && renew !== true) {
+					cameraLinkMessage.textContent = 'Vínculo activo. Puedes consultar los equipos o generar un nuevo enlace para cambiar de celular.';
+					cameraLinkCode.parentElement.hidden = !cameraLinkCode.value;
+					void refreshCameraPresence();
+					return;
+				}
 				cameraLinkButton.disabled = true;
+				document.getElementById('receipt-camera-renew').disabled = true;
+				cameraLinkCode.parentElement.hidden = false;
+				cameraCopyStatus.textContent = '';
 				cameraLinkCode.value = '';
 				cameraLinkCopyButton.disabled = true;
 				cameraLinkMessage.textContent = 'Generando enlace seguro…';
@@ -2066,6 +2079,7 @@ window.p29PropinasConfig = {
 					cameraLinkMessage.textContent = error.message;
 				} finally {
 					cameraLinkButton.disabled = false;
+					document.getElementById('receipt-camera-renew').disabled = false;
 				}
 			}
 
@@ -2076,9 +2090,10 @@ window.p29PropinasConfig = {
 
 			function captureStatus(job, text, waiting, retry) {
 				job.button.disabled = waiting;
-				job.button.textContent = retry ? 'Reintentar' : 'Tomar foto';
+				(job.button.querySelector('span') || job.button).textContent = retry ? 'Reintentar' : 'Tomar foto';
 				job.spinner.hidden = !waiting;
 				job.status.textContent = text;
+                job.status.classList.toggle('is-received', text === 'Foto recibida.');
 			}
 
 			async function pollCameraCapture() {
@@ -3594,7 +3609,10 @@ window.p29PropinasConfig = {
 			expenseCaptureSpinner.setAttribute('aria-label', 'Esperando foto');
 			var expenseCaptureStatus = document.createElement('small');
 			expenseCaptureStatus.setAttribute('role', 'status');
-			expenseCameraButton.after(expenseCaptureSpinner, expenseCaptureStatus);
+			expenseCaptureStatus.className = 'receipt-capture-status';
+            document.querySelector('.comprobante-upload-label').after(expenseCaptureStatus);
+            expenseCaptureStatus.before(expenseCaptureSpinner);
+            document.getElementById('receipt-file-replace').addEventListener('click', function () { fileInput.click(); });
 			expenseCameraButton.addEventListener('click', function () {
 				if (cameraLinkToken) requestCameraCapture(null, expenseCameraButton, expenseCaptureSpinner, expenseCaptureStatus);
 				else openReceiptCamera();
@@ -3606,6 +3624,7 @@ window.p29PropinasConfig = {
 			cameraDialog.addEventListener('close', releaseReceiptCamera);
 			cameraCaptureButton.addEventListener('click', captureReceiptPhoto);
 			if (cameraLinkButton) cameraLinkButton.addEventListener('click', startCameraLink);
+			document.getElementById('receipt-camera-renew').addEventListener('click', function () { startCameraLink(true); });
 			if (cameraLinkCopyButton) cameraLinkCopyButton.addEventListener('click', copyCameraLinkCode);
 			if (cameraLinkDialog) {
 				cameraLinkDialog.querySelectorAll('[data-close-camera-link]').forEach(function (button) {
