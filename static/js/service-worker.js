@@ -163,6 +163,15 @@ self.addEventListener('fetch', event => {
   } else if (url.pathname.startsWith('/static/')) {
     event.respondWith((async () => {
       const cache = await caches.open(STATIC);
+      if (url.pathname.endsWith('.js')) {
+        try {
+          const response = await fetch(request, { cache: 'no-store' });
+          if (response.ok) await cache.put(request, response.clone());
+          return response;
+        } catch (_) {
+          return (await cache.match(request, { ignoreSearch: true })) || Response.error();
+        }
+      }
       const cached = await cache.match(request, { ignoreSearch: true });
       if (cached) return cached;
       try {

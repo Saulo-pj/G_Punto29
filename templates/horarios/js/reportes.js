@@ -1,6 +1,7 @@
 /* Exportacion de reportes sin acoplar la persistencia a la interfaz. */
 
 function escaparCSV(valor) {
+    if (/^[\s]*[=+@-]/.test(String(valor ?? ''))) valor = "'" + valor;
     return `"${String(valor ?? "").replace(/"/g, '""')}"`;
 }
 
@@ -13,17 +14,54 @@ function exportarCSV(nombre, columnas, filas) {
     URL.revokeObjectURL(enlace.href);
 }
 
+function turnoKeyAsistenciaExport(turnoId) {
+    if (typeof obtenerTurnoKeyAsistencia === "function") return obtenerTurnoKeyAsistencia(turnoId);
+    const turno = typeof obtenerTurno === "function" ? obtenerTurno(turnoId) : null;
+    return String(turno?.id_global || turnoId || "ALL").toUpperCase();
+}
+
+async function exportarAsistenciaExcel(fecha = "") {
+    const boton = document.querySelector("#exportAttendance");
+    const fechaRef = fecha || document.querySelector("#attendanceDate")?.value || formatearFechaISO(new Date());
+    const sedeId = Number(document.querySelector("#attendanceSedeFilter")?.value || window.AGENDA_SCOPE?.sedeId || 0);
+    const turnoRaw = document.querySelector("#attendanceTurnoFilter")?.value || "";
+    const notificar = (message, tipo) => {
+        if (typeof mostrarNotificacionHorarios === "function") mostrarNotificacionHorarios(message, tipo);
+    };
+    if (!sedeId) {
+        notificar("Selecciona una sede antes de exportar la asistencia.", "warning");
+        return;
+    }
+    const params = new URLSearchParams({ fecha: fechaRef, id_sede: String(sedeId) });
+    if (turnoRaw) params.set("id_turno", turnoKeyAsistenciaExport(turnoRaw));
+    if (boton) boton.disabled = true;
+    try {
+        const response = await fetch(`/api/asistencia/exportar?${params.toString()}`, { credentials: "same-origin" });
+        if (!response.ok || response.redirected) {
+            let message = "No se pudo exportar la asistencia a Excel.";
+            try {
+                const data = await response.json();
+                if (data?.message) message = data.message;
+            } catch (_) { /* respuesta no JSON (sesión vencida o error de servidor) */ }
+            throw new Error(message);
+        }
+        const blob = await response.blob();
+        const enlace = document.createElement("a");
+        enlace.href = URL.createObjectURL(blob);
+        enlace.download = `asistencia_${fechaRef}.xlsx`;
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+        URL.revokeObjectURL(enlace.href);
+        notificar("Asistencia exportada a Excel correctamente.", "success");
+    } catch (error) {
+        notificar(error.message || "No se pudo exportar la asistencia a Excel.", "error");
+    } finally {
+        if (boton) boton.disabled = false;
+    }
+}
+
+/* Alias de compatibilidad para pestañas que mantienen el bundle anterior en caché. */
 function exportarAsistenciaCSV(fecha = "") {
-    const sedeId = Number(document.querySelector("#attendanceSedeFilter")?.value || 0);
-    const turnoId = Number(document.querySelector("#attendanceTurnoFilter")?.value || 0);
-    const trabajadores = obtenerTrabajadores().filter(trabajador => {
-        const horario = obtenerHorarioReal(trabajador.id, fecha || formatearFechaISO(new Date()));
-        return (!sedeId || Number(horario?.sedeId) === sedeId) && (!turnoId || Number(horario?.turnoId) === turnoId);
-    });
-    const ids = new Set(trabajadores.map(trabajador => Number(trabajador.id)));
-    const filas = (fecha ? obtenerAsistenciaDelDia(fecha) : obtenerAsistencias()).filter(item => ids.has(Number(item.trabajadorId))).map(item => {
-        const trabajador = obtenerTrabajador(item.trabajadorId);
-        return [fecha || item.fecha, nombreCompleto(trabajador || { nombre: "", apellido: "" }), item.horaEntrada, item.horaSalida, item.estado || item.clasificacion?.estado, item.tardanza, item.horasTrabajadas, item.horasExtras];
-    });
-    exportarCSV("asistencia", ["Fecha", "Trabajador", "Entrada", "Salida", "Estado", "Tardanza (min)", "Horas trabajadas (min)", "Horas extra (min)"], filas);
+    return exportarAsistenciaExcel(fecha);
 }

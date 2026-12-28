@@ -13,6 +13,7 @@ from database import db, Usuario, Rol, Sede, Turno
 ROLE_LABELS = {
     'admin_general': 'Administrador General',
     'admin_sala': 'Administrador de Sede',
+    'rrhh': 'RR. HH.',
     'cajera': 'Cajera',
     'bartender': 'Bartender',
     'cocinero': 'Cocinero',

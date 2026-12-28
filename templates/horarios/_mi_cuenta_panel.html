@@ -1,0 +1,129 @@
+{# Vista unica "Mi perfil" (/perfil): datos editables del usuario y Perfil real en solo lectura #}
+<div class="mi-cuenta-app" data-mi-cuenta>
+    <header class="mi-cuenta-head">
+        <div class="mi-cuenta-heading">
+            <span class="mi-cuenta-kicker"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-user"></use></svg> Perfil de usuario</span>
+            <h2>Mi perfil</h2>
+            <p>Administra tu foto de perfil de usuario y tu contraseña. Tus datos laborales oficiales son administrados por RR. HH.</p>
+        </div>
+        <span class="mi-cuenta-lock-chip"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-lock"></use></svg> Perfil real en solo lectura</span>
+    </header>
+
+    <div class="mi-cuenta-grid">
+        <div class="mi-cuenta-left">
+            <section class="mi-cuenta-card">
+                <h3><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-image"></use></svg> Foto de perfil de usuario</h3>
+                <p class="mi-cuenta-hint">Avatar libre para tu sesión y barra lateral. <strong>No reemplaza tu foto oficial de RR. HH.</strong></p>
+                <div class="mi-cuenta-avatar-editor">
+                    <div class="mi-cuenta-avatar-preview" data-mi-avatar-preview aria-hidden="true">{% if current_user.foto_perfil_url %}<img src="{{ current_user.foto_perfil_url }}" alt="">{% else %}{{ (current_user.nombre_completo or current_user.username or 'U')[:1]|upper }}{% endif %}</div>
+                    <div class="mi-cuenta-avatar-actions">
+                        <input type="file" accept="image/jpeg,image/png,image/webp" data-mi-avatar-input hidden>
+                        <button type="button" class="mi-cuenta-btn-gold" data-mi-avatar-button><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-upload"></use></svg> Subir foto de usuario</button>
+                        <small>JPG, PNG o WebP · máx. 8 MB</small>
+                    </div>
+                </div>
+                <p class="mi-cuenta-status" data-mi-avatar-status role="status" aria-live="polite"></p>
+            </section>
+
+            <section class="mi-cuenta-card">
+                <h3><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-lock"></use></svg> Cambiar contraseña</h3>
+                <form class="mi-cuenta-form" data-mi-password-form autocomplete="off" novalidate>
+                    <label for="mi-password-actual"><span>Contraseña actual</span><input id="mi-password-actual" name="actual" type="password" autocomplete="current-password" required></label>
+                    <label for="mi-password-nueva"><span>Nueva contraseña</span><input id="mi-password-nueva" name="nueva" type="password" autocomplete="new-password" minlength="8" required></label>
+                    <label for="mi-password-confirmacion"><span>Confirmar nueva contraseña</span><input id="mi-password-confirmacion" name="confirmacion" type="password" autocomplete="new-password" minlength="8" required></label>
+                    <p class="mi-cuenta-hint">Mínimo 8 caracteres, con letras y números.</p>
+                    <button type="submit" class="mi-cuenta-btn-dark"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-save"></use></svg> Actualizar contraseña</button>
+                </form>
+                <p class="mi-cuenta-status" data-mi-password-status role="status" aria-live="polite"></p>
+            </section>
+        </div>
+
+        <div class="mi-cuenta-right" data-mi-real>
+            <section class="mi-cuenta-card mi-cuenta-real-card">
+                <header class="mi-cuenta-card-head">
+                    <h3><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-user"></use></svg> Perfil real</h3>
+                    <span class="mi-cuenta-lock-badge"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-lock"></use></svg> Solo lectura</span>
+                </header>
+                <p class="mi-cuenta-hint">Foto oficial y datos laborales administrados exclusivamente por RR. HH. / Administración General.</p>
+                <p class="mi-cuenta-status" data-mi-load-status role="status" aria-live="polite"></p>
+                <div class="mi-cuenta-empty" data-mi-empty hidden>
+                    <svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-user"></use></svg>
+                    <strong>Sin ficha de trabajador vinculada</strong>
+                    <p>Tu usuario aún no tiene un registro de trabajador asociado. Contacta a RR. HH. para vincular tu ficha.</p>
+                </div>
+                <div class="mi-cuenta-real-body" data-mi-real-body>
+                    <div class="mi-cuenta-official">
+                        <div class="mi-cuenta-official-avatar" data-mi-official-avatar aria-hidden="true"></div>
+                        <div class="mi-cuenta-official-copy">
+                            <strong data-mi-field="nombre">—</strong>
+                            <small data-mi-field="puesto">—</small>
+                        </div>
+                    </div>
+                    <dl class="mi-cuenta-details">
+                        <div class="mi-cuenta-detail"><dt>DNI</dt><dd data-mi-field="dni">—</dd></div>
+                        <div class="mi-cuenta-detail"><dt>Sede</dt><dd data-mi-field="sede">—</dd></div>
+                        <div class="mi-cuenta-detail"><dt>Área</dt><dd data-mi-field="area">—</dd></div>
+                        <div class="mi-cuenta-detail"><dt>Cargo</dt><dd data-mi-field="cargo">—</dd></div>
+                        <div class="mi-cuenta-detail"><dt>Turno</dt><dd data-mi-field="turno">—</dd></div>
+                        <div class="mi-cuenta-detail"><dt>Día de descanso</dt><dd data-mi-field="diaDescanso">—</dd></div>
+                        <div class="mi-cuenta-detail"><dt>Fecha de ingreso</dt><dd data-mi-field="fechaIngreso">—</dd></div>
+                    </dl>
+                </div>
+            </section>
+
+            <section class="mi-cuenta-kpis" aria-label="Resumen del mes">
+                <section class="mi-cuenta-card mi-cuenta-kpi">
+                    <small><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-check-square"></use></svg> Asistencias</small>
+                    <strong data-mi-kpi="asistencias">0</strong>
+                    <span>Este mes</span>
+                </section>
+                <section class="mi-cuenta-card mi-cuenta-kpi">
+                    <small><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-clock"></use></svg> Tardanzas</small>
+                    <strong data-mi-kpi="tardanzas">0</strong>
+                    <span>Este mes</span>
+                </section>
+                <section class="mi-cuenta-card mi-cuenta-kpi">
+                    <small><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-moon"></use></svg> Descansos</small>
+                    <strong data-mi-kpi="descansos">0</strong>
+                    <span>Este mes</span>
+                </section>
+            </section>
+
+            <section class="mi-cuenta-card mi-cuenta-schedule-card">
+                <header class="mi-cuenta-card-head">
+                    <h3><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-calendar"></use></svg> Mi horario</h3>
+                </header>
+                <p class="mi-cuenta-hint">Consulta tu programación personal en modo solo lectura.</p>
+                <button type="button" class="mi-cuenta-btn-gold mi-cuenta-schedule-btn" data-mi-schedule disabled><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-calendar"></use></svg> Ver mi horario</button>
+                <div class="mi-cuenta-calendar-panel" data-mi-calendar-panel hidden>
+                    <div class="mi-cuenta-calendar-toolbar">
+                        <div class="mi-cuenta-modes" role="group" aria-label="Vista del calendario">
+                            <button type="button" data-mi-view="mes" aria-pressed="true">Mensual</button>
+                            <button type="button" data-mi-view="semana" aria-pressed="false">Semanal</button>
+                            <button type="button" data-mi-view="quincena" aria-pressed="false">Quincenal</button>
+                        </div>
+                        <div class="mi-cuenta-period-nav">
+                            <button type="button" data-mi-prev aria-label="Período anterior">‹</button>
+                            <h4 data-mi-period>—</h4>
+                            <button type="button" data-mi-today>Hoy</button>
+                            <button type="button" data-mi-next aria-label="Período siguiente">›</button>
+                        </div>
+                    </div>
+                    <p class="mi-cuenta-readonly-note"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-lock"></use></svg> Solo lectura. Para cambiar tu horario contacta a RR. HH. o al administrador de tu sede.</p>
+                    <div class="mi-cuenta-calendar-grid" data-mi-calendar role="list"></div>
+                    <div class="mi-cuenta-calendar-legend" aria-label="Leyenda del calendario">
+                        <span class="mi-cuenta-legend-item"><i class="mi-cuenta-legend-dot tone-ok"></i>Temprano</span>
+                        <span class="mi-cuenta-legend-item"><i class="mi-cuenta-legend-dot tone-tardanza"></i>Tardanza</span>
+                        <span class="mi-cuenta-legend-item"><i class="mi-cuenta-legend-dot tone-falta"></i>Falta</span>
+                        <span class="mi-cuenta-legend-item"><i class="mi-cuenta-legend-dot tone-descanso"></i>Descanso</span>
+                        <span class="mi-cuenta-legend-item"><i class="mi-cuenta-legend-dot tone-vacaciones"></i>Vacaciones</span>
+                        <span class="mi-cuenta-legend-item"><i class="mi-cuenta-legend-dot tone-permiso"></i>Permiso</span>
+                        <span class="mi-cuenta-legend-item"><i class="mi-cuenta-legend-dot tone-apoyo"></i>Apoyo</span>
+                        <span class="mi-cuenta-legend-item"><i class="mi-cuenta-legend-dot tone-doblete"></i>Doblete</span>
+                        <span class="mi-cuenta-legend-item"><i class="mi-cuenta-legend-dot tone-futuro"></i>Programado</span>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+</div>

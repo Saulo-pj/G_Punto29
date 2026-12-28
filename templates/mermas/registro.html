@@ -1,0 +1,59 @@
+<form id="merma-form" method="post" enctype="multipart/form-data" data-can-insert="{{ 'true' if can_insert else 'false' }}" data-horarios-url="{{ url_for('horarios') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="clave_envio">
+    <section class="merma-block">
+        <h2>1. Datos generales</h2>
+        <div class="merma-general">
+            <label>Fecha<input type="date" name="fecha" value="{{ register_date }}" required></label>
+            <label><span class="merma-label-row">Sede{% if not is_admin_general %}<span class="merma-badge">Fijada</span>{% endif %}</span>
+                <select id="merma-sede" name="sede" {% if not is_admin_general %}disabled{% endif %}>{% for sede in sedes %}{% if is_admin_general or sede.id_sede == target_sede %}<option value="{{ sede.id_sede }}" {% if sede.id_sede == target_sede %}selected{% endif %}>{{ sede.nombre_sede }}</option>{% endif %}{% endfor %}</select>
+            </label>
+            <label>Hora del incidente<span class="merma-inline"><input type="time" name="hora" required><button type="button" id="merma-now" class="btn-outline">Ahora</button></span></label>
+            <label>Encargado (quien registra)<input readonly value="{{ current_user.username }}" aria-readonly="true"></label>
+        </div>
+    </section>
+    <div class="merma-main-grid">
+        <section class="merma-block">
+            <h2>2. Producto, clasificación e involucrados</h2>
+            <div class="merma-product-grid">
+                <label class="merma-product-label"><span class="merma-label-row">Producto<span id="merma-stock" class="merma-badge">Stock: —</span></span><span class="merma-picker-row"><input type="search" id="merma-search" placeholder="Buscar producto…" aria-label="Buscar producto"><select id="merma-product" name="id_producto" required data-products-url="{{ products_url }}"><option value="">Cargando productos…</option></select></span></label>
+                <label>Cantidad<span class="merma-inline"><input id="merma-quantity" name="cantidad" type="number" min="0.01" step="0.01" required><span id="merma-unit-label">unidad</span></span></label>
+                <label>Turno<select name="turno" required>{% for t in turnos %}<option value="{{ t.id_turno }}" {% if t.id_turno == target_turno %}selected{% endif %}>{{ t.nombre_turno }}</option>{% endfor %}</select></label>
+                <label>Tipo de merma<select name="tipo_merma" required>{% for value in catalogs.tipo_merma %}<option value="{{ value }}">{{ value }}</option>{% endfor %}<option>Deteriorado / Desperdicio</option></select></label>
+            </div>
+            <div id="merma-new-product" class="merma-fields" hidden>
+                <label>Nombre del producto nuevo<input name="nombre_producto_nuevo" maxlength="120"></label>
+                <label>Unidad<input name="unidad" value="unidad" maxlength="50"></label>
+                <label>Costo unitario S/<input name="costo_unitario" type="number" min="0" step="0.01" value="0"></label>
+                <small>Producto nuevo: se registra la merma sin descontar stock previo.</small>
+            </div>
+            <fieldset class="merma-people"><legend>Responsable(s) (quienes causaron)</legend>
+                <div id="merma-people-chips" aria-live="polite"></div>
+                <div class="merma-inline merma-people-picker">
+                    <div class="merma-person-picker">
+                        <label for="merma-person-search">Buscar persona</label>
+                        <div class="person-search-wrap">
+                            <input type="search" id="merma-person-search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="merma-person-results" autocomplete="off" placeholder="Nombre, apellido o cargo…">
+                            <div id="merma-person-results" class="person-results" role="listbox" aria-label="Trabajadores encontrados" hidden></div>
+                        </div>
+                    </div>
+                    <button type="button" id="merma-add-person" class="btn-outline" data-no-action-icon="true">+ Agregar persona</button>
+                </div>
+                <div class="merma-people-meta"><small>Escribe nombre, apellido o cargo y elige un resultado. Primero se muestran los trabajadores de la sede y turno seleccionados.</small><p id="merma-people-note" aria-live="polite">0 personas involucradas.</p></div>
+            </fieldset>
+            <div class="merma-fields"><label>Área<select name="area_id" required><option value="">Seleccionar área</option>{% for area in areas %}<option value="{{ area.id_area }}">{{ area.nombre_area }}</option>{% endfor %}</select></label><label>Subárea / Puesto<select name="subarea_id" required><option value="">Selecciona un área</option></select></label></div>
+        </section>
+        <section class="merma-block merma-cost-block">
+            <h2>3. Costo y descuento al personal</h2>
+            <fieldset class="merma-toggle"><legend>¿Descuento al personal?</legend><label><input type="radio" name="descuento" value="si"><span>Sí</span></label><label><input type="radio" name="descuento" value="no" checked><span>No</span></label></fieldset>
+            <label id="merma-amount-label" hidden>Monto total a descontar S/<input name="monto" type="number" min="0" step="0.01" max="999999999" disabled></label>
+            <p id="merma-split" aria-live="polite"></p>
+            <div class="merma-cost-card"><span>Costo de la merma</span><strong id="merma-cost-total">S/ 0.00</strong><span id="merma-discount-badge" class="merma-badge">Sin descuento al personal</span></div>
+        </section>
+    </div>
+    <section class="merma-block"><h2>4. Evidencia y observaciones</h2><div class="merma-evidence-grid">
+        <div><label for="merma-photo">Foto de evidencia</label><div id="merma-drop" tabindex="0" aria-label="Arrastra o pega una foto aquí" class="merma-drop"><span>Arrastra una foto o pega con Ctrl+V</span><label for="merma-photo" class="btn-outline">Seleccionar archivo</label><input id="merma-photo" name="foto" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG o WebP · Hasta 5 MB</small><img id="merma-preview" alt="Vista previa de evidencia" hidden><button id="merma-remove-photo" type="button" class="btn-outline" hidden>Quitar foto</button></div></div>
+        <div><label>Observaciones<textarea name="observaciones" rows="3" maxlength="5000" placeholder="Describe qué ocurrió…"></textarea></label><div class="merma-quick-text">{% for text in ['Mal pelado / preparación', 'Falta de rotación', 'Exceso de stock', 'Deterioro / Descuido'] %}<button type="button" class="btn-outline" data-quick-text="{{ text }}">{{ text }}</button>{% endfor %}</div></div>
+    </div></section>
+    <div class="merma-actions"><p id="merma-status" role="status" aria-live="polite"></p><button type="button" id="merma-clear" class="btn-outline">Limpiar formulario</button><button type="submit" name="save_mode" value="save" class="merma-save" {% if not can_insert %}disabled{% endif %}><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-save"></use></svg> Guardar merma</button><button type="submit" name="save_mode" value="another" class="merma-save-another" {% if not can_insert %}disabled{% endif %}>+ Guardar y registrar otra</button></div>
+</form>

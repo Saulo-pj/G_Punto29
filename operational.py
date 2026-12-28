@@ -5,7 +5,7 @@ import json
 from flask import abort, g, jsonify, render_template, request, session, Response
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
-from database import db, Rol, Usuario, Sede, Area, AreaSede, AreaSedeRol, PermisoRol, OperacionLocal, EventoSistema, ArqueoCamaraVinculo
+from database import db, Rol, Usuario, Sede, Area, Subarea, AreaSede, AreaSedeRol, PermisoRol, OperacionLocal, EventoSistema, ArqueoCamaraVinculo
 
 def begin_local_operation():
     # SQLite legacy transaction mode otherwise commits an outermost SAVEPOINT.
@@ -143,10 +143,70 @@ def register_operations(app, csrf_token):
             action = request.form.get('action')
             name = request.form.get('nombre', '').strip().lower()
             if action == 'role':
-                if not name or len(name) > 50 or Rol.query.filter(db.func.lower(Rol.nombre_rol) == name).first():
-                    error = 'El nombre de rol está vacío o ya existe.'
+                from catalog_sync_service import save_role_cargo, RoleCargoConflictError
+                try:
+                    save_role_cargo(db.session, {
+                        'nombre': request.form.get('nombre_mostrar', '').strip() or request.form.get('nombre', '').strip(),
+                        'nombre_rol': request.form.get('nombre', '').strip(),
+                        'areaId': request.form.get('id_area', type=int),
+                        'subareaId': request.form.get('id_subarea', type=int),
+                        'descripcion': request.form.get('descripcion', '').strip(),
+                        'activo': request.form.get('activo', '1') == '1',
+                    }, role_id=None, can_edit_permissions=True)
+                except (RoleCargoConflictError, ValueError) as exc:
+                    db.session.rollback()
+                    error = str(exc)
+            elif action == 'role_update':
+                from catalog_sync_service import save_role_cargo, RoleCargoConflictError
+                try:
+                    update_payload = {
+                        'nombre': request.form.get('nombre_mostrar', '').strip(),
+                        'areaId': request.form.get('id_area', type=int),
+                        'subareaId': request.form.get('id_subarea', type=int),
+                    }
+                    if 'descripcion' in request.form:
+                        update_payload['descripcion'] = request.form.get('descripcion', '').strip()
+                    if 'activo' in request.form:
+                        update_payload['activo'] = request.form.get('activo', '1') == '1'
+                    save_role_cargo(db.session, update_payload, role_id=request.form.get('id_rol', type=int), can_edit_permissions=True)
+                except (RoleCargoConflictError, ValueError) as exc:
+                    db.session.rollback()
+                    error = str(exc)
+            elif action == 'subarea':
+                area = db.session.get(Area, request.form.get('id_area', type=int))
+                subarea_name = name
+                from catalog_sync_service import catalog_key
+                subarea_key = catalog_key(subarea_name)
+                if not area or not subarea_name or len(subarea_name) > 80:
+                    error = 'Selecciona un área y escribe una subárea válida.'
+                elif any((row.nombre_normalizado or catalog_key(row.nombre_subarea)) == subarea_key
+                         for row in Subarea.query.filter_by(id_area=area.id_area).all()):
+                    error = 'La subárea ya existe en esa área.'
                 else:
-                    db.session.add(Rol(nombre_rol=name))
+                    db.session.add(Subarea(id_area=area.id_area, nombre_subarea=subarea_name,
+                                           nombre_normalizado=subarea_key, activo=True))
+            elif action == 'area_update':
+                area = db.session.get(Area, request.form.get('id_area', type=int))
+                display = request.form.get('nombre', '').strip()
+                if not area or not display:
+                    error = 'Datos de área inválidos.'
+                else:
+                    from catalog_sync_service import catalog_key
+                    area.nombre_area = display
+                    area.nombre_normalizado = catalog_key(display)
+                    area.activo = request.form.get('activo', '1') == '1'
+            elif action == 'subarea_update':
+                subarea = db.session.get(Subarea, request.form.get('id_subarea', type=int))
+                area = db.session.get(Area, request.form.get('id_area', type=int))
+                display = request.form.get('nombre', '').strip()
+                if not subarea or not area or not display:
+                    error = 'Datos de subárea inválidos.'
+                else:
+                    from catalog_sync_service import catalog_key
+                    subarea.nombre_subarea = display
+                    subarea.nombre_normalizado = catalog_key(display)
+                    subarea.id_area = area.id_area
+                    subarea.activo = request.form.get('activo', '1') == '1'
             elif action in {'area', 'area_roles'}:
                 sede = db.session.get(Sede, request.form.get('id_sede', type=int))
                 if not sede:
@@ -154,11 +214,19 @@ def register_operations(app, csrf_token):
                 if action == 'area':
                     if not name or len(name) > 50:
                         abort(400)
-                    area = Area.query.filter(db.func.lower(Area.nombre_area) == name).first()
+                    from catalog_sync_service import catalog_key
+                    area_key = catalog_key(name)
+                    area = next((row for row in Area.query.all()
+                                 if (row.nombre_normalizado or catalog_key(row.nombre_area)) == area_key), None)
                     if not area:
-                        area = Area(nombre_area=name)
+                        area = Area(nombre_area=name, nombre_normalizado=area_key, activo=True)
                         db.session.add(area)
                         db.session.flush()
+                    subarea_name = request.form.get('nombre_subarea', '').strip().lower()
+                    if subarea_name and not Subarea.query.filter_by(id_area=area.id_area, nombre_subarea=subarea_name).first():
+                        from catalog_sync_service import catalog_key
+                        db.session.add(Subarea(id_area=area.id_area, nombre_subarea=subarea_name,
+                                               nombre_normalizado=catalog_key(subarea_name), activo=True))
                     if not db.session.get(AreaSede, (sede.id_sede, area.id_area)):
                         db.session.add(AreaSede(id_sede=sede.id_sede, id_area=area.id_area))
                 else:
@@ -187,6 +255,9 @@ def register_operations(app, csrf_token):
                 abort(400)
             if not error:
                 db.session.commit()
+                from catalog_sync_service import ensure_role_catalog
+                ensure_role_catalog(db.session)
+                db.session.commit()
         roles = Rol.query.order_by(Rol.nombre_rol).all()
         selected_id = request.values.get('id_rol', type=int)
         selected = db.session.get(Rol, selected_id) if selected_id else None
@@ -198,4 +269,11 @@ def register_operations(app, csrf_token):
         # Detached sample evaluates legacy defaults without adding a user to the role.
         from sqlalchemy.orm.attributes import set_committed_value
         set_committed_value(sample, 'rol', selected)
-        return render_template('admin/permisos.html', roles=roles, selected=selected, modules=MODULES, sample=sample, sedes=Sede.query.all(), scopes=scopes, assigned=assigned, error=error, saved=request.method == 'POST' and not error)
+        from catalog_sync_service import serialize_role_cargo
+        role_cargo_items = [serialize_role_cargo(role, db.session) for role in roles]
+        return render_template('admin/permisos.html', roles=roles, role_cargo_items=role_cargo_items,
+                               selected=selected, modules=MODULES, sample=sample,
+                               sedes=Sede.query.all(), areas=Area.query.order_by(Area.nombre_area).all(),
+                               subareas=Subarea.query.order_by(Subarea.nombre_subarea).all(),
+                               scopes=scopes, assigned=assigned, error=error,
+                               saved=request.method == 'POST' and not error)

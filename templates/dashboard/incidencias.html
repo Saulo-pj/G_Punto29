@@ -1,12 +1,139 @@
 {% extends 'base.html' %}
 {% block title %}Reporte de Incidencias{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+{% endblock %}
 {% block content %}
-<div class="module-heading"><div><p class="eyebrow">Personal / {{ month }}</p><h1><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-alert-triangle"></use></svg> Reporte de Incidencias</h1></div><span class="status-pill">Mes {{ month }}</span></div>
-{% if is_admin_general %}<form method="get" class="module-scope-picker"><label for="incidencia-sede">Sede del reporte</label><select id="incidencia-sede" name="sede" onchange="this.form.submit()">{% for sede in sedes %}<option value="{{ sede.id_sede }}" {% if sede.id_sede == target_sede %}selected{% endif %}>{{ sede.nombre_sede|replace('_', ' ')|title }}</option>{% else %}<option value="1">Almacen</option><option value="2">Sede 17</option><option value="3">Sede 20</option>{% endfor %}</select></form>{% endif %}
-<div class="module-tabs" role="tablist"><button class="module-tab is-active" data-tab="incidencia-registro">Registrar incidencia</button><button class="module-tab" data-tab="incidencia-historial">Historial mensual</button><button class="module-tab" data-tab="incidencia-reporte">Resumen</button></div>
-<section class="module-tab-panel is-active" data-panel="incidencia-registro"><form method="post" class="card loss-form"><div class="grid-2"><div><label>Fecha</label><input type="date" name="fecha" value="{{ today_value }}" required></div><div><label>Incidencia</label><input type="text" name="incidencia" placeholder="Ej. inasistencia" required></div><div><label>Responsable</label><input type="text" name="responsable" required></div><div><label>Encargado</label><input type="text" name="encargado" value="{{ current_user.username }}" required></div><div><label>Descuento</label><select id="discount-select" name="descuento"><option value="no">No</option><option value="si">Sí</option></select></div><div><label>Monto</label><input id="discount-amount" type="number" name="monto" min="0" step="0.01" value="0"></div><div><label>Proceso</label><select name="proceso" {% if not is_admin_general %}class="process-evaluacion"{% endif %}><option value="evaluacion">Evaluación</option>{% if is_admin_general %}<option value="visto">Visto</option><option value="aprobado">Aprobado</option><option value="desaprobada">Desaprobada</option>{% endif %}</select></div></div><label>Descripción</label><textarea name="descripcion" rows="4" required></textarea><div class="form-actions"><button type="submit" {% if not can_insert %}disabled{% endif %}>Guardar incidencia</button></div></form><p class="muted">Los administradores de sala comparten el reporte por sede. Una fila guardada queda bloqueada para ellos; Administración General conserva el control global.</p></section>
-<section class="module-tab-panel" data-panel="incidencia-historial"><div class="inventory-table-wrap"><table class="inventory-table"><thead><tr><th>Fecha</th><th>Incidencia</th><th>Descripción</th><th>Responsable</th><th>Encargado</th><th>Descuento</th><th>Monto</th><th>Proceso</th><th>Estado</th></tr></thead><tbody>{% for row in history %}<tr><td>{{ row.fecha }}</td><td>{{ row.incidencia }}</td><td>{{ row.descripcion }}</td><td>{{ row.responsable }}</td><td>{{ row.encargado }}</td><td>{{ 'Sí' if row.descuento else 'No' }}</td><td>S/ {{ '%.2f'|format(row.monto) }}</td><td><span class="process-badge process-{{ row.proceso|lower }}">{{ row.proceso|capitalize }}</span></td><td><span class="status-pill">Guardada</span>{% if is_admin_general %}<details class="inline-edit"><summary>Editar</summary><form method="post" action="{{ url_for('editar_incidencia', id_incidencia=row.id_incidencia) }}"><select name="proceso"><option value="evaluacion" {% if row.proceso == 'evaluacion' %}selected{% endif %}>Evaluación</option><option value="visto" {% if row.proceso == 'visto' %}selected{% endif %}>Visto</option><option value="aprobado" {% if row.proceso == 'aprobado' %}selected{% endif %}>Aprobado</option><option value="desaprobada" {% if row.proceso == 'desaprobada' %}selected{% endif %}>Desaprobada</option></select><input name="monto" type="number" step="0.01" value="{{ row.monto }}"><select name="descuento"><option value="no">No</option><option value="si" {% if row.descuento %}selected{% endif %}>Sí</option></select><button type="submit" class="btn-outline">Aplicar</button></form></details>{% endif %}</td></tr>{% else %}<tr><td colspan="9">No hay incidencias registradas en {{ month }}.</td></tr>{% endfor %}</tbody></table></div></section>
-<section class="module-tab-panel" data-panel="incidencia-reporte"><div class="kpi-grid"><div class="kpi-card"><span>Incidencias del mes</span><strong>{{ history|length }}</strong></div><div class="kpi-card"><span>Total descuentos</span><strong>S/ {{ '%.2f'|format(history|sum(attribute='monto')) }}</strong></div><div class="kpi-card"><span>Aprobadas</span><strong>{{ history|selectattr('proceso', 'equalto', 'aprobado')|list|length }}</strong></div></div></section>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/incidencias.css') }}?v=20261228-incidencias-v3">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/doc-review.css') }}?v=20261228-doc-review-v1">
+<link rel="stylesheet" href="{{ url_for('incidencias_controles', filename='custom-select.css') }}?v=20261228-incidencias-v3">
+<div id="incidenciasPage">
+<header class="compact-header">
+    <div class="module-heading compact-heading"><div><p class="eyebrow">Personal / {{ month }}</p><h1><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-alert-triangle"></use></svg> Reporte de Incidencias</h1></div></div>
+    <div class="module-tabs compact-tabs" role="tablist">
+        <button type="button" class="module-tab is-active" role="tab" aria-selected="true" data-tab="registro">Registrar</button>
+        <button type="button" class="module-tab" role="tab" aria-selected="false" data-tab="historial">Historial mensual</button>
+        <button type="button" class="module-tab" role="tab" aria-selected="false" data-tab="reporte">Resumen</button>
+    </div>
+    {% if is_admin_general %}<form method="get" class="module-scope-picker compact-scope"><label for="incidencia-sede">Sede</label><select id="incidencia-sede" name="sede" onchange="this.form.submit()">{% for sede in sedes %}<option value="{{ sede.id_sede }}" {% if sede.id_sede == target_sede %}selected{% endif %}>{{ sede.nombre_sede|replace('_', ' ')|title }}</option>{% endfor %}</select></form>{% endif %}
+    <span class="status-pill compact-month">Mes {{ month }}</span>
+</header>
+<section class="module-tab-panel is-active" data-panel="registro">
+{% include 'incidencias/registro.html' %}
+</section>
+<section class="module-tab-panel" data-panel="historial">
+<form method="get" class="inline-form filter-form compact-filter">
+    <input type="date" name="fecha_desde" aria-label="Fecha desde">
+    <input type="date" name="fecha_hasta" aria-label="Fecha hasta">
+    {% if is_admin_general %}<input type="hidden" name="sede" value="{{ target_sede }}">{% endif %}
+    <button type="submit" class="btn-outline">Filtrar</button>
+</form>
+<div class="inc-history-list">
+{% for row in history %}
+{% set doc = documentos.get(row.id_incidencia) %}
+<article class="inc-history-card" data-incidencia="{{ row.id_incidencia }}">
+    <header class="inc-history-head">
+        <div class="inc-history-title">
+            <span class="inc-code">{{ doc.codigo if doc else ('INC-%05d'|format(row.id_incidencia)) }}</span>
+            <strong>{{ row.incidencia }}</strong>
+            {% if doc %}<span class="inc-state is-{{ doc.estado_key }}"><i class="fa-solid {{ 'fa-circle-check' if doc.estado_key == 'aprobada' else 'fa-circle-xmark' if doc.estado_key == 'rechazada' else 'fa-eye' if doc.estado_key == 'vista' else 'fa-file-lines' }}" aria-hidden="true"></i>{{ doc.estado }}</span>{% endif %}
+        </div>
+        <div class="inc-history-date"><i class="fa-regular fa-calendar" aria-hidden="true"></i> {{ row.fecha.strftime('%d/%m/%Y') }}{% if row.id_incidencia in details %} · {{ details[row.id_incidencia].hora }}{% endif %} · {{ row.sede.nombre_sede if row.sede else '' }}</div>
+    </header>
+    {% if doc %}
+    <ol class="inc-steps" aria-label="Línea de tiempo de la incidencia {{ doc.codigo }}">
+        {% for paso in doc.pasos %}
+        <li class="inc-step is-{{ paso.state }}" data-step="{{ paso.key }}">
+            <span class="inc-step-icon" aria-hidden="true"><i class="fa-solid {{ paso.icon }}"></i></span>
+            <div class="inc-step-copy">
+                <strong>{{ loop.index }}. {{ paso.label }}{% if paso.resultado %} <em class="inc-step-result">{{ paso.resultado }}</em>{% endif %}</strong>
+                {% if paso.fecha %}<small>{{ paso.fecha }}</small>{% endif %}
+                {% if paso.actor %}<small>{{ paso.actor }}{% if paso.rol %} · {{ paso.rol }}{% endif %}</small>{% endif %}
+                {% if paso.detalle %}<small class="inc-step-detail">{{ paso.detalle }}</small>{% endif %}
+            </div>
+            {% if paso.done %}<span class="inc-step-check" aria-label="Completado">✓</span>{% endif %}
+        </li>
+        {% endfor %}
+    </ol>
+    <div class="inc-history-grid">
+        <div class="inc-history-section">
+            <h3><i class="fa-solid fa-users" aria-hidden="true"></i> Involucrado(s)</h3>
+            {% if doc.involucrados %}
+            <ul class="inc-people-list">
+                {% for person in doc.involucrados %}
+                <li><strong>{{ person.nombre }}</strong><small>{{ person.cargo or 'Sin cargo' }}{% if person.monto_texto %} · {{ person.monto_texto }}{% endif %}</small></li>
+                {% endfor %}
+            </ul>
+            {% else %}<p>{{ row.responsable }}</p>{% endif %}
+            {% if doc.descuento and doc.monto > 0 %}
+            <p class="inc-discount-line"><i class="fa-solid fa-coins" aria-hidden="true"></i> Descuento total <strong>S/ {{ '%.2f'|format(doc.monto) }}</strong>{% if doc.monto_por_persona %} · <strong>{{ doc.monto_por_persona }}</strong>{% endif %}</p>
+            {% else %}<p class="inc-muted">Sin descuento al personal.</p>{% endif %}
+        </div>
+        <div class="inc-history-section">
+            <h3><i class="fa-solid fa-list-check" aria-hidden="true"></i> Clasificación</h3>
+            <dl class="inc-classification">
+                <div><dt>Tipo</dt><dd>{{ doc.clasificacion.tipo or row.incidencia }}</dd></div>
+                <div><dt>Gravedad</dt><dd>{{ doc.clasificacion.gravedad }}</dd></div>
+                <div><dt>Área</dt><dd>{{ doc.clasificacion.area or '—' }}</dd></div>
+                <div><dt>Subárea / Puesto</dt><dd>{{ doc.clasificacion.subarea or '—' }}</dd></div>
+                <div><dt>Encargado</dt><dd>{{ doc.encargado or row.encargado }}</dd></div>
+                <div><dt>Turno</dt><dd>{{ doc.turno or '—' }}</dd></div>
+            </dl>
+        </div>
+        <div class="inc-history-section inc-history-description">
+            <h3><i class="fa-regular fa-comment-dots" aria-hidden="true"></i> Descripción</h3>
+            <p>{{ row.descripcion or 'Sin descripción.' }}</p>
+            {% if doc.tiene_foto %}
+            <a class="inc-evidence-link" href="{{ doc.evidencia_url }}" target="_blank" rel="noopener"><img src="{{ doc.evidencia_url }}" alt="Evidencia fotográfica de la incidencia {{ doc.codigo }}" loading="lazy"></a>
+            {% endif %}
+        </div>
+    </div>
+    <footer class="doc-history-footer">
+        <button type="button" class="doc-open-btn" data-doc-open data-doc-source="incidencia" data-doc-id="{{ row.id_incidencia }}"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Ver documento completo</button>
+        {% if is_admin_general %}
+        <details class="inline-edit inc-admin-edit"><summary>Editar incidencia (Administración General)</summary>
+            <form method="post" action="{{ url_for('editar_incidencia', id_incidencia=row.id_incidencia) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label>Proceso<select name="proceso">
+                    <option value="evaluacion" {% if row.proceso == 'evaluacion' %}selected{% endif %}>Evaluación / Registrada</option>
+                    <option value="visto" {% if row.proceso == 'visto' %}selected{% endif %}>Visto</option>
+                    <option value="aprobado" {% if row.proceso == 'aprobado' %}selected{% endif %}>Aprobado</option>
+                    <option value="desaprobada" {% if row.proceso == 'desaprobada' %}selected{% endif %}>Desaprobada</option>
+                </select></label>
+                <label>Descuento<select name="descuento"><option value="no" {% if not row.descuento %}selected{% endif %}>No</option><option value="si" {% if row.descuento %}selected{% endif %}>Sí</option></select></label>
+                <label>Monto S/<input name="monto" type="number" min="0" step="0.01" value="{{ '%.2f'|format(row.monto or 0) }}"></label>
+                <button type="submit" class="btn-outline">Aplicar</button>
+            </form>
+        </details>
+        {% endif %}
+    </footer>
+    {% endif %}
+</article>
+{% else %}
+<p class="inc-empty">No hay incidencias registradas en {{ month }}.</p>
+{% endfor %}
+</div>
+</section>
+<section class="module-tab-panel" data-panel="reporte">
+{% set docs = documentos.values()|list %}
+{% set ns = namespace(descuentos=0.0, aprobadas=0, rechazadas=0, vistas=0, registradas=0) %}
+{% for d in docs %}
+{% set ns.descuentos = ns.descuentos + (d.monto if d.descuento else 0) %}
+{% if d.estado_key == 'aprobada' %}{% set ns.aprobadas = ns.aprobadas + 1 %}{% elif d.estado_key == 'rechazada' %}{% set ns.rechazadas = ns.rechazadas + 1 %}{% elif d.estado_key == 'vista' %}{% set ns.vistas = ns.vistas + 1 %}{% else %}{% set ns.registradas = ns.registradas + 1 %}{% endif %}
+{% endfor %}
+<div class="kpi-grid">
+    <div class="kpi-card"><span>Incidencias del mes</span><strong>{{ history|length }}</strong></div>
+    <div class="kpi-card"><span>Total descuentos</span><strong>S/ {{ '%.2f'|format(ns.descuentos) }}</strong></div>
+    <div class="kpi-card"><span>Aprobadas</span><strong>{{ ns.aprobadas }}</strong></div>
+    <div class="kpi-card"><span>Rechazadas</span><strong>{{ ns.rechazadas }}</strong></div>
+    <div class="kpi-card"><span>Vistas</span><strong>{{ ns.vistas }}</strong></div>
+    <div class="kpi-card"><span>Registradas</span><strong>{{ ns.registradas }}</strong></div>
+</div>
+<div class="report-grid"><div class="card"><h3>Incidencias por tipo</h3>{% for tipo, rows in history|groupby('incidencia') %}<div class="bar-row"><span>{{ tipo }}</span><b style="width: {{ ((rows|length / (history|length or 1)) * 100)|round(1) }}%"></b><em>{{ rows|length }}</em></div>{% else %}<p class="muted">Sin datos.</p>{% endfor %}</div></div>
+</section>
 <div class="floating-save-note" data-save-notice></div>
-<script src="{{ url_for('static', filename='js/reportes.js') }}"></script>
+</div>
+<script src="{{ url_for('incidencias_controles', filename='custom-select.js') }}?v=20261228-incidencias-v3"></script>
+<script src="{{ url_for('static', filename='js/doc-review.js') }}?v=20261228-doc-review-v1"></script>
+<script src="{{ url_for('static', filename='js/incidencias.js') }}?v=20261228-incidencias-v3"></script>
 {% endblock %}

@@ -3,6 +3,266 @@
    ESTILOS GENERALES
 ========================================================= */
 
+.planning-programming-card {
+    background: var(--p29-surface);
+    border: 1px solid var(--p29-border);
+    border-radius: var(--radius-16);
+    margin-bottom: 14px;
+    padding: 12px;
+    box-shadow: var(--shadow-sm);
+}
+
+.planning-toolbar {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.planning-kicker {
+    display: block;
+    color: var(--p29-muted);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+}
+
+#planningStatus {
+    color: var(--p29-gold);
+}
+
+.planning-actions {
+    display: flex;
+    gap: 8px;
+    align-items: end;
+    flex-wrap: wrap;
+}
+
+.planning-actions label {
+    color: var(--p29-muted);
+    font-size: 12px;
+}
+
+.planning-actions input {
+    width: 145px;
+    min-height: 38px;
+}
+
+.planning-live-hours,
+.planning-alerts {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+}
+
+.planning-live-hours span,
+.planning-alerts span {
+    border: 1px solid var(--p29-border);
+    border-radius: 999px;
+    background: var(--p29-surface-alt);
+    padding: 5px 9px;
+    font-size: 12px;
+}
+
+.planning-alerts .planning-alert-warning {
+    border-color: var(--p29-warning);
+    color: var(--p29-warning);
+}
+
+.planning-matrix-wrap {
+    overflow: auto;
+    margin-top: 10px;
+    max-height: 420px;
+}
+
+.planning-matrix {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 6px;
+}
+
+.planning-matrix th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--p29-ink);
+    color: var(--p29-cream);
+    padding: 8px;
+    border-radius: 8px;
+    font-size: 12px;
+}
+
+.planning-matrix td {
+    min-width: 116px;
+    background: var(--p29-surface-alt);
+    border: 1px solid var(--p29-border);
+    border-radius: 8px;
+    padding: 6px;
+    vertical-align: top;
+}
+
+.planning-matrix td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 180px;
+    background: var(--p29-surface);
+    font-weight: 600;
+}
+
+.planning-cell input {
+    min-height: 34px;
+    text-align: center;
+}
+
+.planning-open {
+    border-style: dashed;
+    background: rgba(229, 199, 127, .12);
+}
+
+.attendance-origin {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--p29-border);
+    border-radius: 999px;
+    padding: 3px 7px;
+    font-size: 11px;
+    animation: p29-fade-in .18s ease;
+}
+
+.attendance-origin.biometric {
+    border-color: var(--p29-gold);
+    color: var(--p29-gold);
+}
+
+.request-count {
+    margin-left: auto;
+    min-width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--p29-gold);
+    color: var(--p29-ink);
+    display: inline-grid;
+    place-items: center;
+    font-size: 11px;
+    animation: p29-fade-in .18s ease;
+}
+
+.request-list {
+    display: grid;
+    gap: 10px;
+}
+
+.request-card {
+    background: var(--p29-surface);
+    border: 1px solid var(--p29-border);
+    border-radius: var(--radius-16);
+    padding: 12px;
+    box-shadow: var(--shadow-sm);
+}
+
+.request-card-head,
+.request-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.request-card-head {
+    margin-bottom: 8px;
+}
+
+.request-type,
+.request-state,
+.request-urgency {
+    border: 1px solid var(--p29-border);
+    border-radius: 999px;
+    padding: 3px 8px;
+    font-size: 11px;
+}
+
+.request-urgency.verde {
+    color: var(--p29-success);
+}
+
+.request-urgency.amarillo {
+    color: var(--p29-warning);
+}
+
+.request-urgency.rojo {
+    color: var(--p29-danger);
+}
+
+.request-actions {
+    justify-content: flex-end;
+    margin-top: 10px;
+}
+
+.request-empty {
+    border: 1px dashed var(--p29-border);
+    border-radius: var(--radius-16);
+    padding: 24px;
+    text-align: center;
+    color: var(--p29-muted);
+}
+
+.closing-report-card {
+    background: var(--p29-surface);
+    border: 1px solid var(--p29-border);
+    border-radius: var(--radius-16);
+    padding: 12px;
+}
+
+.closing-toolbar,
+.closing-filter-row,
+.closing-kpis,
+.export-actions {
+    display: flex;
+    gap: 8px;
+    align-items: end;
+    flex-wrap: wrap;
+}
+
+.closing-toolbar label,
+.closing-filter-row label {
+    color: var(--p29-muted);
+    font-size: 12px;
+}
+
+.closing-toolbar input,
+.closing-toolbar select,
+.closing-filter-row select {
+    min-height: 38px;
+}
+
+.closing-filter-row,
+.closing-kpis,
+.export-actions {
+    margin-top: 10px;
+}
+
+.closing-kpis span {
+    border: 1px solid var(--p29-border);
+    border-radius: 999px;
+    padding: 5px 9px;
+    font-size: 12px;
+}
+
+.closing-state {
+    border: 1px solid var(--p29-gold);
+    border-radius: 999px;
+    padding: 3px 7px;
+    font-size: 11px;
+}
+
+#closingTableBody tr.selected {
+    outline: 2px solid var(--p29-gold);
+}
+
 /* =========================================================
    VARIABLES
 ========================================================= */
@@ -2887,9 +3147,11 @@ a {
 .planning-alert.warning { color: #92400e; background: #fffbeb; }
 .planning-alert.danger { color: #991b1b; background: #fef2f2; }
 .planning-alert.success { color: #166534; background: #f0fdf4; }
-.attendance-summary { display: grid; grid-template-columns: repeat(6, minmax(100px, 1fr)); gap: 12px; margin-bottom: 18px; }
-.attendance-summary span { padding: 14px; background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--border-radius); color: var(--gray-500); font-size: 12px; }
-.attendance-summary strong { display: block; margin-top: 4px; color: var(--gray-900); font-size: 20px; }
+.attendance-summary { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.attendance-summary .attendance-kpi { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--white); border: 1px solid var(--gray-200); border-left: 4px solid #333333; border-radius: 12px; }
+.attendance-summary .attendance-kpi-copy { min-width: 0; }
+.attendance-summary .attendance-kpi-label { display: block; color: var(--gray-500); font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.attendance-summary .attendance-kpi-value { display: block; margin-top: 2px; color: var(--gray-900); font-size: 21px; line-height: 1.15; font-weight: 700; }
 .attendance-state { display: inline-flex; padding: 5px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
 .attendance-on-time { color: #166534; background: #dcfce7; }
 .attendance-late { color: #92400e; background: #fef3c7; }
@@ -2907,6 +3169,27 @@ a {
 .catalog-area-list { display: grid; gap: 8px; margin-top: 14px; }
 .catalog-area-list > div { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--gray-200); }
 .catalog-area-list > div > span:first-child { flex: 1; font-weight: 600; }
+.catalog-config-grid { display: grid; grid-template-columns: repeat(2, minmax(320px, 1fr)); gap: 14px; align-items: start; margin-top: 16px; }
+.catalog-config-grid > .table-card, .catalog-config-grid > .catalog-areas-panel, .catalog-config-grid > .catalog-subareas-panel, .catalog-config-grid > .catalog-assignment-panel { min-width: 0; height: 520px; max-height: 520px; overflow-y: auto; margin: 0; padding: 14px; animation: catalogCardIn 0.22s ease-out; transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+.catalog-config-grid > .table-card:hover, .catalog-config-grid > .catalog-areas-panel:hover, .catalog-config-grid > .catalog-subareas-panel:hover, .catalog-config-grid > .catalog-assignment-panel:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.catalog-config-grid .card-header { align-items: center; }
+.catalog-config-grid .card-header h3 i { margin-right: 7px; color: var(--primary); }
+.catalog-config-grid .catalog-area-list { max-height: 390px; overflow-y: auto; scrollbar-width: thin; }
+.catalog-config-grid .catalog-area-list > div { min-height: 42px; padding: 7px 8px; border: 1px solid transparent; border-bottom: 1px solid var(--gray-200); border-radius: 7px; transition: all 0.2s ease; }
+.catalog-config-grid .catalog-area-list > div:hover { border-color: var(--gray-200); background: var(--gray-50); }
+.catalog-config-grid .catalog-area-list > div > span:first-child { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.catalog-config-grid .catalog-area-list > div > span:first-child strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.catalog-config-grid .catalog-area-list small { display: inline-flex; align-items: center; flex: 0 0 auto; max-width: 45%; padding: 3px 7px; border-radius: 999px; background: var(--gray-100); color: var(--gray-600); font-size: 10px; line-height: 1.2; }
+.catalog-config-grid .table-action { width: 30px; height: 30px; min-height: 30px; padding: 0; }
+.catalog-config-grid .status-badge { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+.catalog-assignment-panel .management-form { margin-top: 10px; }
+.catalog-assignment-panel .assignment-site-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.catalog-assignment-panel .assignment-option-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; max-height: 190px; overflow-y: auto; }
+.catalog-assignment-panel .assignment-option-grid label { display: flex; align-items: center; gap: 6px; min-height: 34px; margin: 0; padding: 6px 7px; border: 1px solid var(--gray-200); border-radius: 7px; font-size: 11px; }
+.catalog-assignment-panel .assignment-option-grid input { width: 14px; height: 14px; margin: 0; }
+.catalog-save-pulse { animation: catalogSavePulse 0.55s ease-out; }
+@keyframes catalogCardIn { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes catalogSavePulse { 0%,100% { box-shadow: var(--shadow-sm); } 45% { box-shadow: 0 0 0 4px rgba(37,99,235,0.16); } }
 .profile-month { margin-top: 20px; }
 .profile-month h3 { margin-bottom: 10px; }
 .profile-month-grid { display: grid; grid-template-columns: repeat(7, minmax(34px, 1fr)); gap: 5px; }
@@ -3038,3 +3321,474 @@ a {
 .profile-month-day.agenda-day-futuro.apoyo { background: #581C87; color: #ffffff; }
 .profile-month-day.agenda-day-futuro.descanso { background: #D1D5DB; color: #1F2937; }
 .profile-month-day.agenda-day-futuro.vacaciones { background: #FEF3C7; color: #78350F; }
+
+/* Refactor UX/UI minimalista para Gestión de Personal y Horarios */
+.agenda-integrated button,
+.agenda-integrated input,
+.agenda-integrated select,
+.agenda-integrated textarea,
+.agenda-integrated .btn,
+.agenda-integrated .p29-download-button,
+.agenda-integrated .p29-upload-picker {
+    min-height: 40px;
+    border-radius: 8px;
+    transition: all 150ms ease-in-out;
+    white-space: nowrap;
+}
+
+.agenda-integrated .btn,
+.agenda-integrated .p29-download-button,
+.agenda-integrated .p29-upload-picker {
+    height: 40px;
+    padding-inline: 16px;
+}
+
+.agenda-integrated .btn i,
+.agenda-integrated .p29-download-button i,
+.agenda-integrated .p29-upload-picker i {
+    font-size: 18px;
+    stroke-width: 1.75;
+}
+
+.agenda-integrated .btn-secondary,
+.agenda-integrated .p29-download-button,
+.agenda-integrated .p29-upload-picker {
+    background: #FFFFFF;
+    border: 1px solid #E5E7EB;
+    color: #262626;
+}
+
+.agenda-integrated .btn-primary {
+    background: #262626;
+    border: 1px solid #262626;
+    color: #FFFFFF;
+}
+
+.agenda-integrated .btn-primary:hover {
+    background: #111827;
+    transform: translateY(-1px);
+}
+
+.agenda-integrated .section-actions {
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.agenda-integrated .menu-item {
+    min-height: 40px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.agenda-integrated .menu-item span {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.agenda-integrated .agenda-nav-toggle {
+    top: auto;
+    bottom: 18px;
+}
+
+.agenda-integrated .agenda-nav-toggle.is-open {
+    right: 230px;
+}
+
+.agenda-integrated .stats-grid,
+.agenda-integrated .dashboard-grid,
+.agenda-integrated .closing-filter-row,
+.agenda-integrated .closing-kpis,
+.agenda-integrated .export-actions {
+    width: 100%;
+}
+
+.agenda-integrated .closing-report-card,
+.agenda-integrated .closing-toolbar,
+.agenda-integrated .export-actions,
+.agenda-integrated .closing-filter-row {
+    width: 100%;
+}
+
+.agenda-integrated .closing-toolbar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(140px, 1fr)) repeat(4, auto);
+    align-items: end;
+}
+
+.agenda-integrated .closing-toolbar label {
+    min-width: 0;
+}
+
+.agenda-integrated .closing-toolbar input,
+.agenda-integrated .closing-toolbar select {
+    width: 100%;
+}
+
+.agenda-integrated .closing-filter-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(160px, 1fr));
+}
+
+.agenda-integrated .closing-kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.agenda-integrated .closing-kpis span {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.agenda-integrated .export-actions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.agenda-integrated .export-actions .btn {
+    width: 100%;
+}
+
+.agenda-integrated .request-empty {
+    min-height: 220px;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 12px;
+    border: 1px dashed #E5E7EB;
+    border-radius: 8px;
+    background: #FAF7F0;
+}
+
+.agenda-integrated .request-empty i {
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #E5E7EB;
+    border-radius: 999px;
+    background: #FFFFFF;
+    color: #262626;
+    font-size: 18px;
+}
+
+.agenda-integrated .catalog-config-grid {
+    align-items: stretch;
+}
+
+.agenda-integrated .catalog-config-grid > .catalog-assignment-panel {
+    height: 440px;
+    max-height: 440px;
+    overflow: hidden;
+}
+
+.agenda-integrated .catalog-assignment-panel .management-form {
+    height: calc(100% - 48px);
+    display: flex;
+    flex-direction: column;
+}
+
+.agenda-integrated .catalog-assignment-panel .assignment-option-grid {
+    max-height: 245px;
+}
+
+.agenda-integrated .catalog-assignment-panel .modal-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    margin-top: auto;
+    padding: 10px 0 0;
+    background: #FFFFFF;
+}
+
+.agenda-integrated .table-card,
+.agenda-integrated .request-card,
+.agenda-integrated .closing-report-card,
+.agenda-integrated .calendar-card,
+.agenda-integrated .stats-grid > * {
+    transition: all 150ms ease-in-out;
+}
+
+.agenda-integrated .data-table tbody tr {
+    transition: background 150ms ease-in-out;
+}
+
+.agenda-integrated .data-table tbody tr:hover {
+    background: #FAF7F0;
+}
+
+
+.calendar-legend .legend-chip,
+.agenda-integrated .calendar-legend .legend-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid #E5E7EB;
+    background: #FFFFFF;
+}
+
+.legend-dot.work { background: #10B981; }
+.legend-dot.rest { background: #64748B; }
+.legend-dot.permission { background: #F59E0B; }
+.legend-dot.absence { background: #EF4444; }
+.legend-dot.vacation { background: #0EA5E9; }
+.legend-dot.double { background: #8B5CF6; }
+.legend-dot.support { background: #334155; }
+.legend-dot.shift-day { background: #D97706; }
+.legend-dot.shift-night { background: #4F46E5; }
+
+@media (max-width: 1100px) {
+    .agenda-integrated .closing-toolbar {
+        grid-template-columns: repeat(2, minmax(160px, 1fr));
+    }
+
+    .agenda-integrated .p29-upload-picker,
+    .agenda-integrated .p29-download-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    }
+
+    .agenda-integrated .p29-upload-picker svg,
+    .agenda-integrated .p29-download-button svg {
+        width: 18px;
+        height: 18px;
+    }
+
+    .agenda-integrated .p29-download-button__download {
+        display: none;
+    }
+
+    .agenda-integrated .closing-report-card {
+        width: 100%;
+        margin: 0;
+    }
+
+    .agenda-integrated #section-reportes > .section-header:has(.closing-report-card) {
+        display: block;
+    }
+
+    .agenda-integrated .report-cards {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+    }
+
+    .agenda-integrated .report-card {
+        width: 100%;
+    }
+
+    /* Compact Export controls: only the black button remains visible. */
+    .agenda-integrated .p29-download-button {
+        width: fit-content;
+        min-width: 0;
+        max-width: 100%;
+        min-height: 40px;
+        height: 40px;
+        padding: 0 16px;
+        overflow: hidden;
+        border: 1px solid #262626;
+        border-radius: 8px;
+        background: #262626;
+        color: #FFFFFF;
+        box-shadow: none;
+    }
+
+    .agenda-integrated .p29-download-button__download,
+    .agenda-integrated .p29-download-button:hover .p29-download-button__download,
+    .agenda-integrated .p29-download-button:focus-visible .p29-download-button__download {
+        display: none !important;
+        width: 0 !important;
+        max-width: 0 !important;
+        opacity: 0 !important;
+        visibility: hidden !important;
+        pointer-events: none;
+    }
+
+    .agenda-integrated .p29-download-button__docs {
+        width: auto;
+        min-width: 0;
+        min-height: 38px;
+        height: 38px;
+        padding: 0;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: #FFFFFF;
+    }
+
+    /* Export buttons: single solid 40px control, no external animated layers */
+    .agenda-integrated .p29-download-button {
+        position: relative;
+        isolation: isolate;
+        width: auto;
+        height: 40px;
+        min-height: 40px;
+        padding: 0 16px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        overflow: hidden;
+        border: 1px solid #262626;
+        border-radius: 8px;
+        background: #262626;
+        color: #FFFFFF;
+        box-shadow: none;
+    }
+
+    .agenda-integrated .p29-download-button .p29-download-button__docs {
+        position: static;
+        width: auto;
+        min-height: 38px;
+        height: 38px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+    }
+
+    .agenda-integrated .p29-download-button .p29-download-button__download {
+        display: none;
+    }
+
+    .agenda-integrated .p29-download-button .p29-download-button__file-icon {
+        width: 18px;
+        height: 18px;
+    }
+
+    .agenda-integrated .p29-download-button:hover,
+    .agenda-integrated .p29-download-button:focus-visible {
+        background: #111827;
+        border-color: #111827;
+        color: #FFFFFF;
+        box-shadow: none;
+        transform: translateY(-1px);
+    }
+
+    /* Asistencia: title, filter bar and export on separate responsive levels */
+    .agenda-integrated .attendance-header {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        width: 100%;
+    }
+
+    .agenda-integrated .attendance-header > div:first-child {
+        min-width: 0;
+    }
+
+    .agenda-integrated .attendance-header h2 {
+        margin: 0;
+    }
+
+    .agenda-integrated .attendance-header p {
+        margin: 4px 0 0;
+    }
+
+    .agenda-integrated .attendance-filter-bar {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        padding: 12px;
+        border: 1px solid #EAE5D9;
+        border-radius: 12px;
+        background: #FFFFFF;
+    }
+
+    .agenda-integrated .attendance-filter-control {
+        min-width: 140px;
+        display: grid;
+        gap: 4px;
+        color: #64748B;
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .agenda-integrated .attendance-filter-control input,
+    .agenda-integrated .attendance-filter-control select {
+        width: 100%;
+        height: 40px;
+        min-height: 40px;
+        padding: 0 12px;
+        border: 1px solid #D6D3CD;
+        border-radius: 8px;
+        background: #FFFFFF;
+        color: #262626;
+    }
+
+    .agenda-integrated .attendance-export {
+        width: 100%;
+        margin-left: 0;
+    }
+
+    /* Reportes: title outside and full-width panels before cards */
+    .agenda-integrated #section-reportes > .section-header {
+        width: 100%;
+        margin-bottom: 12px;
+    }
+
+    .agenda-integrated #section-reportes .closing-report-card {
+        width: 100%;
+    }
+
+    @media (min-width: 640px) {
+        .agenda-integrated .attendance-filter-bar {
+            flex-direction: row;
+            align-items: end;
+        }
+
+        .agenda-integrated .attendance-filter-control {
+            flex: 1 1 140px;
+        }
+
+        .agenda-integrated .attendance-export {
+            width: auto;
+            margin-left: auto;
+            flex: 0 0 auto;
+        }
+    }
+
+    @media (max-width: 639px) {
+        .agenda-integrated .attendance-filter-bar {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .agenda-integrated .attendance-filter-control:first-child,
+        .agenda-integrated .attendance-export {
+            grid-column: 1 / -1;
+        }
+
+        .agenda-integrated .report-cards {
+            grid-template-columns: 1fr;
+        }
+
+        .agenda-integrated .closing-toolbar,
+        .agenda-integrated .closing-filter-row,
+        .agenda-integrated .closing-kpis,
+        .agenda-integrated .export-actions {
+            grid-template-columns: 1fr;
+        }
+    }
+    .agenda-integrated .closing-filter-row,
+    .agenda-integrated .closing-kpis,
+    .agenda-integrated .export-actions {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

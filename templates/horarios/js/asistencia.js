@@ -7,7 +7,7 @@ function obtenerAsistencias() {
 function minutosDesdeMedianoche(hora) {
     if (!hora || !/^\d{2}:\d{2}$/.test(hora)) return null;
     const [horas, minutos] = hora.split(":").map(Number);
-    return horas * 60 + minutos;
+    return horas < 24 && minutos < 60 ? horas * 60 + minutos : null;
 }
 
 function diferenciaMinutos(horaInicio, horaFin) {
@@ -46,8 +46,10 @@ function calcularHorasExtras(horaProgramadaSalida, horaSalidaReal) {
     const programada = minutosDesdeMedianoche(horaProgramadaSalida);
     const real = minutosDesdeMedianoche(horaSalidaReal);
     if (programada === null || real === null) return 0;
-    const diferencia = diferenciaMinutos(horaProgramadaSalida, horaSalidaReal);
-    return real === programada ? 0 : diferencia;
+    let diferencia = real - programada;
+    if (diferencia < -720) diferencia += 1440;
+    if (diferencia > 720) diferencia -= 1440;
+    return Math.max(0, diferencia);
 }
 
 function clasificarAsistencia(tardanza, tolerancia = 0, limiteLeve = 15) {
@@ -67,6 +69,11 @@ function calcularResumenAsistencia(registro) {
 }
 
 function registrarAsistencia(datos) {
+    if (!obtenerTrabajador(datos.trabajadorId)) throw new Error('Trabajador inexistente');
+    if (datos.horaSalida && !datos.horaEntrada) throw new Error('Salida sin entrada');
+    for (const key of ['horaEntrada','horaSalida','horaProgramadaEntrada','horaProgramadaSalida']) {
+        if (datos[key] && minutosDesdeMedianoche(datos[key]) === null) throw new Error('Hora inv?lida');
+    }
     const asistencias = obtenerAsistencias();
     const existente = asistencias.find(item => Number(item.trabajadorId) === Number(datos.trabajadorId) && item.fecha === datos.fecha && Number(item.turnoId) === Number(datos.turnoId));
     const registro = { id: existente?.id || generarId("asistencias"), ...datos, ...calcularResumenAsistencia(datos), actualizadoEn: new Date().toISOString() };

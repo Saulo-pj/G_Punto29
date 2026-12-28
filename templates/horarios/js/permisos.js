@@ -79,6 +79,7 @@ function registrarPermiso({
 
 }) {
 
+    if (!obtenerTrabajador(trabajadorId) || !/^\d{4}-\d{2}-\d{2}$/.test(fechaInicio) || !/^\d{4}-\d{2}-\d{2}$/.test(fechaFin) || fechaInicio > fechaFin) throw new Error('Trabajador o fechas inv?lidos');
     if (!TIPOS_AUSENCIA.includes(tipo)) {
 
         throw new Error(
@@ -379,9 +380,7 @@ function cambiarTurnoDia({
 
 }) {
 
-    const excepciones =
-
-        obtenerExcepciones();
+    const excepciones = obtenerExcepciones().filter(e => !(Number(e.trabajadorId) === Number(trabajadorId) && e.fecha === fecha && e.tipo === "cambio_turno"));
 
     const nueva = {
 

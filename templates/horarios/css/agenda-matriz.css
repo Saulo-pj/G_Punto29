@@ -1,0 +1,1031 @@
+/* =========================================================
+   Agenda de Horarios — Tabla real con paleta oficial Punto 29
+   Crema suave: #f4eee1 | Dorado: #e5c77f | Gris medio: #666666 | Carbón: #333333
+========================================================= */
+
+.agenda-matrix {
+    width: 100%;
+    border-collapse: collapse;
+    border-spacing: 0;
+    table-layout: fixed;
+    background: #ffffff;
+    border: 1px solid #d9d0be;
+}
+
+.agenda-matrix caption {
+    padding: 8px 6px 10px;
+    color: #666666;
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+    caption-side: top;
+}
+
+.agenda-matrix th,
+.agenda-matrix td {
+    min-width: 96px;
+    padding: 6px 7px;
+    border: 1px solid #d9d0be;
+    border-radius: 0;
+    background: #ffffff;
+    text-align: center;
+    vertical-align: middle;
+    color: #333333;
+}
+
+/* Encabezados bien definidos: carbón #333333 + texto crema #f4eee1 + borde dorado #e5c77f
+   Se usa !important para vencer la regla global de static/css/style.css (table thead th { color: #1f2937 !important }) */
+.agenda-matrix thead th {
+    background: #333333 !important;
+    color: #f4eee1 !important;
+    font-size: 11px;
+    font-weight: 700;
+    border-color: #4a4640;
+    border-bottom: 2px solid #e5c77f;
+    padding: 9px 6px;
+    letter-spacing: 0.01em;
+}
+
+.agenda-matrix thead th small {
+    display: block;
+    margin-top: 2px;
+    color: #e5dfd2 !important;
+    font-size: 10px;
+    font-weight: 500;
+}
+
+/* Día HOY resaltado en dorado #e5c77f con texto carbón #333333 */
+.agenda-matrix thead th.matrix-today {
+    background: #e5c77f !important;
+    color: #333333 !important;
+    border-color: #c8a75b;
+    border-bottom: 2px solid #333333;
+}
+
+.agenda-matrix thead th.matrix-today small {
+    color: #333333 !important;
+    font-weight: 700;
+}
+
+.agenda-matrix thead th.matrix-today .today-pill {
+    display: inline-block;
+    margin-top: 3px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #333333 !important;
+    color: #f4eee1 !important;
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+/* Días pasados en cabecera: leve matiz carbón-gris */
+.agenda-matrix thead th.matrix-header-past {
+    background: #484642 !important;
+    color: #f4eee1 !important;
+}
+
+.agenda-matrix thead th.matrix-header-past .past-head-tag {
+    display: block;
+    margin-top: 2px;
+    color: #d9d0be !important;
+    font-size: 9px;
+    font-weight: 500;
+}
+
+/* Columnas fijas Puesto / Trabajador */
+.agenda-matrix .matrix-position {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    width: 148px;
+    text-align: left;
+    font-weight: 700;
+}
+
+.agenda-matrix .matrix-worker {
+    position: sticky;
+    left: 148px;
+    z-index: 2;
+    width: 184px;
+    text-align: left;
+    font-weight: 600;
+}
+
+.agenda-matrix tbody .matrix-position {
+    background: #f4eee1;
+    color: #333333 !important;
+    font-size: 11px;
+}
+
+.agenda-matrix thead .matrix-position,
+.agenda-matrix thead .matrix-worker {
+    z-index: 4;
+}
+
+.agenda-matrix .matrix-worker small,
+.agenda-matrix td small,
+.agenda-matrix th small {
+    display: block;
+    margin-top: 2px;
+    color: #666666;
+    font-size: 9px;
+    line-height: 1.25;
+}
+
+/* Día Rush / Feriado / Domingo */
+.agenda-matrix thead th.matrix-rush {
+    box-shadow: inset 0 3px 0 #e5c77f;
+}
+
+.agenda-matrix thead th.matrix-rush.matrix-today {
+    box-shadow: inset 0 3px 0 #333333;
+}
+
+.matrix-rush span.rush-tag {
+    display: block;
+    margin-top: 3px;
+    color: #e5c77f !important;
+    font-size: 8px;
+    font-weight: 600;
+}
+
+.agenda-matrix thead th.matrix-today span.rush-tag {
+    color: #333333 !important;
+}
+
+/* Filas de Cobertura por día / Subgrupos por puesto */
+.agenda-matrix tbody tr.matrix-coverage th,
+.agenda-matrix tbody tr.matrix-coverage td {
+    background: #f4eee1;
+    color: #333333 !important;
+    font-weight: 700;
+    font-size: 11px;
+    border-top: 2px solid #333333;
+    border-bottom: 1.5px solid #c9bea7;
+    padding: 7px 6px;
+}
+
+.agenda-matrix tbody tr.matrix-coverage th.matrix-worker {
+    color: #666666 !important;
+    font-weight: 700;
+}
+
+.agenda-matrix tbody tr.matrix-coverage td.coverage-ok {
+    color: #166534;
+    background: #e9f5ee !important;
+}
+
+.agenda-matrix tbody tr.matrix-coverage td.coverage-low {
+    color: #991b1b;
+    background: #fbeaea !important;
+}
+
+.agenda-matrix tbody tr.matrix-coverage td.matrix-summary-col {
+    background: #ece3cf !important;
+    color: #333333;
+    font-weight: 700;
+    font-size: 10px;
+}
+
+/* Alternancia sutil (zebra) en filas de trabajadores */
+.agenda-matrix tbody tr.matrix-worker-row td,
+.agenda-matrix tbody tr.matrix-worker-row th.matrix-worker {
+    background: #ffffff;
+    color: #333333 !important;
+}
+
+.agenda-matrix tbody tr.matrix-worker-row.matrix-row-alt td,
+.agenda-matrix tbody tr.matrix-worker-row.matrix-row-alt th.matrix-worker {
+    background: #fcfaf5;
+}
+
+.agenda-matrix tbody tr.matrix-worker-row:hover td,
+.agenda-matrix tbody tr.matrix-worker-row:hover th.matrix-worker {
+    background: #f7f1e3;
+}
+
+/* Columnas de resumen separadas con borde dorado izquierdo 2px */
+.agenda-matrix thead th.matrix-summary-start,
+.agenda-matrix tbody td.matrix-summary-start {
+    border-left: 2px solid #e5c77f !important;
+}
+
+.agenda-matrix tbody td.matrix-summary-col {
+    background: #f4eee1 !important;
+    color: #333333;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.agenda-matrix tbody td.matrix-summary-col strong {
+    font-size: 12px;
+    color: #333333;
+}
+
+.agenda-matrix tbody td.matrix-summary-col.coverage-low {
+    color: #991b1b;
+    background: #fbeaea !important;
+}
+
+/* Celdas de día pasado (< hoy): franja superior gris/crema + acabado distinto */
+.agenda-matrix tbody td.matrix-day-past {
+    position: relative;
+    background: #f5f2eb !important;
+    border-top: 2px solid #9c9588;
+}
+
+.agenda-matrix tbody td.matrix-day-today {
+    background: #fdf9ee !important;
+    box-shadow: inset 0 0 0 1px #e5c77f;
+}
+
+/* Celdas interactivas de estado (apiladas verticalmente para no salirse del cuadro) */
+.plan-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
+    max-width: 100%;
+    min-height: 62px;
+    height: auto;
+    padding: 7px 5px;
+    border: 1px solid rgba(51, 51, 51, 0.08);
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: normal;
+    line-height: 1.2;
+    text-align: center;
+    box-sizing: border-box;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.plan-cell:hover:not(:disabled) {
+    box-shadow: 0 0 0 1.5px #e5c77f;
+}
+
+.plan-cell.is-past {
+    border-style: solid;
+    border-color: rgba(102, 102, 102, 0.28);
+    border-top: 3px solid #666666;
+}
+
+.plan-cell .cell-state-label,
+.plan-cell .past-state-line {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+}
+
+.plan-cell .past-lock-icon {
+    font-size: 9px;
+    color: #666666;
+    flex: 0 0 auto;
+}
+
+.plan-cell .cell-shift-line {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    margin-top: 1px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.15;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.plan-cell .cell-shift-line i.fa-solid {
+    font-size: 10px;
+    flex: 0 0 auto;
+}
+
+.plan-cell small {
+    display: block;
+    margin-top: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.cell-shift-line.shift-day {
+    background: #fef6d8;
+    border: 1px solid #e5c260;
+    color: #5c4306;
+}
+
+.cell-shift-line.shift-night {
+    background: #e6f0fc;
+    border: 1px solid #8ab4e8;
+    color: #163a6b;
+}
+
+.cell-shift-line.shift-custom {
+    background: #fff0e2;
+    border: 1px solid #f0a86b;
+    color: #7c3807;
+}
+
+.plan-cell .past-plan-note {
+    display: block;
+    margin-top: 0;
+    font-size: 9px;
+    font-weight: 500;
+    color: #666666;
+}
+
+/* Paleta oficial pastel de estados */
+.plan-trabaja,
+.plan-asistio {
+    color: #166534;
+    background: #dcf8e8;
+    border-color: #a7e4c1;
+}
+
+.plan-descanso {
+    color: #666666;
+    background: #f4eee1;
+    border-color: #dfd5bf;
+}
+
+.plan-permiso {
+    color: #1d4ed8;
+    background: #dff2ff;
+    border-color: #9fd0f5;
+}
+
+.plan-vacaciones {
+    color: #6d28d9;
+    background: #eee8ff;
+    border-color: #c7b5f8;
+}
+
+.plan-doblete {
+    color: #9a3412;
+    background: #ffead9;
+    border-color: #f6b98b;
+}
+
+.plan-apoyo {
+    color: #0f766e;
+    background: #dff8f4;
+    border-color: #99ddd3;
+}
+
+.plan-falta {
+    color: #991b1b;
+    background: #fde2e2;
+    border-color: #f5a6a6;
+}
+
+.plan-tardanza {
+    color: #92400e;
+    background: #fef3c7;
+    border-color: #f6c959;
+}
+
+.plan-incompleto {
+    color: #9a3412;
+    background: #ffedd5;
+    border-color: #f8b46d;
+}
+
+.plan-sin_marca {
+    color: #666666;
+    background: #eceae4;
+    border-color: #d1ccc2;
+}
+
+.plan-cell:disabled {
+    cursor: not-allowed;
+    opacity: 1;
+}
+
+/* Leyenda inferior: 100% alineada con los colores pastel reales e iconos de turno */
+.agenda-integrated .calendar-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    background: #fcfaf5;
+    border-top: 1px solid #d9d0be;
+}
+
+.agenda-integrated .calendar-legend .legend-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid #d9d0be;
+    background: #ffffff;
+    color: #333333;
+}
+
+.agenda-integrated .calendar-legend .legend-chip i.fa-solid {
+    font-size: 11px;
+}
+
+.agenda-integrated .calendar-legend .legend-chip.legend-shift-day {
+    background: #fef6d8;
+    border-color: #e5c260;
+    color: #5c4306;
+}
+.agenda-integrated .calendar-legend .legend-chip.legend-shift-night {
+    background: #e6f0fc;
+    border-color: #8ab4e8;
+    color: #163a6b;
+}
+.agenda-integrated .calendar-legend .legend-chip.legend-shift-custom {
+    background: #fff0e2;
+    border-color: #f0a86b;
+    color: #7c3807;
+}
+.agenda-integrated .calendar-legend .legend-chip.legend-work {
+    background: #dcf8e8;
+    border-color: #a7e4c1;
+    color: #166534;
+}
+.agenda-integrated .calendar-legend .legend-chip.legend-rest {
+    background: #f4eee1;
+    border-color: #dfd5bf;
+    color: #666666;
+}
+.agenda-integrated .calendar-legend .legend-chip.legend-permission {
+    background: #dff2ff;
+    border-color: #9fd0f5;
+    color: #1d4ed8;
+}
+.agenda-integrated .calendar-legend .legend-chip.legend-vacation {
+    background: #eee8ff;
+    border-color: #c7b5f8;
+    color: #6d28d9;
+}
+.agenda-integrated .calendar-legend .legend-chip.legend-double {
+    background: #ffead9;
+    border-color: #f6b98b;
+    color: #9a3412;
+}
+.agenda-integrated .calendar-legend .legend-chip.legend-support {
+    background: #dff8f4;
+    border-color: #99ddd3;
+    color: #0f766e;
+}
+.agenda-integrated .calendar-legend .legend-chip.legend-absence {
+    background: #fde2e2;
+    border-color: #f5a6a6;
+    color: #991b1b;
+}
+.agenda-integrated .calendar-legend .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex: 0 0 10px;
+}
+.agenda-integrated .calendar-legend .legend-dot.work { background: #166534; }
+.agenda-integrated .calendar-legend .legend-dot.rest { background: #666666; }
+.agenda-integrated .calendar-legend .legend-dot.permission { background: #1d4ed8; }
+.agenda-integrated .calendar-legend .legend-dot.vacation { background: #6d28d9; }
+.agenda-integrated .calendar-legend .legend-dot.double { background: #9a3412; }
+.agenda-integrated .calendar-legend .legend-dot.support { background: #0f766e; }
+.agenda-integrated .calendar-legend .legend-dot.absence { background: #991b1b; }
+
+.plan-state-palette {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+}
+
+.plan-modal-dialog {
+    width: min(560px, calc(100vw - 24px));
+}
+
+.plan-modal-dialog .horarios-dialog-context {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+    padding: 10px 12px;
+    margin: 0 0 12px;
+    border-radius: 10px;
+    background: #f4eee1;
+    border: 1px solid #dfd5bf;
+}
+
+.plan-modal-dialog .horarios-dialog-context dt {
+    font-size: 11px;
+    color: #666666;
+}
+
+.plan-modal-dialog .horarios-dialog-context dd {
+    font-size: 13px;
+    font-weight: 700;
+    color: #333333;
+    margin: 1px 0 0;
+}
+
+.plan-modal-dialog .horarios-dialog-fields {
+    gap: 10px;
+}
+
+.plan-modal-dialog .horarios-dialog-fields label[hidden],
+.plan-modal-dialog .plan-date-pair[hidden],
+.plan-modal-dialog .plan-double-banner[hidden],
+.plan-modal-dialog .plan-approval-wrap[hidden],
+.plan-modal-dialog label.plan-state-select {
+    display: none !important;
+}
+
+.plan-state-heading {
+    font-size: 12px;
+    font-weight: 700;
+    color: #333333;
+    margin-top: 2px;
+}
+
+.plan-state {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 42px;
+    padding: 8px 10px;
+    border: 1.5px solid transparent;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 120ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.plan-state i.fa-solid {
+    font-size: 13px;
+}
+
+.plan-state:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 6px rgba(51, 51, 51, 0.08);
+}
+
+.plan-state[aria-pressed="true"] {
+    outline: 2px solid #333333;
+    outline-offset: 1px;
+    box-shadow: 0 0 0 4px rgba(229, 199, 127, 0.45);
+}
+
+.plan-double-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 13px;
+    border-radius: 10px;
+    background: #ffead9;
+    border: 1px solid #f6b98b;
+    color: #9a3412;
+    font-size: 12px;
+}
+
+.plan-double-banner i.fa-solid {
+    margin-top: 2px;
+    font-size: 15px;
+    flex: 0 0 auto;
+}
+
+.plan-double-banner p {
+    margin: 2px 0 0;
+    color: #7c3807;
+    font-weight: 500;
+}
+
+.plan-date-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.plan-modal-dialog .plan-date-pair.plan-single-field {
+    grid-template-columns: 1fr;
+}
+
+.plan-dual-shifts {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    width: 100%;
+}
+
+/* Stepper horizontal 1 -> 2 -> 3 de aprobación RR. HH. */
+.plan-approval-wrap {
+    margin-top: 4px;
+    padding: 11px 12px;
+    border-radius: 10px;
+    background: #fcfaf5;
+    border: 1px solid #dfd5bf;
+}
+
+.plan-approval-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #666666;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.plan-approval-stepper {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    position: relative;
+}
+
+.plan-approval-stepper .stepper-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #666666;
+}
+
+.plan-approval-stepper .stepper-item:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 13px;
+    left: calc(50% + 16px);
+    right: calc(-50% + 16px);
+    height: 2px;
+    background: #d9d0be;
+}
+
+.plan-approval-stepper .stepper-item.is-done:not(:last-child)::after {
+    background: #e5c77f;
+}
+
+.plan-approval-stepper .stepper-dot {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    background: #eceae4;
+    border: 1.5px solid #d1ccc2;
+    color: #666666;
+    z-index: 1;
+}
+
+.plan-approval-stepper .stepper-item.is-active {
+    color: #333333;
+    font-weight: 700;
+}
+
+.plan-approval-stepper .stepper-item.is-active .stepper-dot {
+    background: #e5c77f;
+    border-color: #333333;
+    color: #333333;
+    box-shadow: 0 0 0 3px rgba(229, 199, 127, 0.35);
+}
+
+.plan-approval-stepper .stepper-item.is-done {
+    color: #333333;
+}
+
+.plan-approval-stepper .stepper-item.is-done .stepper-dot {
+    background: #333333;
+    border-color: #333333;
+    color: #f4eee1;
+}
+
+.plan-approval-stepper .stepper-item.is-approved {
+    color: #166534;
+    font-weight: 700;
+}
+
+.plan-approval-stepper .stepper-item.is-approved .stepper-dot {
+    background: #dcf8e8;
+    border-color: #166534;
+    color: #166534;
+}
+
+.plan-approval-stepper .stepper-item.is-rejected {
+    color: #991b1b;
+    font-weight: 700;
+}
+
+.plan-approval-stepper .stepper-item.is-rejected .stepper-dot {
+    background: #fde2e2;
+    border-color: #991b1b;
+    color: #991b1b;
+}
+
+/* =========================================================
+   Selector visual de Turno (Todos / Día / Noche)
+========================================================= */
+.agenda-integrated .agenda-shift-filter {
+    min-width: auto;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: auto;
+    min-width: 40px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 120ms ease;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button i.fa-solid {
+    font-size: 14px;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button:hover:not(:disabled) {
+    transform: translateY(-1px);
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* Todos */
+.agenda-integrated .agenda-shift-filter .shift-switch-button[data-agenda-turno="all"] {
+    background: #ffffff;
+    border: 1.5px solid #d6cfc2;
+    color: #333333;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button[data-agenda-turno="all"]:hover:not(:disabled) {
+    background: #f4eee1;
+    border-color: #333333;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button[data-agenda-turno="all"].active {
+    background: #333333;
+    border-color: #333333;
+    color: #f4eee1;
+    box-shadow: 0 0 0 2px rgba(229, 199, 127, 0.55);
+}
+
+/* Día / Mañana */
+.agenda-integrated .agenda-shift-filter .shift-switch-button[data-agenda-turno="day"] {
+    background: #fff9e3;
+    border: 1.5px solid #e5c77f;
+    color: #6e4e05;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button[data-agenda-turno="day"] i.fa-sun {
+    color: #d99200;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button[data-agenda-turno="day"]:hover:not(:disabled) {
+    background: #fef1bf;
+    border-color: #c8a23a;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button[data-agenda-turno="day"].active {
+    background: #fdeaa3;
+    border-color: #b78516;
+    color: #4a3302;
+    box-shadow: 0 0 0 2px rgba(229, 199, 127, 0.65);
+}
+
+/* Noche */
+.agenda-integrated .agenda-shift-filter .shift-switch-button[data-agenda-turno="night"] {
+    background: #eef4fd;
+    border: 1.5px solid #8ab4e8;
+    color: #1e3a8a;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button[data-agenda-turno="night"] i.fa-moon {
+    color: #1e40af;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button[data-agenda-turno="night"]:hover:not(:disabled) {
+    background: #dceafe;
+    border-color: #5b92dc;
+}
+
+.agenda-integrated .agenda-shift-filter .shift-switch-button[data-agenda-turno="night"].active {
+    background: #cce0fc;
+    border-color: #1e40af;
+    color: #0f2663;
+    box-shadow: 0 0 0 2px rgba(91, 146, 220, 0.45);
+}
+
+@media (max-width: 900px) {
+    .agenda-matrix {
+        min-width: 1040px;
+    }
+
+    .plan-state-palette {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .plan-date-pair {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Matrix-only UI: shared state tokens keep cells and legend identical. */
+.agenda-matrix .plan-trabaja,
+.agenda-matrix .plan-asistio,
+.agenda-integrated .calendar-legend .legend-chip.legend-work {
+    background: #d8f5e3;
+    color: #14532d;
+    border: 1.5px solid #2e9b5c;
+}
+.agenda-matrix .plan-descanso,
+.agenda-integrated .calendar-legend .legend-chip.legend-rest {
+    background: #e5ebf1;
+    color: #334155;
+    border: 1.5px dashed #64748b;
+}
+.agenda-matrix .plan-permiso,
+.agenda-integrated .calendar-legend .legend-chip.legend-permission {
+    background: #dbeafe;
+    color: #1e3a8a;
+    border: 1.5px solid #2563eb;
+}
+.agenda-matrix .plan-vacaciones,
+.agenda-integrated .calendar-legend .legend-chip.legend-vacation {
+    background: #ede9fe;
+    color: #4c1d95;
+    border: 1.5px solid #7c3aed;
+}
+.agenda-matrix .plan-doblete,
+.agenda-integrated .calendar-legend .legend-chip.legend-double {
+    background: #ffedd5;
+    color: #7c2d12;
+    border: 1.5px solid #ea580c;
+}
+.agenda-matrix .plan-apoyo,
+.agenda-integrated .calendar-legend .legend-chip.legend-support {
+    background: #ccfbf1;
+    color: #134e4a;
+    border: 1.5px solid #0d9488;
+}
+.agenda-matrix .plan-falta,
+.agenda-matrix .plan-tardanza,
+.agenda-matrix .plan-incompleto,
+.agenda-matrix .plan-sin_marca,
+.agenda-integrated .calendar-legend .legend-chip.legend-absence {
+    background: #fee2e2;
+    color: #7f1d1d;
+    border: 1.5px solid #dc2626;
+}
+
+.agenda-matrix tbody tr.matrix-coverage > :is(th, td),
+.agenda-matrix tbody tr.matrix-coverage td.coverage-ok,
+.agenda-matrix tbody tr.matrix-coverage td.matrix-summary-col {
+    background: #f4eee1 !important;
+    border-top: 2px solid #666666;
+    border-bottom: 2px solid #666666;
+    color: #333333 !important;
+}
+.agenda-matrix tbody tr.matrix-coverage td.coverage-low {
+    background: #F4EEE1 !important;
+    box-shadow: none;
+    color: #81302b !important;
+}
+.agenda-matrix tbody tr.matrix-coverage td.coverage-low {
+    white-space: nowrap;
+}
+.agenda-matrix .coverage-alert {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 4px;
+    margin: 0 0 0 4px;
+    vertical-align: middle;
+    white-space: nowrap;
+    border: 1px solid #C81E1E;
+    border-radius: 3px;
+    background: #f29999;
+    color: #9B1C1C;
+    font: inherit;
+    font-weight: 600;
+    line-height: inherit;
+    cursor: pointer;
+    transition: background-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+.agenda-matrix button.coverage-alert:hover {
+    background: #ee7f7f;
+    box-shadow: 0 2px 5px rgba(155, 28, 28, 0.3);
+    transform: translateY(-1px);
+}
+.agenda-matrix button.coverage-alert:focus-visible {
+    outline: 3px solid #333333;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px #E5C77F;
+}
+.agenda-matrix .matrix-worker-card { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.agenda-matrix .matrix-worker-copy { min-width: 0; }
+.agenda-matrix .matrix-worker-avatar { width: 28px; height: 28px; flex: 0 0 28px; font-size: 10px; }
+.agenda-matrix .coverage-alert .fa-solid {
+    font-size: 9px;
+    flex: 0 0 auto;
+}
+.agenda-matrix .matrix-count-col {
+    width: 64px;
+    min-width: 0;
+    padding-inline: 3px;
+    overflow-wrap: anywhere;
+}
+.agenda-matrix tbody td.matrix-count-col.is-zero {
+    color: #666666 !important;
+    font-weight: 400;
+    font-size: 10px;
+}
+.agenda-matrix .plan-cell small { color: inherit; }
+.agenda-matrix .plan-cell .cell-support-tag {
+    padding: 2px 5px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    font-weight: 600;
+}
+.agenda-matrix .cell-state-label > i,
+.agenda-matrix .past-state-line > i { font-size: 14px; flex: 0 0 auto; }
+.agenda-matrix .cell-shift-line.shift-day,
+.agenda-integrated .calendar-legend .legend-chip.legend-shift-day {
+    background: #fef3c7; color: #78350f; border: 1px solid #d97706;
+}
+.agenda-matrix .cell-shift-line.shift-night,
+.agenda-integrated .calendar-legend .legend-chip.legend-shift-night {
+    background: #e0e7ff; color: #1e1b4b; border: 1px solid #4338ca;
+}
+.agenda-matrix .cell-shift-line.shift-custom,
+.agenda-integrated .calendar-legend .legend-chip.legend-shift-custom {
+    background: #ffedd5; color: #7c2d12; border: 1px solid #ea580c;
+}
+.agenda-matrix .plan-cell,
+.agenda-matrix .matrix-worker-row > :is(td, th),
+.agenda-integrated .calendar-legend .legend-chip {
+    transition: background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+.agenda-matrix .plan-cell:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 5px #666666;
+}
+.agenda-matrix .plan-cell:focus-visible {
+    outline: 3px solid #333333;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px #E5C77F;
+}
+.agenda-integrated .calendar-legend .legend-chip:hover { transform: translateY(-1px); }
+@keyframes agenda-critical-pulse {
+    0%, 100% { filter: brightness(1); }
+    50% { filter: brightness(0.97); }
+}
+.agenda-matrix .coverage-critical .coverage-alert { animation: agenda-critical-pulse 2s ease-in-out 3; }
+@media (prefers-reduced-motion: reduce) {
+    .agenda-matrix .plan-cell,
+    .agenda-matrix .matrix-worker-row > :is(td, th),
+    .agenda-integrated .calendar-legend .legend-chip { transition: none; transform: none; }
+    .agenda-matrix .plan-cell:hover:not(:disabled),
+    .agenda-integrated .calendar-legend .legend-chip:hover { transform: none; }
+    .agenda-matrix .coverage-critical .coverage-alert { animation: none; }
+}

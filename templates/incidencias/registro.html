@@ -1,0 +1,60 @@
+<form id="incidencia-form" method="post" enctype="multipart/form-data" data-can-insert="{{ 'true' if can_insert else 'false' }}" data-horarios-url="{{ url_for('horarios') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="clave_envio">
+    <input type="hidden" name="turno" value="{{ target_turno }}">
+    <section class="incidencia-block">
+        <h2>1. Datos generales</h2>
+        <div class="incidencia-general">
+            <label>Fecha<input type="date" name="fecha" value="{{ register_date }}" required></label>
+            <label><span class="incidencia-label-row">Sede{% if not is_admin_general %}<span class="incidencia-badge">Fijada</span>{% endif %}</span>
+                <select id="incidencia-sede" name="sede" {% if not is_admin_general %}disabled{% endif %}>{% for sede in sedes %}{% if is_admin_general or sede.id_sede == target_sede %}<option value="{{ sede.id_sede }}" {% if sede.id_sede == target_sede %}selected{% endif %}>{{ sede.nombre_sede }}</option>{% endif %}{% endfor %}</select>
+            </label>
+            <label>Hora del incidente<span class="incidencia-inline"><input type="time" name="hora" required><button type="button" id="incidencia-now" class="btn-outline">Ahora</button></span></label>
+            <label>Encargado (quien registra)<input readonly value="{{ current_user.username }}" aria-readonly="true"></label>
+        </div>
+    </section>
+    <div class="incidencia-main-grid">
+        <section class="incidencia-block">
+            <h2>2. Involucrado(s) y clasificación</h2>
+            <div class="incidencia-fields">
+                <label>Tipo de incidencia<select id="incidencia-tipo" name="incidencia" required>{% for tipo in tipos %}<option value="{{ tipo }}" {% if tipo == 'Tardanza' %}selected{% endif %}>{{ tipo }}</option>{% endfor %}</select></label>
+                <label>Gravedad<select name="gravedad" required>{% for gravedad in gravedades %}<option value="{{ gravedad }}" {% if gravedad == 'Media' %}selected{% endif %}>{{ gravedad }}</option>{% endfor %}</select></label>
+            </div>
+            <div id="incidencia-otro-panel" class="incidencia-otro-panel" hidden>
+                <label for="incidencia-otro-input">Nuevo tipo de incidencia<input type="text" id="incidencia-otro-input" maxlength="120" autocomplete="off" placeholder="Ej. Acoso laboral"></label>
+                <button type="button" id="incidencia-guardar-tipo" class="btn-outline">Guardar tipo</button>
+                <small id="incidencia-tipo-status" role="status" aria-live="polite"></small>
+            </div>
+            <fieldset class="incidencia-people"><legend>Involucrado(s)</legend>
+                <div id="incidencia-people-chips" aria-live="polite"></div>
+                <div class="incidencia-inline incidencia-people-picker">
+                    <div class="incidencia-person-picker">
+                        <label for="incidencia-person-search">Buscar persona</label>
+                        <div class="person-search-wrap">
+                            <input type="search" id="incidencia-person-search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="incidencia-person-results" autocomplete="off" placeholder="Nombre, apellido o cargo…">
+                            <div id="incidencia-person-results" class="person-results" role="listbox" aria-label="Trabajadores encontrados" hidden></div>
+                        </div>
+                    </div>
+                    <button type="button" id="incidencia-add-person" class="btn-outline" data-no-action-icon="true">+ Agregar persona</button>
+                </div>
+                <div class="incidencia-people-meta"><small>Escribe nombre, apellido o cargo y elige un resultado. Se listan trabajadores activos reales de la sede seleccionada.</small><p id="incidencia-people-note" aria-live="polite">0 involucrados.</p></div>
+            </fieldset>
+            <div class="incidencia-fields">
+                <label>Área<select name="area_id" required><option value="">Seleccionar área</option>{% for area in areas %}<option value="{{ area.id_area }}">{{ area.nombre_area }}</option>{% endfor %}</select></label>
+                <label>Subárea / Puesto<select name="subarea_id" required><option value="">Selecciona un área</option></select></label>
+            </div>
+        </section>
+        <section class="incidencia-block incidencia-cost-block">
+            <h2>3. Costo y descuento al personal</h2>
+            <fieldset class="incidencia-toggle"><legend>¿Descuento al personal?</legend><label><input type="radio" name="descuento" value="si"><span>Sí</span></label><label><input type="radio" name="descuento" value="no" checked><span>No</span></label></fieldset>
+            <label id="incidencia-amount-label" hidden>Monto total a descontar S/<input name="monto" type="number" min="0" step="0.01" max="999999999" disabled></label>
+            <p id="incidencia-split" aria-live="polite"></p>
+            <div class="incidencia-cost-card"><span>Monto total del descuento</span><strong id="incidencia-cost-total">S/ 0.00</strong><span id="incidencia-discount-badge" class="incidencia-badge">Sin descuento al personal</span></div>
+        </section>
+    </div>
+    <section class="incidencia-block"><h2>4. Evidencia y descripción</h2><div class="incidencia-evidence-grid">
+        <div><label for="incidencia-photo">Foto de evidencia</label><div id="incidencia-drop" tabindex="0" aria-label="Arrastra o pega una foto aquí" class="incidencia-drop"><span>Arrastra una foto o pega con Ctrl+V</span><label for="incidencia-photo" class="btn-outline">Seleccionar archivo</label><input id="incidencia-photo" name="foto" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG o WebP · Hasta 5 MB</small><img id="incidencia-preview" alt="Vista previa de evidencia" hidden><button id="incidencia-remove-photo" type="button" class="btn-outline" hidden>Quitar foto</button></div></div>
+        <div><label>Descripción del incidente<textarea name="descripcion" rows="3" maxlength="5000" placeholder="Describe qué ocurrió…" required></textarea></label><div class="incidencia-quick-text">{% for text in quick_texts %}<button type="button" class="btn-outline" data-quick-text="{{ text }}">{{ text }}</button>{% endfor %}</div></div>
+    </div></section>
+    <div class="incidencia-actions"><p id="incidencia-status" role="status" aria-live="polite"></p><button type="button" id="incidencia-clear" class="btn-outline">Limpiar formulario</button><button type="submit" name="save_mode" value="save" class="incidencia-save" {% if not can_insert %}disabled{% endif %}><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-save"></use></svg> Guardar incidencia</button><button type="submit" name="save_mode" value="another" class="incidencia-save-another" {% if not can_insert %}disabled{% endif %}>+ Guardar y registrar otra</button></div>
+</form>

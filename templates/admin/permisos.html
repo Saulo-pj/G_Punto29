@@ -1,35 +1,95 @@
 {% extends 'base.html' %}
 {% block title %}Roles y permisos{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/role-cargo-modal.css') }}">
 <div class="settings-page permissions-page">
 	<header class="settings-page-heading">
 		<div>
 			<h1>Roles, áreas y permisos</h1>
-			<p class="muted">Administra accesos en tres pasos: crea, asigna y revisa permisos.</p>
+			<p class="muted">Fuente única sincronizada con Gestión de Personal y Horarios.</p>
 		</div>
-		<a class="btn-outline" href="{{ url_for('ajustes') }}">
-			<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m14 18-6-6 6-6M8 12h13"></path></svg>
-			<span>Volver a Ajustes</span>
-		</a>
+		<div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+			<button type="button" class="p29-rc-btn p29-rc-btn-primary" id="btnNewUnifiedRoleCargo">+ Nuevo Rol / Cargo</button>
+			<a class="btn-outline" href="{{ url_for('ajustes') }}">
+				<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m14 18-6-6 6-6M8 12h13"></path></svg>
+				<span>Volver a Ajustes</span>
+			</a>
+		</div>
 	</header>
 
 	<nav class="settings-page-navigation" aria-label="Secciones de roles y permisos">
-		<a href="#permissions-create">Crear rol o área</a>
+		<a href="#permissions-roles-list">Roles y Cargos</a>
+		<a href="#permissions-create">Áreas y subáreas</a>
 		<a href="#permissions-matrix">Matriz de permisos</a>
 		<a href="#permissions-by-area">Roles por área</a>
 	</nav>
 
 	{% if error %}<p role="alert" class="alert error">{{ error }}</p>{% endif %}
 	{% if saved %}<p role="status" class="alert ok">Cambios guardados correctamente.</p>{% endif %}
+	<p id="unifiedRoleCargoToast" role="status" class="alert ok" hidden></p>
+
+	<section id="permissions-roles-list" class="card">
+		<div class="permissions-unified-head">
+			<div>
+				<h2>Roles / Cargos maestros</h2>
+				<p class="muted">Crear, renombrar o desactivar aquí se refleja inmediatamente en Personal y Horarios (y viceversa).</p>
+			</div>
+		</div>
+		<div class="inventory-table-wrap">
+			<table class="permissions-unified-table">
+				<thead>
+					<tr>
+						<th scope="col">Rol / Cargo</th>
+						<th scope="col">Área</th>
+						<th scope="col">Descripción</th>
+						<th scope="col">Usuarios</th>
+						<th scope="col">Estado</th>
+						<th scope="col">Acciones</th>
+					</tr>
+				</thead>
+				<tbody>
+					{% for item in role_cargo_items %}
+					<tr>
+						<td>
+							<strong>{{ item.nombre }}</strong>
+							{% if item.subareaNombre %}<small class="muted" style="display:block;">Puesto: {{ item.subareaNombre|replace('_', ' ')|title }}</small>{% endif %}
+						</td>
+						<td>{{ item.areaNombre|replace('_', ' ')|title if item.areaNombre else 'Sin asignar' }}</td>
+						<td>{{ item.descripcion or '—' }}</td>
+						<td>{{ item.usuariosCount }}</td>
+						<td>
+							<span class="rc-status-chip {{ 'is-active' if item.activo else 'is-inactive' }}">
+								{{ 'Activo' if item.activo else 'Inactivo' }}
+							</span>
+						</td>
+						<td>
+							<div class="rc-row-actions">
+								<button type="button" class="rc-row-btn" data-edit-role-cargo="{{ item.roleId }}">Editar</button>
+								{% if not item.esSistema %}
+								<button type="button" class="rc-row-btn" data-toggle-role-cargo="{{ item.roleId }}" data-next-active="{{ '0' if item.activo else '1' }}">
+									{{ 'Desactivar' if item.activo else 'Activar' }}
+								</button>
+								{% endif %}
+							</div>
+						</td>
+					</tr>
+					{% else %}
+					<tr><td colspan="6">Sin roles configurados.</td></tr>
+					{% endfor %}
+				</tbody>
+			</table>
+		</div>
+	</section>
 
 	<div id="permissions-create" class="grid-2">
 		<section class="card">
-			<h2>Crear rol global</h2>
+			<h2>Crear subárea / puesto</h2>
 			<form method="POST" class="inline-form">
 				<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-				<input type="hidden" name="action" value="role">
-				<label>Nombre del rol<input name="nombre" required maxlength="50" placeholder="Supervisor"></label>
-				<button type="submit">Crear rol</button>
+				<input type="hidden" name="action" value="subarea">
+				<label>Área<select name="id_area" required>{% for area in areas %}<option value="{{ area.id_area }}">{{ area.nombre_area|title }}</option>{% endfor %}</select></label>
+				<label>Nombre de subárea<input name="nombre" required maxlength="80" placeholder="cocina_fria"></label>
+				<button type="submit">Crear subárea</button>
 			</form>
 		</section>
 		<section class="card">
@@ -39,6 +99,7 @@
 				<input type="hidden" name="action" value="area">
 				<label>Sede<select name="id_sede" required>{% for sede in sedes %}<option value="{{ sede.id_sede }}">{{ sede.nombre_sede }}</option>{% endfor %}</select></label>
 				<label>Área<input name="nombre" required maxlength="50" placeholder="Cocina"></label>
+				<label>Subárea inicial<input name="nombre_subarea" maxlength="80" placeholder="cocina_general"></label>
 				<button type="submit">Crear área</button>
 			</form>
 		</section>
@@ -51,7 +112,7 @@
 				<p class="muted">Elige un rol y configura sus accesos por grupo.</p>
 			</div>
 			<form method="GET">
-				<label>Rol<select name="id_rol" onchange="this.form.submit()">{% for rol in roles %}<option value="{{ rol.id_rol }}" {% if rol.id_rol == selected.id_rol %}selected{% endif %}>{{ rol.nombre_rol|role_label }}</option>{% endfor %}</select></label>
+				<label>Rol<select name="id_rol" onchange="this.form.submit()">{% for rol in roles %}<option value="{{ rol.id_rol }}" {% if rol.id_rol == selected.id_rol %}selected{% endif %}>{{ rol.nombre_mostrar or rol.nombre_rol|role_label }}{% if rol.activo is defined and not rol.activo %} (Inactivo){% endif %}</option>{% endfor %}</select></label>
 			</form>
 		</div>
 		<form method="POST">
@@ -97,7 +158,7 @@
 					<input type="hidden" name="id_area" value="{{ area.id_area }}">
 					<div class="role-options">
 						{% for role in roles %}
-						<label><input type="checkbox" name="roles" value="{{ role.id_rol }}" {% if (sede.id_sede, area.id_area, role.id_rol) in assigned %}checked{% endif %}>{{ role.nombre_rol|role_label }}</label>
+						<label><input type="checkbox" name="roles" value="{{ role.id_rol }}" {% if (sede.id_sede, area.id_area, role.id_rol) in assigned %}checked{% endif %}>{{ role.nombre_mostrar or role.nombre_rol|role_label }}</label>
 						{% endfor %}
 					</div>
 					<button type="submit">Guardar roles del área</button>
@@ -109,9 +170,46 @@
 		</div>
 	</section>
 </div>
+<script src="{{ url_for('static', filename='js/role-cargo-modal.js') }}"></script>
 <script>
 document.querySelectorAll('[name$="_write"]').forEach(input => input.addEventListener('change', () => {
 	if (input.checked) input.form.elements[input.name.replace('_write', '_read')].checked = true;
 }));
+const rcToast = document.getElementById('unifiedRoleCargoToast');
+function showRcToast(message, isError = false) {
+	if (!rcToast) return;
+	rcToast.textContent = message;
+	rcToast.className = isError ? 'alert error' : 'alert ok';
+	rcToast.hidden = false;
+}
+document.getElementById('btnNewUnifiedRoleCargo')?.addEventListener('click', () => {
+	window.abrirModalRolCargo({
+		expandirPermisos: true,
+		onError: msg => showRcToast(msg, true),
+		onSaved: () => window.location.reload(),
+	});
+});
+document.querySelectorAll('[data-edit-role-cargo]').forEach(btn => {
+	btn.addEventListener('click', () => {
+		window.abrirModalRolCargo({
+			roleId: Number(btn.dataset.editRoleCargo),
+			onError: msg => showRcToast(msg, true),
+			onSaved: () => window.location.reload(),
+		});
+	});
+});
+document.querySelectorAll('[data-toggle-role-cargo]').forEach(btn => {
+	btn.addEventListener('click', async () => {
+		const nextActive = btn.dataset.nextActive === '1';
+		btn.disabled = true;
+		try {
+			await window.Punto29RoleCargoModal.cambiarEstado(Number(btn.dataset.toggleRoleCargo), nextActive);
+			window.location.reload();
+		} catch (error) {
+			showRcToast(error.message, true);
+			btn.disabled = false;
+		}
+	});
+});
 </script>
 {% endblock %}

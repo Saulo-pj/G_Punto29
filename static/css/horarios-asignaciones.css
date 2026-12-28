@@ -1,0 +1,62 @@
+#assignmentCatalogModal {
+    --cream: #F4EEE1; --gold: #E5C77F; --gray: #666666; --coal: #333333;
+    position: fixed; inset: 0; margin: auto; padding: 0; width: 90vw; max-width: 960px;
+    height: fit-content; max-height: 90dvh; border: 1px solid var(--gold); border-radius: 16px;
+    background: var(--cream); color: var(--coal); box-shadow: 0 24px 80px #0004;
+    font-family: inherit; font-size: 14px; line-height: 1.45; overflow: hidden;
+    align-items: stretch; justify-content: flex-start; backdrop-filter: none;
+}
+#assignmentCatalogModal:not([open]) { display: none; }
+#assignmentCatalogModal[open] { display: flex; flex-direction: column; }
+#assignmentCatalogModal::backdrop { background: #33333388; backdrop-filter: blur(3px); }
+#assignmentCatalogModal * { box-sizing: border-box; min-width: 0; }
+#assignmentCatalogModal header { display: flex; align-items: flex-start; gap: 16px; padding: 20px 24px 12px; }
+#assignmentCatalogModal h2 { margin: 0; font-size: 19px; line-height: 1.35; }
+#assignmentCatalogModal header p { margin: 6px 0 0; color: var(--gray); font-size: 13px; }
+#assignmentCatalogModal header button { margin-left: auto; background: transparent; border: 0; font-size: 28px; cursor: pointer; color: var(--coal); }
+#assignmentCatalogModal form { display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
+#assignmentCatalogModal .assignment-scroll-body { overflow-y: auto; overflow-x: hidden; padding: 8px 24px 20px; min-height: 0; max-height: none; }
+#assignmentCatalogModal .assignment-site-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 14px; border: 1px solid #e6dcc7; border-radius: 10px; background: white; }
+#assignmentCatalogModal .assignment-site-row label { display: grid; grid-template-columns: auto 1fr; gap: 5px; align-items: center; }
+#assignmentCatalogModal .assignment-site-row .p29-cs, #assignmentCatalogModal select { grid-column: 1 / -1; }
+#assignmentCatalogModal .assignment-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; }
+#assignmentCatalogModal section { background: white; border: 1px solid #e6dcc7; border-radius: 10px; padding: 14px; }
+#assignmentCatalogModal h3 { font-size: 14px; margin: 0 0 12px; }
+#assignmentCatalogModal h3 small { display: block; font-weight: normal; color: var(--gray); font-size: 11px; }
+#assignmentCatalogModal .assignment-areas { display: grid; gap: 8px; }
+#assignmentCatalogModal [data-area] { display: flex; gap: 8px; align-items: center; padding: 12px; border: 1px solid #ddd; border-radius: 8px; cursor: pointer; }
+#assignmentCatalogModal [data-area].is-selected { background: #FEF9E7; border-color: var(--gold); }
+#assignmentCatalogModal [data-view-area] { flex: 1; border: 0; background: transparent; text-align: left; color: inherit; font: inherit; cursor: pointer; padding: 0; }
+#assignmentCatalogModal small { display: block; color: var(--gray); font-size: 11px; }
+#assignmentCatalogModal input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; flex-shrink: 0; }
+#assignmentCatalogModal .assignment-hint { margin: 0 0 12px; padding: 10px; font-size: 12px; background: #FEF9E7; border: 1px solid var(--gold); border-radius: 8px; }
+#assignmentCatalogModal [data-position-row] { padding: 12px; border: 1px solid #ddd; border-radius: 8px; margin-bottom: 8px; }
+#assignmentCatalogModal .assignment-area-group + .assignment-area-group { border-top: 1px solid var(--gold); padding-top: 12px; margin-top: 16px; }
+#assignmentCatalogModal .assignment-area-group h4 { margin: 0 0 10px; color: var(--coal); font-size: 14px; }
+#assignmentCatalogModal [hidden] { display: none !important; }
+#assignmentCatalogModal .assignment-position-check { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+#assignmentCatalogModal .assignment-position-config { display: grid; grid-template-columns: .7fr 1.2fr 1fr; gap: 10px; }
+#assignmentCatalogModal .assignment-position-config label { font-size: 11px; }
+#assignmentCatalogModal input[type=number] { width: 100%; min-height: 36px; padding: 6px; border: 1px solid #ccc; border-radius: 7px; background: white; color: var(--coal); }
+#assignmentCatalogModal input:disabled { background: #f5f5f5; color: #999; }
+#assignmentCatalogModal .assignment-stepper { display: flex; border: 1px solid #ccc; border-radius: 7px; }
+#assignmentCatalogModal .assignment-stepper input { border: none; text-align: center; appearance: textfield; }
+#assignmentCatalogModal .assignment-stepper input::-webkit-inner-spin-button { appearance: none; }
+#assignmentCatalogModal .assignment-stepper button { border: 0; background: transparent; padding: 4px 8px; cursor: pointer; }
+#assignmentCatalogModal [data-rush-badge] { background: var(--cream); border-radius: 10px; padding: 1px 6px; width: fit-content; margin-top: 3px; }
+#assignmentCatalogModal .assignment-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid #e6dcc7; background: var(--cream); flex-shrink: 0; position: static; }
+#assignmentCatalogModal .btn { border: 1px solid #d7c8a8; border-radius: 8px; padding: 9px 14px; cursor: pointer; background: transparent; color: var(--coal); }
+#assignmentCatalogModal .assignment-save { background: var(--coal); color: var(--gold); }
+#assignmentCatalogModal button:disabled { opacity: .5; cursor: wait; }
+#assignmentCatalogModal :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#assignmentCatalogModal [data-status]:empty { display: none; }
+#assignmentCatalogModal [data-status] { margin: 8px 0; }
+#assignmentCatalogModal .assignment-footer { flex-direction: column; }
+#assignmentCatalogModal .assignment-actions { display: flex; justify-content: flex-end; gap: 10px; }
+@media (max-width: 640px) {
+    #assignmentCatalogModal .assignment-columns, #assignmentCatalogModal .assignment-site-row { grid-template-columns: 1fr; }
+    #assignmentCatalogModal header { padding: 16px; }
+    #assignmentCatalogModal .assignment-scroll-body { padding: 8px 12px 16px; }
+    #assignmentCatalogModal h2 { font-size: 16px; }
+    #assignmentCatalogModal .assignment-footer { padding: 12px; flex-wrap: wrap; }
+}

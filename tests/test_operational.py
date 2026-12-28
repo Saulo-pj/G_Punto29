@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime
 from unittest.mock import patch
 from database import (db, Rol, Sede, Turno, Usuario, Producto, InventarioSede,
-                      ChecklistPedido, DetallePedido, PermisoRol, OperacionLocal, AreaSede, AreaSedeRol)
+                      ChecklistPedido, DetallePedido, PermisoRol, OperacionLocal, Area, AreaSede, AreaSedeRol)
 
 
 class OperationalRegression(unittest.TestCase):
@@ -255,6 +255,97 @@ class OperationalRegression(unittest.TestCase):
         self.assertEqual(catalog.headers['X-App-Date'], '2026-10-15')
         self.assertIn('/pedidos', catalog.json['modules'])
 
+    def test_duplicate_accounts_are_consolidated_in_orders_and_print(self):
+        with self.app.app_context():
+            db.session.get(ChecklistPedido, 1).estado_general = 'Pendiente'
+            db.session.get(DetallePedido, 1).cantidad_entregada = 0
+            db.session.add(DetallePedido(
+                id_detalle=2,
+                id_pedido=1,
+                id_usuario='chef',
+                id_producto='P1',
+                cantidad_pedida=1,
+                cantidad_entregada=0,
+                area_destino='Cocina',
+            ))
+            db.session.commit()
+
+        page = self.warehouse.get('/pedidos?pedido_id=1').get_data(as_text=True)
+        self.assertEqual(page.count('name="id_detalle"'), 1)
+        self.assertIn('data-requested-qty="3"', page)
+
+        response = self.post(self.warehouse, '/pedidos', {
+            'action': 'save_dispatch_line',
+            'pedido_id': '1',
+            'id_detalle': '1',
+            'cantidad_entregada': '3',
+            'enviar_linea': 'on',
+        })
+        self.assertEqual(response.status_code, 204)
+        with self.app.app_context():
+            rows = DetallePedido.query.filter_by(id_pedido=1, id_producto='P1').order_by(DetallePedido.id_detalle).all()
+            self.assertEqual(sum(row.cantidad_entregada or 0 for row in rows), 3)
+
+        ticket = self.warehouse.get('/pedidos/1/imprimir?formato=80mm').get_data(as_text=True)
+        self.assertIn('Arroz', ticket)
+        sending_end = ticket.find('NO ENVIADO - SIN STOCK')
+        sending_section = ticket[:sending_end]
+        missing_section = ticket[sending_end:]
+        self.assertEqual(sending_section.count('Arroz'), 1)
+        self.assertNotIn('Arroz', missing_section)
+
+    def test_orders_and_tickets_include_all_site_accounts_and_areas(self):
+        from flask import template_rendered
+
+        with self.app.app_context():
+            db.session.add(Rol(id_rol=4, nombre_rol='admin_sala'))
+            db.session.flush()
+            db.session.add_all([
+                PermisoRol(id_rol=role_id, modulo='pedidos', lectura=True, escritura=True)
+                for role_id in (2, 4)
+            ])
+            db.session.add(Usuario(id_usuario='sala', username='sala', password_hash='x',
+                                   id_rol=4, id_sede=2, id_turno='NA'))
+            for index, area in enumerate(('Salón', 'Barra', 'Oficina'), start=3):
+                db.session.add(Producto(id_producto=f'P{index}', nombre_producto=f'Producto {area}',
+                                        unidad='kg', area=area, id_area='Otros'))
+            db.session.flush()
+            for index, area in enumerate(('Salón', 'Barra', 'Oficina'), start=3):
+                db.session.add(DetallePedido(id_pedido=1, id_usuario='sala', id_producto=f'P{index}',
+                                             cantidad_pedida=index, cantidad_entregada=1, area_destino=area))
+            db.session.add(DetallePedido(id_pedido=1, id_usuario='sala', id_producto='P1',
+                                         cantidad_pedida=5, cantidad_entregada=1, area_destino='Salón'))
+            # Different site, date and shift must not contribute to this order.
+            db.session.add(Turno(id_turno='PM', nombre_turno='Noche'))
+            db.session.flush()
+            for order_id, site, shift, day in ((2, 1, 'NA', 15), (3, 2, 'NA', 16), (4, 2, 'PM', 15)):
+                db.session.add(ChecklistPedido(id_pedido=order_id, id_sede=site, id_turno=shift,
+                                               id_usuario='sala', fecha=datetime(2026, 10, day),
+                                               estado_general='Finalizado'))
+                db.session.flush()
+                db.session.add(DetallePedido(id_pedido=order_id, id_usuario='sala', id_producto='P1',
+                                             cantidad_pedida=100, cantidad_entregada=100))
+            db.session.commit()
+
+        contexts = []
+        def capture(sender, template, context, **extra):
+            contexts.append(context)
+
+        expected = {'P1': (7, 3), 'P3': (3, 1), 'P4': (4, 1), 'P5': (5, 1)}
+        with template_rendered.connected_to(capture, self.app):
+            for client in (self.chef, self.client('sala'), self.warehouse):
+                for url, key in (('/pedidos?sede=2&pedido_id=1', 'selected_items'),
+                                 ('/pedidos/1/imprimir?formato=A4', 'items'),
+                                 ('/pedidos/1/imprimir?formato=80mm', 'items')):
+                    response = client.get(url)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual({p.id_producto: (d.cantidad_pedida, d.cantidad_entregada)
+                                      for d, p in contexts[-1][key]}, expected)
+                    for name in ('Arroz', 'Producto Salón', 'Producto Barra', 'Producto Oficina'):
+                        self.assertIn(name, response.get_data(as_text=True))
+        self.assertEqual(self.chef.get('/pedidos?pedido_id=2').status_code, 403)
+        self.assertEqual(self.chef.get('/pedidos/2/imprimir').status_code, 302)
+
     def test_conflicting_quantity_stops_sync_without_receipt(self):
         data = dict(action='qty_set', id_detalle='1', pedido_id='1', cantidad_pedida='7', expected_qty='5')
         self.assertEqual(self.post(self.general,'/checklist?pedido_id=1',data,'conflict').status_code,409)
@@ -314,6 +405,25 @@ class OperationalRegression(unittest.TestCase):
             self.assertEqual(db.session.get(InventarioSede,(2,'P1')).stock_actual,3)
             self.assertIsNotNone(db.session.get(InventarioSede,(2,'P2')))
 
+    def test_inventory_subarea_filter_lists_all_then_only_selected_area_links(self):
+        from database import Area, Subarea
+        with self.app.app_context():
+            cocina = Area(nombre_area='COCINA 1', nombre_normalizado='cocina_1', activo=True)
+            sala = Area(nombre_area='sala', nombre_normalizado='sala', activo=True)
+            db.session.add_all([cocina, sala])
+            db.session.flush()
+            db.session.add_all([
+                Subarea(id_area=cocina.id_area, nombre_subarea='cocina caliente', nombre_normalizado='cocina_caliente', activo=True),
+                Subarea(id_area=sala.id_area, nombre_subarea='barra', nombre_normalizado='barra', activo=True),
+            ])
+            db.session.commit()
+        all_page = self.general.get('/inventario').get_data(as_text=True)
+        self.assertIn('value="cocina caliente"', all_page)
+        self.assertIn('value="barra"', all_page)
+        cocina_page = self.general.get('/inventario?area=COCINA+1').get_data(as_text=True)
+        self.assertIn('value="cocina caliente"', cocina_page)
+        self.assertNotIn('value="barra"', cocina_page)
+
     def test_retiring_product_preserves_history_and_removes_catalog(self):
         self.post(self.warehouse,'/inventario',dict(action='delete_product',id_producto='P1'))
         from app import _get_checklist_catalog
@@ -338,8 +448,13 @@ class OperationalRegression(unittest.TestCase):
         self.assertNotEqual(self.warehouse.get('/arqueo').status_code,200)
 
     def test_permission_matrix_and_area_assignment(self):
+        with self.app.app_context():
+            area = Area(nombre_area='Supervision')
+            db.session.add(area)
+            db.session.commit()
+            role_area_id = area.id_area
         self.assertEqual(self.general.get('/admin/permisos').status_code,200)
-        self.assertEqual(self.post(self.general,'/admin/permisos',dict(action='role',nombre='Supervisor')).status_code,200)
+        self.assertEqual(self.post(self.general,'/admin/permisos',dict(action='role',nombre='Supervisor',id_area=str(role_area_id))).status_code,200)
         with self.app.app_context(): role_id = Rol.query.filter_by(nombre_rol='supervisor').one().id_rol
         self.assertEqual(self.post(self.general,'/admin/permisos',dict(action='matrix',id_rol=str(role_id),checklist_write='on')).status_code,200)
         self.post(self.general,'/admin/permisos',dict(action='area',id_sede='2',nombre='Preparación'))

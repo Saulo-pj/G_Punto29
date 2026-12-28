@@ -469,6 +469,23 @@
     }
 
 
+    .catalog-config-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .catalog-config-grid > .table-card,
+    .catalog-config-grid > .catalog-areas-panel,
+    .catalog-config-grid > .catalog-subareas-panel,
+    .catalog-config-grid > .catalog-assignment-panel {
+        height: auto;
+        max-height: 470px;
+    }
+
+    .catalog-assignment-panel .assignment-site-row,
+    .catalog-assignment-panel .assignment-option-grid {
+        grid-template-columns: 1fr;
+    }
+
     .toast {
 
         min-width: 0;
@@ -526,7 +543,7 @@
     .attendance-summary { grid-template-columns: repeat(2, 1fr); }
     .profile-grid { grid-template-columns: repeat(2, 1fr); }
     .section-actions { flex-wrap: wrap; }
-    .attendance-summary { overflow-x: auto; grid-template-columns: repeat(6, 120px); }
+    .attendance-summary { overflow-x: auto; grid-template-columns: repeat(6, minmax(150px, 1fr)); }
     .profile-month-grid { grid-template-columns: repeat(7, 1fr); }
     .profile-modal { max-width: 100%; max-height: 92vh; }
     .profile-modal .modal-body { padding: 12px; }

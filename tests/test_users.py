@@ -1,10 +1,11 @@
 import os
+import json
 import unittest
 import subprocess
 from unittest.mock import patch
 
 from sqlalchemy import text
-from database import db, Usuario, Rol, Sede, Turno, PermisoRol, Incidencia, Merma, ArqueoCaja
+from database import db, Usuario, Rol, Sede, Turno, Area, Subarea, AgendaPersistencia, PermisoRol, Incidencia, Merma, ArqueoCaja
 
 
 class UsersTest(unittest.TestCase):
@@ -24,6 +25,10 @@ class UsersTest(unittest.TestCase):
             db.session.add_all([Sede(id_sede=1, nombre_sede='Centro'), Sede(id_sede=2, nombre_sede='Norte'),
                                 Turno(id_turno='MANANA', nombre_turno='Manana'), Turno(id_turno='NOCHE', nombre_turno='Noche')])
             db.session.flush()
+            db.session.add_all([Area(id_area=1, nombre_area='cocina'), Area(id_area=2, nombre_area='sala')])
+            db.session.flush()
+            db.session.add_all([Subarea(id_subarea=1, id_area=1, nombre_subarea='cocina_general'),
+                                Subarea(id_subarea=2, id_area=2, nombre_subarea='sala_general')])
             db.session.add(Usuario(id_usuario='legacy-admin', username='admin', password_hash='unused', id_rol=1, id_sede=1, id_turno='MANANA'))
             db.session.commit()
         self.client = self.client_for('legacy-admin')
@@ -81,6 +86,62 @@ class UsersTest(unittest.TestCase):
     def test_cook_requires_subarea(self):
         self.assertEqual(self.create(id_rol='4').status_code, 422)
         self.assertEqual(self.create(id_rol='4', subarea='cocina_fria').status_code, 302)
+
+    def test_role_area_subarea_create_and_role_update_sync_to_agenda(self):
+        response = self.client.post('/admin/permisos', data={
+            'csrf_token': 'token', 'action': 'role', 'nombre': 'supervisor',
+            'nombre_mostrar': 'Supervisor', 'id_area': '2', 'id_subarea': '2',
+            'descripcion': 'Supervisión de turno',
+        })
+        self.assertEqual(response.status_code, 200)
+        with self.app.app_context():
+            role = Rol.query.filter_by(nombre_rol='supervisor').one()
+            self.assertEqual((role.nombre_mostrar, role.id_area, role.id_subarea), ('Supervisor', 2, 2))
+            self.assertEqual(role.descripcion, 'Supervisión de turno')
+            self.assertTrue(role.activo)
+            agenda = json.loads(db.session.get(AgendaPersistencia, 1).datos_json)
+            cargo = next(item for item in agenda['cargos'] if item['roleId'] == role.id_rol)
+            self.assertEqual((cargo['nombre'], cargo['areaId'], cargo['subareaId']), ('Supervisor', 2, 2))
+            self.assertEqual(cargo['descripcion'], 'Supervisión de turno')
+
+        # Duplicate normalized name rejected without adding a second row
+        dup_res = self.client.post('/admin/permisos', data={
+            'csrf_token': 'token', 'action': 'role', 'nombre': 'supervisor_2',
+            'nombre_mostrar': '  SUPERVÍSOR  ', 'id_area': '2', 'id_subarea': '2',
+        })
+        self.assertEqual(dup_res.status_code, 200)
+        self.assertIn(b'Ya existe un Rol / Cargo equivalente', dup_res.data)
+        with self.app.app_context():
+            self.assertEqual(Rol.query.filter_by(nombre_normalizado='supervisor').count(), 1)
+
+        # Updating role name renders the new display name in /admin/permisos and /admin/usuarios
+        with self.app.app_context():
+            role_id = Rol.query.filter_by(nombre_rol='supervisor').one().id_rol
+        upd_res = self.client.post('/admin/permisos', data={
+            'csrf_token': 'token', 'action': 'role_update', 'id_rol': str(role_id),
+            'nombre_mostrar': 'Lider de Cocina', 'id_area': '2', 'id_subarea': '2',
+        })
+        self.assertEqual(upd_res.status_code, 200)
+        self.assertIn(b'Lider de Cocina', upd_res.data)
+        users_res = self.client.get('/admin/usuarios')
+        self.assertIn(b'Lider de Cocina', users_res.data)
+
+    def test_catalog_normalized_names_and_inventory_rename(self):
+        from catalog_sync_service import catalog_key
+        self.assertEqual(catalog_key('Cocina fría'), catalog_key('cocina_fria'))
+        with self.app.app_context():
+            area = Area.query.filter_by(nombre_area='cocina').one()
+            subarea = Subarea.query.filter_by(id_area=area.id_area, nombre_subarea='cocina_general').first()
+            if subarea:
+                subarea.nombre_subarea = 'Cocina General'
+                subarea.nombre_normalizado = catalog_key('Cocina General')
+                db.session.commit()
+                from catalog_sync_service import ensure_role_catalog
+                ensure_role_catalog(db.session)
+                db.session.commit()
+                agenda = json.loads(db.session.get(AgendaPersistencia, 1).datos_json)
+                reflected = next((item for item in agenda.get('subareas', []) if item['id'] == subarea.id_subarea), None)
+                self.assertIsNotNone(reflected)
 
     def test_cashier_read_only_defaults_and_matrix_override(self):
         self.create()

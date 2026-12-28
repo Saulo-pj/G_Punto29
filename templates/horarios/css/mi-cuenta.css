@@ -1,0 +1,598 @@
+/* Mi cuenta / Perfil de usuario - paleta oficial Punto 29
+   Crema #F4EEE1 | Dorado #E5C77F | Gris #666666 | Carbón #333333 */
+.mi-cuenta-app {
+    --mc-cream: #F4EEE1;
+    --mc-gold: #E5C77F;
+    --mc-gold-strong: #c9a24b;
+    --mc-ink: #333333;
+    --mc-muted: #666666;
+    --mc-line: #e4dccb;
+    --mc-line-strong: #d9d0be;
+    --mc-white: #ffffff;
+    --mc-ok-bg: #dcf8e8; --mc-ok-line: #a7e4c1; --mc-ok-ink: #166534;
+    --mc-tard-bg: #fef3c7; --mc-tard-line: #f6c959; --mc-tard-ink: #92400e;
+    --mc-falta-bg: #fde2e2; --mc-falta-line: #f5a6a6; --mc-falta-ink: #991b1b;
+    --mc-desc-bg: #f4eee1; --mc-desc-line: #dfd5bf; --mc-desc-ink: #666666;
+    --mc-vac-bg: #eee8ff; --mc-vac-line: #c7b5f8; --mc-vac-ink: #6d28d9;
+    --mc-perm-bg: #dff2ff; --mc-perm-line: #9fd0f5; --mc-perm-ink: #1d4ed8;
+    --mc-dob-bg: #ffead9; --mc-dob-line: #f6b98b; --mc-dob-ink: #9a3412;
+    --mc-apoyo-bg: #dff8f4; --mc-apoyo-line: #99ddd3; --mc-apoyo-ink: #0f766e;
+    --mc-incomp-bg: #ffedd5; --mc-incomp-line: #f8b46d; --mc-incomp-ink: #9a3412;
+    --mc-sinmarca-bg: #eceae4; --mc-sinmarca-line: #d1ccc2; --mc-sinmarca-ink: #666666;
+    color: var(--mc-ink);
+    font-family: "Poppins", "Segoe UI", sans-serif;
+    padding: 4px 2px 12px;
+}
+.mi-cuenta-app [hidden] { display: none !important; }
+.mi-cuenta-app .ui-icon { width: 16px; height: 16px; stroke-width: 1.8; }
+
+/* Cabecera */
+.mi-cuenta-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 16px 20px 14px;
+    margin-bottom: 16px;
+    background: linear-gradient(180deg, #ffffff 0%, #faf7f0 100%);
+    border: 1px solid var(--mc-line);
+    border-bottom: 2px solid var(--mc-gold);
+    border-radius: 16px;
+    box-shadow: 0 4px 14px rgba(51, 51, 51, 0.05);
+}
+.mi-cuenta-heading { min-width: 0; }
+.mi-cuenta-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    color: #8a6d2f;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+.mi-cuenta-heading h2 {
+    margin: 0;
+    color: var(--mc-ink);
+    font-size: 23px;
+    font-weight: 700;
+    line-height: 1.15;
+}
+.mi-cuenta-heading p {
+    margin: 4px 0 0;
+    color: var(--mc-muted);
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+.mi-cuenta-lock-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #fffaf0;
+    border: 1px solid #e6d5ac;
+    color: var(--mc-ink);
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.mi-cuenta-lock-chip .ui-icon { width: 14px; height: 14px; color: var(--mc-gold-strong); }
+
+/* Distribución en dos columnas */
+.mi-cuenta-grid {
+    display: grid;
+    grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.6fr);
+    gap: 16px;
+    align-items: start;
+}
+.mi-cuenta-left, .mi-cuenta-right {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+.mi-cuenta-card {
+    padding: 18px 20px;
+    background: var(--mc-white);
+    border: 1px solid var(--mc-line);
+    border-radius: 14px;
+    box-shadow: 0 4px 14px rgba(51, 51, 51, 0.04);
+    min-width: 0;
+}
+.mi-cuenta-card h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 10px;
+    color: var(--mc-ink);
+    font-size: 14.5px;
+    font-weight: 700;
+}
+.mi-cuenta-card h3 .ui-icon { color: var(--mc-gold-strong); width: 17px; height: 17px; }
+.mi-cuenta-hint {
+    margin: 0 0 12px;
+    color: var(--mc-muted);
+    font-size: 12px;
+    line-height: 1.45;
+}
+.mi-cuenta-hint strong { color: var(--mc-ink); font-weight: 700; }
+.mi-cuenta-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+.mi-cuenta-card-head h3 { margin: 0; }
+.mi-cuenta-lock-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--mc-cream);
+    border: 1px solid var(--mc-line-strong);
+    color: var(--mc-muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    white-space: nowrap;
+}
+.mi-cuenta-lock-badge .ui-icon { width: 12px; height: 12px; }
+
+/* Columna izquierda: foto de usuario */
+.mi-cuenta-avatar-editor {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+.mi-cuenta-avatar-preview {
+    display: grid;
+    place-items: center;
+    width: 84px;
+    height: 84px;
+    flex: 0 0 84px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: linear-gradient(145deg, #E5C77F, #f0dcae);
+    border: 3px solid #ffffff;
+    box-shadow: 0 6px 16px rgba(51, 51, 51, 0.16);
+    color: var(--mc-ink);
+    font-size: 28px;
+    font-weight: 700;
+}
+.mi-cuenta-avatar-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.mi-cuenta-avatar-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 150px;
+}
+.mi-cuenta-avatar-actions small { color: var(--mc-muted); font-size: 10.5px; }
+
+/* Botones */
+.mi-cuenta-btn-gold, .mi-cuenta-btn-dark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 9px 16px;
+    border-radius: 10px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 140ms ease, box-shadow 140ms ease, filter 140ms ease, background-color 140ms ease;
+}
+.mi-cuenta-btn-gold {
+    border: 1px solid #d3b263;
+    background: linear-gradient(180deg, #ecd193, #E5C77F);
+    color: var(--mc-ink);
+    box-shadow: 0 3px 0 var(--mc-gold-strong);
+}
+.mi-cuenta-btn-gold:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 5px 0 var(--mc-gold-strong); filter: brightness(1.03); }
+.mi-cuenta-btn-gold:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 1px 0 var(--mc-gold-strong); }
+.mi-cuenta-btn-dark {
+    border: 1px solid #1f1f1f;
+    background: var(--mc-ink);
+    color: var(--mc-cream);
+    box-shadow: 0 3px 0 #1b1b1b;
+}
+.mi-cuenta-btn-dark:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 5px 0 #1b1b1b; }
+.mi-cuenta-btn-dark:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 1px 0 #1b1b1b; }
+.mi-cuenta-btn-gold:disabled, .mi-cuenta-btn-dark:disabled { opacity: .6; cursor: not-allowed; transform: none; filter: grayscale(.2); }
+.mi-cuenta-btn-gold:focus-visible, .mi-cuenta-btn-dark:focus-visible { outline: 3px solid var(--mc-gold); outline-offset: 2px; }
+
+/* Formulario de contraseña */
+.mi-cuenta-form { display: flex; flex-direction: column; gap: 10px; }
+.mi-cuenta-form label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mi-cuenta-form label span { color: var(--mc-muted); font-size: 11.5px; font-weight: 600; }
+.mi-cuenta-form input {
+    width: 100%;
+    height: 40px;
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px solid var(--mc-line-strong);
+    border-radius: 10px;
+    background: #fffdf8;
+    color: var(--mc-ink);
+    font: inherit;
+    font-size: 13px;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.mi-cuenta-form input:focus {
+    outline: none;
+    border-color: var(--mc-gold);
+    box-shadow: 0 0 0 3px rgba(229, 199, 127, 0.35);
+}
+.mi-cuenta-form .mi-cuenta-hint { margin: 0; }
+.mi-cuenta-form button { width: auto; margin: 2px 0 0; align-self: flex-start; }
+.mi-cuenta-status {
+    min-height: 16px;
+    margin: 8px 0 0;
+    color: var(--mc-muted);
+    font-size: 11.5px;
+    line-height: 1.4;
+}
+.mi-cuenta-status.is-ok { color: var(--mc-ok-ink); font-weight: 600; }
+.mi-cuenta-status.is-error { color: var(--mc-falta-ink); font-weight: 600; }
+
+/* Columna derecha: perfil real (solo lectura) */
+.mi-cuenta-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 26px 16px;
+    border: 1px dashed var(--mc-line-strong);
+    border-radius: 12px;
+    background: #fffaf0;
+    text-align: center;
+    color: var(--mc-muted);
+}
+.mi-cuenta-empty .ui-icon { width: 26px; height: 26px; color: var(--mc-gold-strong); }
+.mi-cuenta-empty strong { color: var(--mc-ink); font-size: 13.5px; }
+.mi-cuenta-empty p { margin: 0; font-size: 12px; line-height: 1.45; }
+.mi-cuenta-real-body { display: flex; flex-direction: column; gap: 14px; }
+.mi-cuenta-official {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--mc-line);
+    border-radius: 12px;
+    background: var(--mc-cream);
+}
+.mi-cuenta-official-avatar {
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    flex: 0 0 72px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: linear-gradient(145deg, #E5C77F, #f0dcae);
+    border: 3px solid #ffffff;
+    box-shadow: 0 5px 14px rgba(51, 51, 51, 0.16);
+    color: var(--mc-ink);
+    font-size: 24px;
+    font-weight: 700;
+}
+.mi-cuenta-official-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.mi-cuenta-official-copy { min-width: 0; }
+.mi-cuenta-official-copy strong {
+    display: block;
+    color: var(--mc-ink);
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+.mi-cuenta-official-copy small {
+    display: block;
+    margin-top: 2px;
+    color: var(--mc-muted);
+    font-size: 12px;
+}
+.mi-cuenta-details {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 18px;
+    margin: 0;
+}
+.mi-cuenta-detail {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed rgba(51, 51, 51, 0.1);
+    min-width: 0;
+}
+.mi-cuenta-detail dt { color: var(--mc-muted); font-size: 11.5px; }
+.mi-cuenta-detail dd {
+    margin: 0;
+    color: var(--mc-ink);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+/* KPIs compactos */
+.mi-cuenta-kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+.mi-cuenta-app .mi-cuenta-kpi { padding: 14px 16px; }
+.mi-cuenta-kpi small {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--mc-muted);
+    font-size: 11px;
+    font-weight: 600;
+}
+.mi-cuenta-kpi small .ui-icon { width: 14px; height: 14px; color: #b9b1a1; }
+.mi-cuenta-kpi strong {
+    display: block;
+    margin-top: 6px;
+    color: var(--mc-ink);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.1;
+}
+.mi-cuenta-kpi span { display: block; margin-top: 2px; color: var(--mc-muted); font-size: 10.5px; }
+
+/* Mi horario (solo lectura) */
+.mi-cuenta-schedule-btn { width: 100%; }
+.mi-cuenta-calendar-panel {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--mc-line);
+}
+.mi-cuenta-calendar-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+.mi-cuenta-modes {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--mc-line);
+    border-radius: 10px;
+    background: var(--mc-cream);
+}
+.mi-cuenta-modes button {
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--mc-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+.mi-cuenta-modes button[aria-pressed="true"] {
+    background: var(--mc-ink);
+    color: var(--mc-cream);
+    box-shadow: 0 2px 0 #1b1b1b;
+}
+.mi-cuenta-period-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.mi-cuenta-period-nav h4 {
+    margin: 0;
+    min-width: 130px;
+    color: var(--mc-ink);
+    font-size: 12.5px;
+    font-weight: 700;
+    text-align: center;
+}
+.mi-cuenta-period-nav button {
+    display: grid;
+    place-items: center;
+    min-width: 32px;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--mc-line-strong);
+    border-radius: 8px;
+    background: var(--mc-white);
+    color: var(--mc-ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+.mi-cuenta-period-nav button:hover { border-color: var(--mc-gold); background: #fffaf0; }
+.mi-cuenta-readonly-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 10px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    background: var(--mc-cream);
+    border: 1px solid var(--mc-line);
+    color: var(--mc-muted);
+    font-size: 11px;
+    line-height: 1.35;
+}
+.mi-cuenta-readonly-note .ui-icon { width: 13px; height: 13px; color: var(--mc-gold-strong); }
+.mi-cuenta-calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+}
+.mi-cuenta-weekday {
+    padding: 4px 0;
+    color: var(--mc-muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+}
+.mi-cuenta-calendar-empty { min-height: 62px; }
+.mi-cuenta-calendar-day {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    min-height: 84px;
+    padding: 7px 7px 8px;
+    border: 1px solid var(--mc-line);
+    border-radius: 10px;
+    background: #fffdf8;
+    font-size: 11px;
+    overflow: hidden;
+}
+.mi-cuenta-day-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+}
+.mi-cuenta-day-head time {
+    color: var(--mc-ink);
+    font-size: 12px;
+    font-weight: 700;
+}
+.mi-cuenta-day-head .ui-icon { width: 13px; height: 13px; color: var(--mc-muted); }
+.mi-cuenta-day-hoy {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--mc-gold);
+    color: var(--mc-ink);
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: .04em;
+}
+.mi-cuenta-day-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mi-cuenta-day-title {
+    color: var(--mc-ink);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+.mi-cuenta-day-hours { color: var(--mc-muted); font-size: 9.5px; line-height: 1.25; }
+.mi-cuenta-day-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    font-weight: 700;
+    line-height: 1.25;
+    border: 1px solid transparent;
+    overflow-wrap: anywhere;
+}
+.mi-cuenta-day-pill .ui-icon { width: 10px; height: 10px; }
+.mi-cuenta-calendar-day.hoy { border-color: var(--mc-gold); box-shadow: 0 0 0 2px rgba(229, 199, 127, 0.35); }
+.mi-cuenta-calendar-day.pasado { background: #fbf9f4; }
+.mi-cuenta-calendar-day.tone-ok .mi-cuenta-day-pill { background: var(--mc-ok-bg); border-color: var(--mc-ok-line); color: var(--mc-ok-ink); }
+.mi-cuenta-calendar-day.tone-tardanza .mi-cuenta-day-pill { background: var(--mc-tard-bg); border-color: var(--mc-tard-line); color: var(--mc-tard-ink); }
+.mi-cuenta-calendar-day.tone-falta .mi-cuenta-day-pill { background: var(--mc-falta-bg); border-color: var(--mc-falta-line); color: var(--mc-falta-ink); }
+.mi-cuenta-calendar-day.tone-descanso .mi-cuenta-day-pill { background: var(--mc-desc-bg); border-color: var(--mc-desc-line); color: var(--mc-desc-ink); }
+.mi-cuenta-calendar-day.tone-vacaciones .mi-cuenta-day-pill { background: var(--mc-vac-bg); border-color: var(--mc-vac-line); color: var(--mc-vac-ink); }
+.mi-cuenta-calendar-day.tone-permiso .mi-cuenta-day-pill { background: var(--mc-perm-bg); border-color: var(--mc-perm-line); color: var(--mc-perm-ink); }
+.mi-cuenta-calendar-day.tone-doblete .mi-cuenta-day-pill { background: var(--mc-dob-bg); border-color: var(--mc-dob-line); color: var(--mc-dob-ink); }
+.mi-cuenta-calendar-day.tone-apoyo .mi-cuenta-day-pill { background: var(--mc-apoyo-bg); border-color: var(--mc-apoyo-line); color: var(--mc-apoyo-ink); }
+.mi-cuenta-calendar-day.tone-incompleto .mi-cuenta-day-pill { background: var(--mc-incomp-bg); border-color: var(--mc-incomp-line); color: var(--mc-incomp-ink); }
+.mi-cuenta-calendar-day.tone-sinmarca .mi-cuenta-day-pill { background: var(--mc-sinmarca-bg); border-color: var(--mc-sinmarca-line); color: var(--mc-sinmarca-ink); }
+.mi-cuenta-calendar-day.futuro { border-style: dashed; background: #fffdf8; }
+.mi-cuenta-calendar-day.futuro .mi-cuenta-day-title { color: var(--mc-muted); }
+.mi-cuenta-calendar-day.futuro.tone-descanso { background: #faf6ec; border-color: var(--mc-desc-line); }
+.mi-cuenta-calendar-day.futuro.tone-vacaciones { border-color: var(--mc-vac-line); background: #fbf9ff; }
+.mi-cuenta-calendar-day.futuro.tone-permiso { border-color: var(--mc-perm-line); background: #f7fcff; }
+.mi-cuenta-calendar-day.futuro.tone-apoyo { border-color: var(--mc-apoyo-line); background: #f6fdfc; }
+.mi-cuenta-calendar-day.futuro.tone-doblete { border-color: var(--mc-dob-line); background: #fffaf6; }
+.mi-cuenta-calendar-day.hoy .mi-cuenta-day-head .ui-icon { color: var(--mc-gold-strong); }
+.mi-cuenta-calendar-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--mc-line);
+}
+.mi-cuenta-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--mc-muted);
+    font-size: 10.5px;
+    font-weight: 600;
+}
+.mi-cuenta-legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1px solid transparent;
+    display: inline-block;
+}
+.mi-cuenta-legend-dot.tone-ok { background: var(--mc-ok-bg); border-color: var(--mc-ok-line); }
+.mi-cuenta-legend-dot.tone-tardanza { background: var(--mc-tard-bg); border-color: var(--mc-tard-line); }
+.mi-cuenta-legend-dot.tone-falta { background: var(--mc-falta-bg); border-color: var(--mc-falta-line); }
+.mi-cuenta-legend-dot.tone-descanso { background: var(--mc-desc-bg); border-color: var(--mc-desc-line); }
+.mi-cuenta-legend-dot.tone-vacaciones { background: var(--mc-vac-bg); border-color: var(--mc-vac-line); }
+.mi-cuenta-legend-dot.tone-permiso { background: var(--mc-perm-bg); border-color: var(--mc-perm-line); }
+.mi-cuenta-legend-dot.tone-apoyo { background: var(--mc-apoyo-bg); border-color: var(--mc-apoyo-line); }
+.mi-cuenta-legend-dot.tone-doblete { background: var(--mc-dob-bg); border-color: var(--mc-dob-line); }
+.mi-cuenta-legend-dot.tone-futuro { background: #fffdf8; border: 1px dashed var(--mc-muted); }
+
+/* Responsivo */
+@media (max-width: 880px) {
+    .mi-cuenta-grid { grid-template-columns: 1fr; }
+    .mi-cuenta-details { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+    .mi-cuenta-head { padding: 14px 16px; }
+    .mi-cuenta-card { padding: 14px 14px; }
+    .mi-cuenta-kpis { grid-template-columns: 1fr; }
+    .mi-cuenta-calendar-grid { gap: 4px; }
+    .mi-cuenta-calendar-day { min-height: 72px; padding: 5px; border-radius: 8px; }
+    .mi-cuenta-day-title { font-size: 10px; }
+    .mi-cuenta-period-nav h4 { min-width: 96px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .mi-cuenta-btn-gold, .mi-cuenta-btn-dark, .mi-cuenta-modes button, .mi-cuenta-period-nav button { transition: none; transform: none; }
+}

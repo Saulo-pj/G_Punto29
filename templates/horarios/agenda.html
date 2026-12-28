@@ -3,6 +3,62 @@
 {% block title %}Gestión de Personal y Horarios{% endblock %}
 {% block content %}
 <style>
+    .agenda-integrated .worker-modal { width: min(980px, 96vw); max-width: 980px; max-height: 92vh; display: flex; flex-direction: column; }
+    .agenda-integrated .worker-modal .modal-header { position: sticky; top: 0; z-index: 4; padding: 14px 18px; flex: 0 0 auto; }
+    .agenda-integrated .worker-modal .modal-header p { margin: 2px 0 0; }
+    .agenda-integrated .worker-modal #workerForm { min-height: 0; display: flex; flex: 1; flex-direction: column; }
+    .agenda-integrated .worker-modal-tabs { position: sticky; top: 68px; z-index: 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 8px 18px 0; background: var(--p29-surface); border-bottom: 1px solid var(--p29-border); }
+    .agenda-integrated .worker-modal-tab { height: 40px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--p29-muted); display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; font-weight: 700; transition: all 150ms ease; }
+    .agenda-integrated .worker-modal-tab.active { color: var(--p29-ink); border-bottom-color: var(--p29-ink); background: var(--p29-surface-alt); }
+    .agenda-integrated .worker-modal-tabs:has(.worker-modal-tab.is-hidden) { grid-template-columns: 1fr; }
+    .agenda-integrated .worker-modal .modal-body { padding: 12px 18px 14px; min-height: 0; flex: 1; overflow-y: auto; }
+    .agenda-integrated .worker-tab-panel { display: none; animation: workerTabIn 150ms ease-out; }
+    .agenda-integrated .worker-tab-panel.active { display: block; }
+    @keyframes workerTabIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+    .agenda-integrated .worker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+    .agenda-integrated .worker-grid .full-width { grid-column: 1 / -1; }
+    .agenda-integrated .worker-grid .span-2 { grid-column: span 2; }
+    .agenda-integrated .worker-grid .form-group { margin: 0; }
+    .agenda-integrated .worker-grid label { min-height: 18px; margin-bottom: 4px; font-size: 12px; }
+    .agenda-integrated .worker-grid input:not([type="checkbox"]):not([type="radio"]),
+    .agenda-integrated .worker-grid select { height: 36px; min-height: 36px; padding: 7px 9px; font-size: 13px; }
+    .agenda-integrated .worker-form-section { margin: 0 0 12px; padding: 0 0 12px; border: 0; border-bottom: 1px solid var(--p29-border); }
+    .agenda-integrated .worker-form-section:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+    .agenda-integrated .worker-form-section h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font-size: 14px; }
+    .agenda-integrated .worker-other-cargos { display: flex; flex-wrap: wrap; gap: 8px; min-height: 36px; align-items: center; padding: 2px 0; }
+    .agenda-integrated .worker-grid label.worker-cargo-chip,
+    .agenda-integrated .worker-cargo-chip { position: relative; display: inline-flex; align-items: center; gap: 8px; height: auto; min-height: 34px; margin: 0; padding: 7px 14px; border: 1px solid #d9d0be; border-radius: 999px; background: #f4eee1; color: #333333; cursor: pointer; font-size: 12px; font-weight: 500; line-height: 1.2; white-space: nowrap; user-select: none; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+    .agenda-integrated .worker-grid label.worker-cargo-chip:hover,
+    .agenda-integrated .worker-cargo-chip:hover { border-color: #e5c77f; background: #efe6d2; }
+    .agenda-integrated .worker-grid label.worker-cargo-chip:has(input:focus-visible),
+    .agenda-integrated .worker-cargo-chip:has(input:focus-visible) { outline: 2px solid #e5c77f; outline-offset: 2px; }
+    .agenda-integrated .worker-grid label.worker-cargo-chip:has(input:checked),
+    .agenda-integrated .worker-cargo-chip:has(input:checked),
+    .agenda-integrated .worker-grid label.worker-cargo-chip.active,
+    .agenda-integrated .worker-cargo-chip.active { border-color: #c9a24b; background: #e5c77f; color: #333333; font-weight: 700; }
+    .agenda-integrated .worker-grid label.worker-cargo-chip:has(input:checked)::before,
+    .agenda-integrated .worker-cargo-chip:has(input:checked)::before,
+    .agenda-integrated .worker-grid label.worker-cargo-chip.active::before,
+    .agenda-integrated .worker-cargo-chip.active::before { content: "✓"; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; line-height: 1; color: #333333; }
+    .agenda-integrated .worker-grid .worker-cargo-chip > input[type="checkbox"],
+    .agenda-integrated .worker-cargo-chip > input[type="checkbox"] { position: absolute; opacity: 0; width: 1px; height: 1px; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; pointer-events: none; }
+    .agenda-integrated .worker-edit-notice { display: none; margin: 0 18px 8px; padding: 7px 10px; border-radius: 8px; background: var(--p29-surface-alt); color: var(--p29-muted); font-size: 12px; }
+    .agenda-integrated .worker-edit-notice.active { display: block; }
+    .agenda-integrated .worker-modal .modal-footer { position: sticky; bottom: 0; z-index: 4; margin: 0; padding: 10px 18px; background: var(--p29-surface); border-top: 1px solid var(--p29-border); }
+    .agenda-integrated .worker-modal [disabled], .agenda-integrated .worker-modal [readonly] { cursor: not-allowed; opacity: 0.72; }
+    @media (max-width: 768px) {
+        .agenda-integrated .worker-modal { width: 100vw; height: 100vh; max-height: 100vh; border-radius: 0; }
+        .agenda-integrated .worker-modal-tabs { top: 64px; grid-template-columns: 1fr; gap: 0; }
+        .agenda-integrated .worker-modal-tab { height: 38px; }
+        .agenda-integrated .worker-modal-tab[data-worker-tab="sensitive"].is-hidden + .worker-modal-tab,
+        .agenda-integrated .worker-modal-tabs:has(.worker-modal-tab.is-hidden) { grid-template-columns: 1fr; }
+        .agenda-integrated .worker-grid { grid-template-columns: 1fr; gap: 8px; }
+        .agenda-integrated .worker-grid .span-2,
+        .agenda-integrated .worker-grid .full-width { grid-column: 1; }
+        .agenda-integrated .worker-modal .modal-body { padding: 10px 12px; }
+        .agenda-integrated .worker-modal .modal-header,
+        .agenda-integrated .worker-modal .modal-footer { padding-left: 12px; padding-right: 12px; }
+    }
     .panel:has(.agenda-integrated) { padding: 16px; }
     .agenda-integrated .app-container { display: block; min-height: 0; }
     .agenda-integrated .main-content { min-height: 0; margin: 0; }
@@ -131,8 +187,7 @@
     .agenda-integrated .agenda-nav-toggle .arrow-open { display: none; }
     .agenda-integrated .agenda-nav-toggle.is-open .arrow-closed { display: none; }
     .agenda-integrated .agenda-nav-toggle.is-open .arrow-open { display: inline; }
-    .agenda-integrated.agenda-restricted #section-sedes,
-    .agenda-integrated.agenda-restricted #section-turnos { display: none !important; }
+    .agenda-integrated.agenda-restricted #section-sedes { display: none !important; }
     @media (max-width: 900px) {
         .sidebar.is-open { transform: translateX(0) !important; }
         .panel:has(.agenda-integrated) { padding: 16px; }
@@ -158,13 +213,94 @@
         .agenda-integrated .week-table-header,
         .agenda-integrated .week-worker-row { grid-template-columns: 210px repeat(7, minmax(138px, 1fr)); }
     }
+
+    /* Turnos y horarios: panel y modal Punto 29 */
+    .is-hidden { display: none !important; }
+    .shift-readonly-notice { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid rgba(229, 199, 127, 0.6); border-radius: 10px; background: #F4EEE1; color: #666666; font-size: 12px; font-weight: 600; }
+    .shift-config-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+    .shift-config-card { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 16px; background: #ffffff; border: 1px solid rgba(51, 51, 51, 0.12); border-radius: 14px; box-shadow: 0 4px 14px rgba(51, 51, 51, 0.05); transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; overflow: hidden; }
+    .shift-config-card:hover { transform: translateY(-2px); border-color: rgba(229, 199, 127, 0.95); box-shadow: 0 10px 24px rgba(51, 51, 51, 0.10); }
+    .shift-config-card::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 4px; background: #E5C77F; }
+    .shift-config-card.is-night::before { background: #333333; }
+    .shift-config-card.is-inactive { background: #faf8f3; opacity: 0.88; }
+    .shift-config-card.is-inactive::before { background: #b9b3a7; }
+    .shift-card-top { display: flex; align-items: flex-start; gap: 10px; }
+    .shift-card-icon { flex: 0 0 38px; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font-size: 15px; }
+    .shift-card-icon.is-day { background: #F4EEE1; color: #333333; border: 1px solid rgba(229, 199, 127, 0.65); }
+    .shift-card-icon.is-night { background: #333333; color: #F4EEE1; }
+    .shift-card-copy { flex: 1; min-width: 0; }
+    .shift-card-copy h3 { margin: 0; color: #333333; font-size: 15px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+    .shift-card-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .shift-block-tag, .shift-kind-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 1.2; }
+    .shift-block-tag.is-day { background: #F4EEE1; color: #333333; border: 1px solid rgba(229, 199, 127, 0.75); }
+    .shift-block-tag.is-night { background: #333333; color: #F4EEE1; }
+    .shift-kind-tag { background: #f3f1ec; color: #666666; border: 1px solid rgba(51, 51, 51, 0.10); }
+    .shift-config-card .status-badge.active { background: rgba(229, 199, 127, 0.25); color: #333333; border: 1px solid rgba(229, 199, 127, 0.8); }
+    .shift-config-card .status-badge.inactive { background: #eceae5; color: #666666; }
+    .shift-card-schedule { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: 10px; background: #F4EEE1; border: 1px solid rgba(229, 199, 127, 0.45); }
+    .shift-card-hours { display: flex; align-items: center; gap: 7px; color: #333333; font-size: 14px; }
+    .shift-card-hours i { color: #666666; }
+    .shift-card-hours strong { font-weight: 700; letter-spacing: 0.02em; }
+    .shift-duration-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: #ffffff; border: 1px solid rgba(51, 51, 51, 0.10); color: #666666; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .shift-card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+    .shift-card-actions .btn { font-size: 11px; box-shadow: none; }
+    .shift-card-actions .btn-secondary { background: #ffffff; border: 1px solid rgba(51, 51, 51, 0.16); color: #333333; }
+    .shift-card-actions .btn-secondary:hover { background: #F4EEE1; border-color: #E5C77F; }
+    .btn-shift-deactivate { background: #ffffff !important; border: 1px solid rgba(51, 51, 51, 0.22) !important; color: #666666 !important; }
+    .btn-shift-deactivate:hover { background: #333333 !important; color: #F4EEE1 !important; border-color: #333333 !important; }
+    .btn-shift-activate { background: #333333 !important; border: 1px solid #333333 !important; color: #F4EEE1 !important; }
+    .btn-shift-activate:hover { background: #E5C77F !important; border-color: #E5C77F !important; color: #333333 !important; }
+    .shift-action-readonly { display: inline-flex; align-items: center; gap: 6px; color: #666666; font-size: 11px; font-weight: 600; margin-top: auto; }
+    .shift-empty-state { grid-column: 1 / -1; display: grid; justify-items: center; gap: 6px; padding: 30px 16px; border: 1px dashed rgba(229, 199, 127, 0.9); border-radius: 14px; background: #F4EEE1; color: #666666; text-align: center; font-size: 12px; }
+    .shift-empty-state i { font-size: 22px; color: #E5C77F; }
+    .shift-empty-state strong { color: #333333; font-size: 14px; }
+
+    /* Modal de turno: se monta en body, fuera de .agenda-integrated */
+    .shift-modal { max-width: 560px !important; border-radius: 16px; border: 1px solid rgba(229, 199, 127, 0.65); background: #ffffff; color: #333333; overflow: hidden; }
+    .shift-modal .modal-header { padding: 18px 20px; border-bottom: 1px solid rgba(51, 51, 51, 0.10); background: #F4EEE1; }
+    .shift-modal .modal-header h2 { margin: 0; color: #333333; font-size: 17px; font-weight: 700; }
+    .shift-modal .modal-header p { margin: 4px 0 0; color: #666666; font-size: 11px; }
+    .shift-modal .modal-close { width: 32px; height: 32px; border-radius: 9px; background: #ffffff; color: #333333; border: 1px solid rgba(51, 51, 51, 0.12); }
+    .shift-modal .modal-close:hover { background: #333333; color: #F4EEE1; }
+    .shift-modal .modal-body { padding: 18px 20px; }
+    .shift-modal .modal-footer { padding: 12px 20px; gap: 10px; border-top: 1px solid rgba(51, 51, 51, 0.10); background: #ffffff; }
+    .shift-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .shift-form .shift-form-grid label { margin: 0; display: grid; gap: 6px; color: #666666; font-size: 11px; font-weight: 700; }
+    .shift-form .shift-form-grid .shift-field-full { grid-column: 1 / -1; }
+    .shift-form .shift-form-grid input[type="text"], .shift-form .shift-form-grid input[type="time"], .shift-form .shift-form-grid select { width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid rgba(51, 51, 51, 0.16); border-radius: 9px; background: #ffffff; color: #333333; font-size: 13px; font-weight: 600; box-sizing: border-box; }
+    .shift-form .shift-form-grid input:focus, .shift-form .shift-form-grid select:focus { outline: none; border-color: #E5C77F; box-shadow: 0 0 0 3px rgba(229, 199, 127, 0.25); }
+    .shift-form .shift-check-field { display: flex !important; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid rgba(51, 51, 51, 0.10); border-radius: 10px; background: #F4EEE1; }
+    .shift-form .shift-check-field input[type="checkbox"] { width: 16px; height: 16px; min-width: 16px; margin: 0; padding: 0; accent-color: #333333; }
+    .shift-form .shift-check-field span { display: grid; gap: 2px; }
+    .shift-form .shift-check-field strong { color: #333333; font-size: 12px; }
+    .shift-form .shift-check-field small { color: #666666; font-size: 10px; font-weight: 500; }
+    .shift-duration-preview { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 9px 12px; border-radius: 10px; background: #ffffff; border: 1px dashed rgba(229, 199, 127, 0.9); color: #666666; font-size: 12px; }
+    .shift-duration-preview strong { color: #333333; }
+    .shift-form-error { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 11px; font-weight: 600; }
+    .shift-form-error[hidden] { display: none !important; }
+    .shift-modal .btn { border: none; border-radius: 9px; padding: 9px 15px; font-size: 12px; font-weight: 700; box-shadow: none; }
+    .shift-modal .btn-secondary { background: #ffffff; border: 1px solid rgba(51, 51, 51, 0.16); color: #333333; }
+    .shift-modal .btn-secondary:hover { background: #F4EEE1; border-color: #E5C77F; }
+    .shift-modal .btn-primary { background: #333333; border: 1px solid #333333; color: #F4EEE1; }
+    .shift-modal .btn-primary:hover { background: #E5C77F; border-color: #E5C77F; color: #333333; transform: translateY(-1px); }
+    @media (max-width: 900px) {
+        .shift-config-grid { grid-template-columns: 1fr; }
+        .shift-form-grid { grid-template-columns: 1fr; }
+        .shift-form .shift-form-grid .shift-field-full { grid-column: auto; }
+    }
 </style>
 
 <!-- CSS PRINCIPAL -->
-    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/calendario.css') }}">
-    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/responsive.css') }}">
+    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/style.css') }}?v=20261228-asistencia-v1">
+    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/calendario.css') }}?v=20261227-ui-v6">
+    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/responsive.css') }}?v=20261228-asistencia-v1">
+    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/dialogos.css') }}?v=20261228-personal-foto-v1">
 
+    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/agenda-matriz.css') }}?v=20261228-turnos-v1">
+    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/fechas-especiales.css') }}?v=20261227-ui-v13">
+    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/custom-select.css') }}?v=20261227-ui-v10">
+    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/dashboard.css') }}"?v=20261228-dashboard-v2">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/role-cargo-modal.css') }}">
     <!-- ICONOS -->
     <link
         rel="stylesheet"
@@ -172,25 +308,37 @@
     >
     <script src="{{ url_for('horarios_asset', filename='data/datos.js') }}"></script>
 
-<script src="{{ url_for('horarios_asset', filename='js/storage.js') }}"></script>
+<script src="{{ url_for('horarios_asset', filename='js/dialogos.js') }}?v=20261227-personal-v2"></script>
+<script src="{{ url_for('horarios_asset', filename='js/storage.js') }}?v=20261228-turnos-v1"></script>
 
-<script src="{{ url_for('horarios_asset', filename='js/trabajadores.js') }}"></script>
+<script src="{{ url_for('horarios_asset', filename='js/trabajadores.js') }}?v=20261227-ui-v6"></script>
 
 <script src="{{ url_for('horarios_asset', filename='js/permisos.js') }}"></script>
 
 <script src="{{ url_for('horarios_asset', filename='js/asistencia.js') }}"></script>
 
-<script src="{{ url_for('horarios_asset', filename='js/horarios.js') }}"></script>
+<script src="{{ url_for('horarios_asset', filename='js/horarios.js') }}?v=20261228-turnos-v1"></script>
 
-<script src="{{ url_for('horarios_asset', filename='js/calendario.js') }}"></script>
+<script src="{{ url_for('horarios_asset', filename='js/calendario.js') }}?v=20261228-turnos-v1"></script>
 
-<script src="{{ url_for('horarios_asset', filename='js/reportes.js') }}"></script>
+<script src="{{ url_for('horarios_asset', filename='js/reportes.js') }}?v=20261228-asistencia-v1"></script>
 
-    <script src="{{ url_for('horarios_asset', filename='js/app.js') }}"></script>
-
+<script src="{{ url_for('static', filename='js/role-cargo-modal.js') }}"></script>
+<script src="{{ url_for('horarios_asset', filename='js/custom-select.js') }}?v=20261227-ui-v13"></script>
+<script src="{{ url_for('horarios_asset', filename='js/fechas-especiales.js') }}?v=20261227-ui-v13"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/horarios-asignaciones.css') }}?v=20261228-asignaciones-v3">
+<script src="{{ url_for('static', filename='js/horarios-asignaciones.js') }}?v=20261228-asignaciones-v3"></script>
+<script src="{{ url_for('horarios_asset', filename='js/app.js') }}"?v=20261228-dashboard-v2"></script>
+<script src="{{ url_for('horarios_asset', filename='js/agenda-matriz.js') }}?v=20261228-turnos-v1"></script>
+<link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/personal-perfil.css') }}?v=20261228-personal-foto-v2">
+<link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/solicitudes.css') }}?v=20261228-solicitudes-v3">
+<link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/cubrir-falta.css') }}?v=20261228-cobertura-v1">
+<script src="{{ url_for('horarios_asset', filename='js/personal-perfil.js') }}?v=20261228-personal-foto-v2"></script>
+<script src="{{ url_for('horarios_asset', filename='js/cubrir-falta.js') }}?v=20261228-cobertura-v1"></script>
 <div class="agenda-integrated">
 <script>
     window.AGENDA_SCOPE = {
+        userId: {{ current_user.id_usuario|tojson }},
         role: {{ agenda_role|tojson }},
         sedeId: {{ agenda_sede_id|tojson }},
         turnoId: {{ agenda_turno_id|tojson }}
@@ -219,8 +367,8 @@
             </div>
 
             <div class="logo-text">
-                <h2>HorarioPro</h2>
-                <span>Organizador de personal</span>
+                <h2>Personal y Horarios</h2>
+                <span>Gestión del personal</span>
             </div>
 
         </div>
@@ -267,6 +415,15 @@
                 <span>Asistencia</span>
             </button>
 
+            <button
+                class="menu-item"
+                data-section="solicitudes"
+            >
+                <i class="fa-solid fa-inbox"></i>
+                <span>Solicitudes</span>
+                <span class="request-count" id="requestCount">0</span>
+            </button>
+
 
             <p class="menu-title">
                 CONFIGURACIÓN
@@ -279,6 +436,15 @@
             >
                 <i class="fa-solid fa-briefcase"></i>
                 <span>Cargos y áreas</span>
+            </button>
+
+
+            <button
+                class="menu-item"
+                data-section="turnos"
+            >
+                <i class="fa-solid fa-clock"></i>
+                <span>Turnos y horarios</span>
             </button>
 
 
@@ -404,34 +570,41 @@
 
             <section
                 id="section-dashboard"
-                class="page-section active"
+                class="page-section active dash-dashboard"
             >
 
                 <!-- ENCABEZADO -->
 
-                <div class="section-header">
+                <div class="dash-header">
 
-                    <div>
+                    <div class="dash-header-copy">
 
-                        <h2>
-                            Resumen general
-                        </h2>
+                        <h2>Resumen general</h2>
 
-                        <p>
-                            Estado del personal y planificación actual
-                        </p>
+                        <p>Estado del personal, asistencia del día y planificación de sedes.</p>
 
                     </div>
 
 
-                    <div class="section-actions">
+                    <div class="dash-header-actions">
 
                         <button
-                            class="btn btn-primary"
+                            class="dash-btn dash-btn-primary"
                             id="btnNewWorker"
+                            type="button"
+                            data-no-action-icon
                         >
-                            <i class="fa-solid fa-user-plus"></i>
-                            Nuevo trabajador
+                            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                            Agregar trabajador
+                        </button>
+
+                        <button
+                            class="dash-btn dash-btn-outline"
+                            id="btnExportDashboard"
+                            type="button"
+                        >
+                            <i class="fa-solid fa-chart-column" aria-hidden="true"></i>
+                            Exportar resumen
                         </button>
 
                     </div>
@@ -439,560 +612,200 @@
                 </div>
 
 
-                <!-- TARJETAS -->
+                <!-- BLOQUE 1: TARJETAS MÉTRICAS -->
 
-                <div class="stats-grid">
+                <div class="dash-metrics-grid">
 
-
-                    <!-- TRABAJADORES -->
-
-                    <div class="stat-card">
-
-                        <div class="stat-icon blue">
-                            <i class="fa-solid fa-users"></i>
+                    <!-- TRABAJADORES ACTIVOS -->
+                    <article class="dash-metric-card dash-tone-blue">
+                        <div class="dash-metric-head">
+                            <span class="dash-metric-icon"><i class="fa-solid fa-users" aria-hidden="true"></i></span>
+                            <span class="dash-badge is-green" id="statWorkersBadge">—</span>
                         </div>
-
-                        <div class="stat-information">
-
-                            <span>
-                                Trabajadores activos
-                            </span>
-
-                            <strong id="statWorkers">
-                                35
-                            </strong>
-
-                            <small class="positive">
-                                <i class="fa-solid fa-arrow-up"></i>
-                                Personal registrado
-                            </small>
-
-                        </div>
-
-                    </div>
-
+                        <span class="dash-metric-label">Trabajadores activos</span>
+                        <strong class="dash-metric-value" id="statWorkers">0</strong>
+                        <span class="dash-metric-sub" id="statWorkersSub">—</span>
+                        <div class="dash-metric-names" id="statWorkersNames"></div>
+                    </article>
 
                     <!-- TURNO DÍA -->
-
-                    <div class="stat-card">
-
-                        <div class="stat-icon orange">
-                            <i class="fa-solid fa-sun"></i>
+                    <article class="dash-metric-card dash-tone-gold">
+                        <div class="dash-metric-head">
+                            <span class="dash-metric-icon"><i class="fa-solid fa-sun" aria-hidden="true"></i></span>
+                            <span class="dash-badge is-green" id="statDayBadge">—</span>
                         </div>
-
-                        <div class="stat-information">
-
-                            <span>
-                                Turno día
-                            </span>
-
-                            <strong id="statDay">
-                                20
-                            </strong>
-
-                            <small>
-                                Trabajadores programados
-                            </small>
-
-                        </div>
-
-                    </div>
-
+                        <span class="dash-metric-label">Turno día</span>
+                        <strong class="dash-metric-value" id="statDay">0</strong>
+                        <span class="dash-metric-sub" id="statDaySub">—</span>
+                        <div class="dash-metric-names" id="statDayNames"></div>
+                    </article>
 
                     <!-- TURNO NOCHE -->
-
-                    <div class="stat-card">
-
-                        <div class="stat-icon purple">
-                            <i class="fa-solid fa-moon"></i>
+                    <article class="dash-metric-card dash-tone-night">
+                        <div class="dash-metric-head">
+                            <span class="dash-metric-icon"><i class="fa-solid fa-moon" aria-hidden="true"></i></span>
+                            <span class="dash-badge is-amber" id="statNightBadge">—</span>
                         </div>
+                        <span class="dash-metric-label">Turno noche</span>
+                        <strong class="dash-metric-value" id="statNight">0</strong>
+                        <span class="dash-metric-sub" id="statNightSub">—</span>
+                        <div class="dash-metric-names" id="statNightNames"></div>
+                    </article>
 
-                        <div class="stat-information">
-
-                            <span>
-                                Turno noche
-                            </span>
-
-                            <strong id="statNight">
-                                15
-                            </strong>
-
-                            <small>
-                                Trabajadores programados
-                            </small>
-
+                    <!-- DOBLETES / HORAS EXTRA -->
+                    <article class="dash-metric-card dash-tone-amber">
+                        <div class="dash-metric-head">
+                            <span class="dash-metric-icon"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i></span>
+                            <span class="dash-badge is-amber" id="statDoubleBadge">—</span>
                         </div>
+                        <span class="dash-metric-label">Dobletes / Horas extra</span>
+                        <strong class="dash-metric-value" id="statDouble">0</strong>
+                        <span class="dash-metric-sub" id="statDoubleSub">—</span>
+                        <div class="dash-metric-names" id="statDoubleNames"></div>
+                    </article>
 
-                    </div>
-
-
-                    <!-- DOBLETES -->
-
-                    <div class="stat-card">
-
-                        <div class="stat-icon red">
-                            <i class="fa-solid fa-repeat"></i>
+                    <!-- DESCANSOS HOY -->
+                    <article class="dash-metric-card dash-tone-slate">
+                        <div class="dash-metric-head">
+                            <span class="dash-metric-icon"><i class="fa-solid fa-bed" aria-hidden="true"></i></span>
                         </div>
+                        <span class="dash-metric-label">Descansos hoy</span>
+                        <strong class="dash-metric-value" id="statRest">0</strong>
+                        <span class="dash-metric-sub" id="statRestSub">—</span>
+                        <div class="dash-metric-names" id="statRestNames"></div>
+                    </article>
 
-                        <div class="stat-information">
-
-                            <span>
-                                Dobletes
-                            </span>
-
-                            <strong id="statDouble">
-                                4
-                            </strong>
-
-                            <small>
-                                Programados
-                            </small>
-
+                    <!-- PERMISOS / LICENCIAS -->
+                    <article class="dash-metric-card dash-tone-violet">
+                        <div class="dash-metric-head">
+                            <span class="dash-metric-icon"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i></span>
                         </div>
+                        <span class="dash-metric-label">Permisos / Licencias</span>
+                        <strong class="dash-metric-value" id="statPermission">0</strong>
+                        <span class="dash-metric-sub" id="statPermissionSub">—</span>
+                        <div class="dash-metric-names" id="statPermissionNames"></div>
+                    </article>
 
-                    </div>
+                    <!-- FALTAS / ALERTAS -->
+                    <article class="dash-metric-card dash-tone-red">
+                        <div class="dash-metric-head">
+                            <span class="dash-metric-icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>
+                            <span class="dash-badge is-red" id="statAbsenceBadge">—</span>
+                        </div>
+                        <span class="dash-metric-label">Faltas / Alertas</span>
+                        <strong class="dash-metric-value" id="statAbsence">0</strong>
+                        <span class="dash-metric-sub" id="statAbsenceSub">—</span>
+                        <div class="dash-metric-names" id="statAbsenceNames"></div>
+                    </article>
+
+                    <!-- VACACIONES ACTIVAS -->
+                    <article class="dash-metric-card dash-tone-green">
+                        <div class="dash-metric-head">
+                            <span class="dash-metric-icon"><i class="fa-solid fa-umbrella-beach" aria-hidden="true"></i></span>
+                        </div>
+                        <span class="dash-metric-label">Vacaciones activas</span>
+                        <strong class="dash-metric-value" id="statVacation">0</strong>
+                        <span class="dash-metric-sub" id="statVacationSub">—</span>
+                        <div class="dash-metric-names" id="statVacationNames"></div>
+                    </article>
 
                 </div>
 
 
-                <!-- SEGUNDA FILA -->
+                <!-- BLOQUE 2: TRES COLUMNAS DE ANÁLISIS Y OPERACIÓN -->
 
-                <div class="stats-grid secondary-stats">
+                <div class="dash-main-grid">
 
-
-                    <!-- DESCANSOS -->
-
-                    <div class="mini-stat-card">
-
-                        <div class="mini-stat-icon gray">
-                            <i class="fa-solid fa-bed"></i>
-                        </div>
-
-                        <div>
-
-                            <span>
-                                Descansos hoy
-                            </span>
-
-                            <strong id="statRest">
-                                7
-                            </strong>
-
-                        </div>
-
-                    </div>
-
-
-                    <!-- PERMISOS -->
-
-                    <div class="mini-stat-card">
-
-                        <div class="mini-stat-icon yellow">
-                            <i class="fa-solid fa-file-circle-exclamation"></i>
-                        </div>
-
-                        <div>
-
-                            <span>
-                                Permisos
-                            </span>
-
-                            <strong id="statPermission">
-                                2
-                            </strong>
-
-                        </div>
-
-                    </div>
-
-
-                    <!-- FALTAS -->
-
-                    <div class="mini-stat-card">
-
-                        <div class="mini-stat-icon red">
-                            <i class="fa-solid fa-user-xmark"></i>
-                        </div>
-
-                        <div>
-
-                            <span>
-                                Faltas
-                            </span>
-
-                            <strong id="statAbsence">
-                                1
-                            </strong>
-
-                        </div>
-
-                    </div>
-
-
-                    <!-- VACACIONES -->
-
-                    <div class="mini-stat-card">
-
-                        <div class="mini-stat-icon green">
-                            <i class="fa-solid fa-umbrella-beach"></i>
-                        </div>
-
-                        <div>
-
-                            <span>
-                                Vacaciones
-                            </span>
-
-                            <strong id="statVacation">
-                                3
-                            </strong>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-                <!-- DASHBOARD INFERIOR -->
-
-                <div class="dashboard-grid">
-
-
-                    <!-- PERSONAL POR SEDE -->
-
-                    <div class="dashboard-card">
-
-                        <div class="card-header">
-
+                    <!-- COLUMNA 1: PERSONAL POR SEDE -->
+                    <section class="dash-card dash-sites-card" aria-labelledby="dashSitesTitle">
+                        <div class="dash-card-head">
                             <div>
-
-                                <h3>
-                                    Personal por sede
-                                </h3>
-
-                                <span>
-                                    Distribución actual
-                                </span>
-
+                                <h3 id="dashSitesTitle">Personal por sede</h3>
+                                <p>Distribución actual del personal activo</p>
                             </div>
-
-                            <button class="more-button">
-                                <i class="fa-solid fa-ellipsis"></i>
-                            </button>
-
                         </div>
+                        <div class="dash-site-list" id="dashboardLocations"></div>
+                        <div class="dash-card-footer" id="dashboardSitesFooter">Total hoy: —</div>
+                    </section>
 
 
-                        <div class="location-list" id="dashboardLocations">
-
-
-                            <div class="location-item">
-
-                                <div class="location-information">
-
-                                    <div class="location-icon">
-                                        <i class="fa-solid fa-building"></i>
-                                    </div>
-
-                                    <div>
-
-                                        <strong>
-                                            Sede 20
-                                        </strong>
-
-                                        <span>
-                                            23 trabajadores
-                                        </span>
-
-                                    </div>
-
-                                </div>
-
-                                <strong>
-                                    66%
-                                </strong>
-
-                            </div>
-
-
-                            <div class="progress-bar">
-
-                                <div
-                                    class="progress blue-progress"
-                                    style="width:66%"
-                                ></div>
-
-                            </div>
-
-
-                            <div class="location-item">
-
-                                <div class="location-information">
-
-                                    <div class="location-icon">
-                                        <i class="fa-solid fa-building"></i>
-                                    </div>
-
-                                    <div>
-
-                                        <strong>
-                                            Sede 17
-                                        </strong>
-
-                                        <span>
-                                            12 trabajadores
-                                        </span>
-
-                                    </div>
-
-                                </div>
-
-                                <strong>
-                                    34%
-                                </strong>
-
-                            </div>
-
-
-                            <div class="progress-bar">
-
-                                <div
-                                    class="progress orange-progress"
-                                    style="width:34%"
-                                ></div>
-
-                            </div>
-
-                        </div>
-
-                    </div>
-
-
-                    <!-- ACTIVIDAD -->
-
-                    <div class="dashboard-card">
-
-                        <div class="card-header">
-
+                    <!-- COLUMNA 2: ESTADO DE ASISTENCIA HOY -->
+                    <section class="dash-card dash-attendance-card" aria-labelledby="dashAttendanceTitle">
+                        <div class="dash-card-head">
                             <div>
-
-                                <h3>
-                                    Actividad reciente
-                                </h3>
-
-                                <span>
-                                    Últimos cambios
-                                </span>
-
+                                <h3 id="dashAttendanceTitle">Estado de asistencia hoy</h3>
+                                <p>Monitoreo del personal en tiempo real</p>
                             </div>
-
+                            <span class="dash-live-pill"><i class="fa-solid fa-circle" aria-hidden="true"></i>Tiempo real</span>
                         </div>
 
-
-                        <div class="activity-list" id="dashboardActivity">
-
-
-                            <div class="activity-item">
-
-                                <div class="activity-icon blue">
-                                    <i class="fa-solid fa-user-plus"></i>
-                                </div>
-
-                                <div>
-
-                                    <strong>
-                                        Nuevo trabajador
-                                    </strong>
-
-                                    <span>
-                                        Se registró Carlos López
-                                    </span>
-
-                                    <small>
-                                        Hace 10 minutos
-                                    </small>
-
-                                </div>
-
+                        <div class="dash-donut-wrap" id="dashAttendanceDonut" role="img" aria-label="Asistencia de hoy">
+                            <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+                                <circle class="dash-donut-track" cx="60" cy="60" r="50"></circle>
+                                <g id="dashDonutSegments" class="dash-donut-segments"></g>
+                            </svg>
+                            <div class="dash-donut-center">
+                                <span class="dash-donut-pct" id="dashAttendancePct">0%</span>
+                                <span class="dash-donut-label">Asistencia hoy</span>
+                                <span class="dash-donut-detail" id="dashAttendanceDetail">0 de 0</span>
                             </div>
-
-
-                            <div class="activity-item">
-
-                                <div class="activity-icon orange">
-                                    <i class="fa-solid fa-right-left"></i>
-                                </div>
-
-                                <div>
-
-                                    <strong>
-                                        Cambio de sede
-                                    </strong>
-
-                                    <span>
-                                        Ana Torres → Sede 17
-                                    </span>
-
-                                    <small>
-                                        Hace 35 minutos
-                                    </small>
-
-                                </div>
-
-                            </div>
-
-
-                            <div class="activity-item">
-
-                                <div class="activity-icon purple">
-                                    <i class="fa-solid fa-repeat"></i>
-                                </div>
-
-                                <div>
-
-                                    <strong>
-                                        Nuevo doblete
-                                    </strong>
-
-                                    <span>
-                                        Juan Pérez — Día + Noche
-                                    </span>
-
-                                    <small>
-                                        Hace 1 hora
-                                    </small>
-
-                                </div>
-
-                            </div>
-
-
+                            <div class="dash-donut-tooltip" id="dashDonutTooltip" role="status" aria-live="polite"></div>
                         </div>
 
-                    </div>
+                        <div class="dash-states-list" id="dashAttendanceStates"></div>
+
+                        <button class="dash-support-link" id="dashSupportLink" type="button">
+                            <span id="dashSupportText">0 Apoyos solicitados · 0 Pendientes</span>
+                            <span class="dash-arrow" aria-hidden="true">›</span>
+                        </button>
+                    </section>
+
+
+                    <!-- COLUMNA 3: ACTIVIDAD RECIENTE Y SOLICITUDES -->
+                    <section class="dash-card dash-activity-card dash-pending-card" aria-labelledby="dashActivityTitle">
+                        <div class="dash-card-head">
+                            <div>
+                                <h3 id="dashActivityTitle">Actividad reciente y solicitudes</h3>
+                                <p>Movimientos del equipo y pendientes de bandeja</p>
+                            </div>
+                        </div>
+
+                        <div class="dash-tabs" role="tablist" aria-label="Actividad y solicitudes">
+                            <button class="dash-tab active" type="button" role="tab" aria-selected="true" data-dash-tab="cambios">Últimos cambios</button>
+                            <button class="dash-tab" type="button" role="tab" aria-selected="false" data-dash-tab="pendientes">Pendientes <span class="dash-tab-count" id="dashPendingCount">0</span></button>
+                        </div>
+
+                        <div class="dash-activity-list" id="dashboardActivity" role="tabpanel"></div>
+                        <div class="dash-pending-list dash-is-hidden" id="dashPendingList" role="tabpanel"></div>
+
+                        <div class="dash-card-footer">
+                            <span id="dashActivityFooterNote">Actividad del sistema</span>
+                            <button class="dash-link-button" type="button" data-dash-goto="solicitudes">Ver solicitudes <span aria-hidden="true">›</span></button>
+                        </div>
+                    </section>
 
                 </div>
 
 
-                <!-- AGENDA RÁPIDA -->
+                <!-- BLOQUE 3: PLANIFICACIÓN SEMANAL -->
 
-                <div class="dashboard-card">
-
-                    <div class="card-header">
-
+                <section class="dash-card dash-week-card" aria-labelledby="dashWeekTitle">
+                    <div class="dash-card-head">
                         <div>
-
-                            <h3>
-                                Próximos días
-                            </h3>
-
-                            <span>
-                                Resumen de personal
-                            </span>
-
+                            <h3 id="dashWeekTitle">Planificación semanal</h3>
+                            <p id="dashboardWeekSubtitle">—</p>
                         </div>
-
-
                         <button
-                            class="btn btn-secondary"
+                            class="dash-btn dash-btn-outline dash-btn-small"
+                            type="button"
                             data-section-button="agenda"
                         >
-                            Ver agenda
+                            Ver agenda completa
                         </button>
-
                     </div>
 
-
-                    <div class="quick-calendar" id="dashboardQuickDays">
-
-                        <div class="quick-day">
-
-                            <span>
-                                LUN
-                            </span>
-
-                            <strong>
-                                17
-                            </strong>
-
-                            <small>
-                                24 trabajadores
-                            </small>
-
-                        </div>
-
-
-                        <div class="quick-day">
-
-                            <span>
-                                MAR
-                            </span>
-
-                            <strong>
-                                18
-                            </strong>
-
-                            <small>
-                                26 trabajadores
-                            </small>
-
-                        </div>
-
-
-                        <div class="quick-day active">
-
-                            <span>
-                                MIÉ
-                            </span>
-
-                            <strong>
-                                19
-                            </strong>
-
-                            <small>
-                                25 trabajadores
-                            </small>
-
-                        </div>
-
-
-                        <div class="quick-day">
-
-                            <span>
-                                JUE
-                            </span>
-
-                            <strong>
-                                20
-                            </strong>
-
-                            <small>
-                                27 trabajadores
-                            </small>
-
-                        </div>
-
-
-                        <div class="quick-day">
-
-                            <span>
-                                VIE
-                            </span>
-
-                            <strong>
-                                21
-                            </strong>
-
-                            <small>
-                                26 trabajadores
-                            </small>
-
-                        </div>
-
-                    </div>
-
-                </div>
+                    <div class="dash-week-grid" id="dashboardWeekGrid"></div>
+                </section>
 
             </section>
 
@@ -1039,6 +852,23 @@
                             Semanal
                         </button>
 
+                        <button
+                            class="btn btn-secondary"
+                            id="btnFortnightView"
+                        >
+                            <i class="fa-solid fa-calendar-week"></i>
+                            Quincenal
+                        </button>
+
+                        <button
+                            class="btn btn-secondary p29-sd-btn-star"
+                            id="btnSpecialDates"
+                            type="button"
+                        >
+                            <i class="fa-solid fa-star" aria-hidden="true"></i>
+                            Fechas especiales
+                        </button>
+
                     </div>
 
                 </div>
@@ -1049,41 +879,20 @@
                 <div class="filters-card">
 
                     <div class="filter-group">
-                        <label>Sede obligatoria</label>
+                        <label>Sede</label>
                         <select id="agendaSedeFilter" required></select>
                     </div>
 
                     <div class="filter-group agenda-shift-filter">
-                        <label>Turno obligatorio</label>
+                        <label>Turno</label>
                         <div class="shift-switch" role="group" aria-label="Turno de agenda">
-                            <button type="button" class="shift-switch-button active" data-agenda-turno="day" title="Turno día"><i class="fa-solid fa-sun"></i></button>
-                            <button type="button" class="shift-switch-button" data-agenda-turno="night" title="Turno noche"><i class="fa-solid fa-moon"></i></button>
+                            <button type="button" class="shift-switch-button active" data-agenda-turno="all" title="Ver ambos turnos" aria-pressed="true"><span>Todos</span></button>
+                            <button type="button" class="shift-switch-button" data-agenda-turno="day" title="Filtrar turno día / mañana (clic de nuevo para ver todos)" aria-pressed="false"><i class="fa-solid fa-sun" aria-hidden="true"></i><span>Día</span></button>
+                            <button type="button" class="shift-switch-button" data-agenda-turno="night" title="Filtrar turno noche (clic de nuevo para ver todos)" aria-pressed="false"><i class="fa-solid fa-moon" aria-hidden="true"></i><span>Noche</span></button>
                         </div>
                     </div>
 
-                    <div class="filter-group">
 
-                        <label>
-                            Sede
-                        </label>
-
-                        <select id="filterSede">
-
-                            <option value="all">
-                                Todas las sedes
-                            </option>
-
-                            <option value="sede20">
-                                Sede 20
-                            </option>
-
-                            <option value="sede17">
-                                Sede 17
-                            </option>
-
-                        </select>
-
-                    </div>
 
 
                     <div class="filter-group">
@@ -1103,29 +912,7 @@
                     </div>
 
 
-                    <div class="filter-group">
 
-                        <label>
-                            Turno
-                        </label>
-
-                        <select id="filterTurno">
-
-                            <option value="all">
-                                Todos
-                            </option>
-
-                            <option value="day">
-                                Día
-                            </option>
-
-                            <option value="night">
-                                Noche
-                            </option>
-
-                        </select>
-
-                    </div>
 
 
                     <div class="filter-group search-filter">
@@ -1153,6 +940,51 @@
 
                 <!-- CALENDARIO -->
 
+                <div class="planning-programming-card" id="planningProgrammingCard" hidden>
+                    <div class="planning-toolbar">
+                        <div>
+                            <span class="planning-kicker"><i class="fa-solid fa-calendar-plus"></i> Programación</span>
+                            <strong id="planningStatus">Borrador</strong>
+                        </div>
+                        <div class="planning-actions">
+                            <label>
+                                Desde
+                                <input type="date" id="planningStart">
+                            </label>
+                            <label>
+                                Hasta
+                                <input type="date" id="planningEnd">
+                            </label>
+                            <button type="button" class="btn btn-secondary" id="btnPlanningCopy" title="Copiar semana anterior">
+                                <i class="fa-solid fa-copy"></i> Copiar semana
+                            </button>
+                            <button type="button" class="btn btn-secondary" id="btnPlanningRotate" title="Rotar descansos">
+                                <i class="fa-solid fa-shuffle"></i> Rotar descansos
+                            </button>
+                            <button type="button" class="btn btn-secondary" id="btnPlanningOpen" title="Agregar turno abierto">
+                                <i class="fa-solid fa-user-plus"></i> Turno abierto
+                            </button>
+                            <button type="button" class="btn btn-secondary" id="btnPlanningSave">
+                                <i class="fa-solid fa-floppy-disk"></i> Guardar
+                            </button>
+                            <button type="button" class="btn btn-secondary" id="btnPlanningReview">
+                                <i class="fa-solid fa-eye"></i> En revisión
+                            </button>
+                            <button type="button" class="btn btn-primary" id="btnPlanningPublish">
+                                <i class="fa-solid fa-bullhorn"></i> Publicar
+                            </button>
+                        </div>
+                    </div>
+                    <div class="planning-live-hours" id="planningLiveHours"></div>
+                    <div class="planning-alerts" id="planningAlerts"></div>
+                    <div class="planning-matrix-wrap">
+                        <table class="planning-matrix" id="planningMatrix">
+                            <thead id="planningMatrixHead"></thead>
+                            <tbody id="planningMatrixBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
                 <div class="calendar-card">
 
 
@@ -1171,7 +1003,7 @@
                         <div class="calendar-title">
 
                             <h2 id="calendarMonth">
-                                Agosto 2026
+                                Diciembre 2026
                             </h2>
 
                             <button
@@ -1252,106 +1084,24 @@
                         id="weeklyCalendar"
                         class="weekly-calendar hidden"
                     >
-
-                        <div class="week-table">
-
-                            <div class="week-table-header">
-
-                                <div class="worker-column">
-                                    TRABAJADOR
-                                </div>
-
-                                <div>
-                                    LUN
-                                    <strong>17</strong>
-                                </div>
-
-                                <div>
-                                    MAR
-                                    <strong>18</strong>
-                                </div>
-
-                                <div class="current-day">
-                                    MIÉ
-                                    <strong>19</strong>
-                                </div>
-
-                                <div>
-                                    JUE
-                                    <strong>20</strong>
-                                </div>
-
-                                <div>
-                                    VIE
-                                    <strong>21</strong>
-                                </div>
-
-                                <div>
-                                    SÁB
-                                    <strong>22</strong>
-                                </div>
-
-                                <div>
-                                    DOM
-                                    <strong>23</strong>
-                                </div>
-
-                            </div>
-
-
-                            <div
-                                class="week-table-body"
-                                id="weeklyCalendarBody"
-                            >
-
-                                <!-- JAVASCRIPT -->
-
-                            </div>
-
-                        </div>
-
+                        <!-- La matriz se genera en agenda-matriz.js. -->
                     </div>
 
 
                     <!-- LEYENDA -->
 
-                    <div class="calendar-legend">
-
-                        <span>
-                            <i class="legend-dot work"></i>
-                            Trabajo
-                        </span>
-
-                        <span>
-                            <i class="legend-dot rest"></i>
-                            Descanso
-                        </span>
-
-                        <span>
-                            <i class="legend-dot permission"></i>
-                            Permiso
-                        </span>
-
-                        <span>
-                            <i class="legend-dot absence"></i>
-                            Falta
-                        </span>
-
-                        <span>
-                            <i class="legend-dot vacation"></i>
-                            Vacaciones
-                        </span>
-
-                        <span>
-                            <i class="legend-dot double"></i>
-                            Doblete
-                        </span>
-
-                        <span>
-                            <i class="legend-dot support"></i>
-                            Apoyo
-                        </span>
-
+                    <div class="calendar-legend" aria-label="Leyenda de turnos y estados">
+                        <span class="legend-chip legend-shift-day"><i class="fa-solid fa-sun" aria-hidden="true"></i>D · Día / Mañana</span>
+                        <span class="legend-chip legend-shift-night"><i class="fa-solid fa-moon" aria-hidden="true"></i>N · Noche</span>
+                        <span class="legend-chip legend-shift-custom"><i class="fa-solid fa-clock" aria-hidden="true"></i>Personalizado</span>
+                        <span class="legend-chip legend-work"><i class="fa-solid fa-briefcase" aria-hidden="true"></i>Trabajo</span>
+                        <span class="legend-chip legend-rest"><i class="fa-solid fa-bed" aria-hidden="true"></i>Descanso</span>
+                        <span class="legend-chip legend-permission"><i class="fa-solid fa-file-medical" aria-hidden="true"></i>Permiso</span>
+                        <span class="legend-chip legend-vacation"><i class="fa-solid fa-umbrella-beach" aria-hidden="true"></i>Vacaciones</span>
+                        <span class="legend-chip legend-double"><i class="fa-solid fa-bolt" aria-hidden="true"></i>Dobleteo</span>
+                        <span class="legend-chip legend-support"><i class="fa-solid fa-right-left" aria-hidden="true"></i>Apoyo</span>
+                        <span class="legend-chip legend-absence"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>Falta (solo días pasados / Asistencia)</span>
+                        <span class="legend-chip legend-absence"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>Alerta: tardanza / incompleto / sin marca</span>
                     </div>
 
                 </div>
@@ -1368,7 +1118,7 @@
                 class="page-section"
             >
 
-                <div class="section-header">
+                <div class="section-header workers-header">
 
                     <div>
 
@@ -1384,29 +1134,45 @@
 
                     </div>
 
-
-                    <button
-                        class="btn btn-primary"
-                        id="btnAddWorker"
-                    >
-                        <i class="fa-solid fa-user-plus"></i>
-                        Agregar trabajador
-                    </button>
-                    <button class="p29-download-button admin-general-only" type="button" id="btnWorkerTemplate" title="Descargar molde Excel">{{ download_content('Molde Excel', 'table') }}</button>
-                    <button class="p29-upload-picker admin-general-only" type="button" id="btnImportWorkers" title="Importar trabajadores desde Excel">{{ upload_picker_content('Importar Excel', 'horarios') }}</button>
-                    <input type="file" id="workerImportFile" accept=".xlsx,.xls" hidden>
-                    <button class="p29-download-button admin-general-only" type="button" id="btnExportWorkers" title="Exportar trabajadores para Excel">{{ download_content('Exportar Excel', 'table') }}</button>
+                    <div class="workers-header-actions">
+                        <button
+                            class="btn btn-primary"
+                            id="btnAddWorker"
+                            data-no-action-icon
+                        >
+                            <i class="fa-solid fa-user-plus"></i>
+                            Agregar trabajador
+                        </button>
+                        <button class="btn btn-secondary horarios-toolbar-btn essential-data-only" type="button" id="btnWorkerTemplate" title="Descargar molde Excel de importación">
+                            <i class="fa-solid fa-file-excel"></i>
+                            <span>Molde Excel</span>
+                        </button>
+                        <button class="btn btn-secondary horarios-toolbar-btn essential-data-only" type="button" id="btnImportWorkers" title="Importar datos esenciales desde Excel">
+                            <i class="fa-solid fa-file-arrow-up"></i>
+                            <span>Importar Excel</span>
+                        </button>
+                        <input type="file" id="workerImportFile" accept=".xlsx,.xls" hidden>
+                        <button class="btn btn-secondary horarios-toolbar-btn essential-data-only" type="button" id="btnExportWorkers" title="Exportar datos esenciales para Excel">
+                            <i class="fa-solid fa-file-arrow-down"></i>
+                            <span>Exportar Excel</span>
+                        </button>
+                        <button class="btn btn-secondary horarios-toolbar-btn admin-general-only confidential-only" type="button" id="btnConfidentialData" title="Exportar o importar datos confidenciales (Administración General y RR. HH.)">
+                            <i class="fa-solid fa-shield-halved"></i>
+                            <span>Datos confidenciales</span>
+                        </button>
+                        <input type="file" id="confidentialImportFile" accept=".xlsx,.xls" hidden>
+                    </div>
 
                 </div>
 
 
                 <!-- FILTROS -->
 
-                <div class="filters-card">
+                <div class="filters-card workers-filter-bar">
 
                     <div class="filter-group search-filter">
 
-                        <label>
+                        <label for="workerSearch">
                             Buscar trabajador
                         </label>
 
@@ -1427,24 +1193,12 @@
 
                     <div class="filter-group">
 
-                        <label>
+                        <label for="workerFilterSede">
                             Sede
                         </label>
 
                         <select id="workerFilterSede">
-
-                            <option value="all">
-                                Todas
-                            </option>
-
-                            <option value="2">
-                                Sede 20
-                            </option>
-
-                            <option value="1">
-                                Sede 17
-                            </option>
-
+                            <option value="all">Todas</option>
                         </select>
 
                     </div>
@@ -1452,7 +1206,46 @@
 
                     <div class="filter-group">
 
-                        <label>
+                        <label for="workerFilterTurno">
+                            Turno
+                        </label>
+
+                        <select id="workerFilterTurno">
+                            <option value="all">Todos</option>
+                        </select>
+
+                    </div>
+
+
+                    <div class="filter-group">
+
+                        <label for="workerFilterArea">
+                            Área
+                        </label>
+
+                        <select id="workerFilterArea">
+                            <option value="all">Todas</option>
+                        </select>
+
+                    </div>
+
+
+                    <div class="filter-group">
+
+                        <label for="workerFilterSubarea">
+                            Subárea / Puesto
+                        </label>
+
+                        <select id="workerFilterSubarea">
+                            <option value="all">Todos</option>
+                        </select>
+
+                    </div>
+
+
+                    <div class="filter-group">
+
+                        <label for="workerFilterStatus">
                             Estado
                         </label>
 
@@ -1464,6 +1257,14 @@
 
                             <option value="activo">
                                 Activos
+                            </option>
+
+                            <option value="vacaciones">
+                                Vacaciones
+                            </option>
+
+                            <option value="cesado">
+                                Cesados
                             </option>
 
                             <option value="inactivo">
@@ -1711,7 +1512,7 @@
 
 
             <!-- =================================================
-                 TURNOS
+                 TURNOS Y HORARIOS
             ================================================== -->
 
             <section
@@ -1724,11 +1525,11 @@
                     <div>
 
                         <h2>
-                            Turnos
+                            Turnos y horarios
                         </h2>
 
                         <p>
-                            Configura los horarios de trabajo
+                            Configura los turnos, bloques Día/Noche y horarios del personal
                         </p>
 
                     </div>
@@ -1739,122 +1540,25 @@
                         id="btnAddShift"
                     >
                         <i class="fa-solid fa-plus"></i>
-                        Agregar turno
+                        Nuevo turno
                     </button>
 
                 </div>
 
 
-                <div
-                    class="cards-grid"
-                    id="shiftsContainer"
+                <p
+                    class="shift-readonly-notice is-hidden"
+                    id="shiftReadOnlyNotice"
                 >
-
-                    <div class="management-card shift-card">
-
-                        <div class="management-card-header">
-
-                            <div class="management-icon sun">
-                                <i class="fa-solid fa-sun"></i>
-                            </div>
-
-                            <div class="management-actions">
-
-                                <button class="icon-button small">
-                                    <i class="fa-solid fa-pen"></i>
-                                </button>
-
-                            </div>
-
-                        </div>
+                    <i class="fa-solid fa-lock" aria-hidden="true"></i>
+                    Solo Administrador General o RR. HH. pueden crear, editar o desactivar turnos. Esta vista es de solo lectura.
+                </p>
 
 
-                        <h3>
-                            Turno Día
-                        </h3>
-
-                        <div class="shift-time">
-
-                            <strong>
-                                12:00 PM
-                            </strong>
-
-                            <i class="fa-solid fa-arrow-right"></i>
-
-                            <strong>
-                                05:30 PM
-                            </strong>
-
-                        </div>
-
-
-                        <span class="status-badge active">
-                            Activo
-                        </span>
-
-                    </div>
-
-
-                    <div class="management-card shift-card">
-
-                        <div class="management-card-header">
-
-                            <div class="management-icon moon">
-                                <i class="fa-solid fa-moon"></i>
-                            </div>
-
-                            <div class="management-actions">
-
-                                <button class="icon-button small">
-                                    <i class="fa-solid fa-pen"></i>
-                                </button>
-
-                            </div>
-
-                        </div>
-
-
-                        <h3>
-                            Turno Noche
-                        </h3>
-
-                        <div class="shift-time">
-
-                            <strong>
-                                06:30 PM
-                            </strong>
-
-                            <i class="fa-solid fa-arrow-right"></i>
-
-                            <strong>
-                                12:30 AM
-                            </strong>
-
-                        </div>
-
-
-                        <span class="status-badge active">
-                            Activo
-                        </span>
-
-                    </div>
-
-
-                    <div class="management-card add-card">
-
-                        <button id="btnAddShiftCard">
-
-                            <i class="fa-solid fa-plus"></i>
-
-                            <span>
-                                Agregar nuevo turno
-                            </span>
-
-                        </button>
-
-                    </div>
-
-                </div>
+                <div
+                    class="shift-config-grid"
+                    id="shiftsContainer"
+                ></div>
 
             </section>
 
@@ -2048,41 +1752,128 @@
                 id="section-asistencia"
                 class="page-section"
             >
-                <div class="section-header">
-                    <div>
-                        <h2>Asistencia del día</h2>
-                        <p>Registra entradas, salidas, tardanzas y horas extras según el turno programado.</p>
+                <div class="attendance-header">
+                    <div class="attendance-title-row">
+                        <div>
+                            <h2>Asistencia del día</h2>
+                            <p>Registra entradas, salidas, tardanzas y horas extras según el turno programado.</p>
+                        </div>
+                        <div class="attendance-lock-status" id="attendanceLockStatus" hidden></div>
                     </div>
-                    <div class="section-actions">
-                        <input type="date" id="attendanceDate">
-                        <select id="attendanceSedeFilter" required aria-label="Sede de asistencia"></select>
-                        <select id="attendanceTurnoFilter" required aria-label="Turno de asistencia"></select>
-                        <button class="p29-download-button" id="exportAttendance">{{ download_content('Exportar CSV', 'table') }}</button>
+                    <div class="attendance-filter-bar">
+                        <label class="attendance-filter-control">
+                            <span>Fecha</span>
+                            <input type="date" id="attendanceDate" aria-label="Fecha de asistencia">
+                        </label>
+                        <label class="attendance-filter-control">
+                            <span>Sede</span>
+                            <select id="attendanceSedeFilter" required aria-label="Sede de asistencia"></select>
+                        </label>
+                        <label class="attendance-filter-control">
+                            <span>Turno</span>
+                            <select id="attendanceTurnoFilter" required aria-label="Turno de asistencia"></select>
+                        </label>
+                        <div class="attendance-bar-actions">
+                            <button type="button" class="btn btn-secondary horarios-toolbar-btn attendance-export" id="exportAttendance" title="Exportar asistencia del día a Excel">
+                                <i class="fa-solid fa-file-excel"></i>
+                                <span>Exportar Excel</span>
+                            </button>
+                            <button type="button" class="btn btn-primary horarios-toolbar-btn attendance-confirm-btn" id="btnConfirmAttendance" title="Confirmar y bloquear asistencias del día">
+                                <i class="fa-solid fa-lock"></i>
+                                <span>Confirmar asistencias</span>
+                            </button>
+                            <button type="button" class="btn btn-secondary horarios-toolbar-btn attendance-unlock-btn" id="btnUnlockAttendance" hidden title="Desbloquear asistencias confirmadas (solo RR. HH. / Admin General)">
+                                <i class="fa-solid fa-lock-open"></i>
+                                <span>Desbloquear</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
                 <div class="attendance-summary" id="attendanceSummary"></div>
-                <div class="table-card"><div class="table-responsive"><table class="data-table"><thead><tr><th>Trabajador</th><th>Turno</th><th>Entrada programada</th><th>Entrada real</th><th>Salida programada</th><th>Salida real</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="attendanceTableBody"></tbody></table></div></div>
+                <div class="table-card"><div class="table-responsive"><table class="data-table attendance-data-table" id="attendanceDataTable"><thead><tr><th>Puesto</th><th>Trabajador</th><th>Turno</th><th>Prog.</th><th>Entrada real</th><th data-ref-col="salida">Salida ref.</th><th data-ref-col="regreso">Regreso ref.</th><th>Salida real</th><th>Cálculo</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="attendanceTableBody"></tbody></table></div></div>
+            </section>
+
+            <section
+                id="section-solicitudes"
+                class="page-section"
+            >
+                <div class="section-header">
+                    <div>
+                        <h2>Solicitudes</h2>
+                        <p>Vacaciones, apoyos entre sedes, traslados, intercambios, incidencias y mermas</p>
+                    </div>
+                    <div class="section-actions">
+                        <button type="button" class="btn btn-secondary request-filter active" data-request-filter="Pendientes"><i class="fa-solid fa-inbox" aria-hidden="true"></i>Pendientes</button>
+                        <button type="button" class="btn btn-secondary request-filter" data-request-filter="vacaciones"><i class="fa-solid fa-umbrella-beach" aria-hidden="true"></i>Vacaciones</button>
+                        <button type="button" class="btn btn-secondary request-filter" data-request-filter="descanso"><i class="fa-solid fa-bed" aria-hidden="true"></i>Descansos</button>
+                        <button type="button" class="btn btn-secondary request-filter" data-request-filter="apoyo"><i class="fa-solid fa-right-left" aria-hidden="true"></i>Apoyos</button>
+                        <button type="button" class="btn btn-secondary request-filter" data-request-filter="intercambio"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>Intercambios</button>
+                        <button type="button" class="btn btn-secondary request-filter" data-request-filter="traslado"><i class="fa-solid fa-location-arrow" aria-hidden="true"></i>Traslados</button>
+                        <button type="button" class="btn btn-secondary request-filter" data-request-filter="incidencia"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>Incidencias</button>
+                        <button type="button" class="btn btn-secondary request-filter" data-request-filter="merma"><i class="fa-solid fa-arrow-trend-down" aria-hidden="true"></i>Mermas</button>
+                    </div>
+                </div>
+                <div class="request-list" id="requestList"></div>
             </section>
 
             <section
                 id="section-reportes"
                 class="page-section"
             >
-
                 <div class="section-header">
-
                     <div>
-
                         <h2>
                             Reportes
                         </h2>
-
                         <p>
                             Consulta y exporta información del personal
                         </p>
-
                     </div>
+                </div>
 
+                <div class="closing-report-card">
+                    <div class="closing-toolbar">
+                        <label>Periodo
+                            <select id="closingPeriodType">
+                                <option value="quincenal">Quincenal</option>
+                                <option value="mensual">Mensual</option>
+                            </select>
+                        </label>
+                        <label>Sede
+                            <select id="closingSedeFilter"></select>
+                        </label>
+                        <label>Desde
+                            <input type="date" id="closingStart">
+                        </label>
+                        <label>Hasta
+                            <input type="date" id="closingEnd">
+                        </label>
+                        <button type="button" class="btn btn-secondary" id="btnCreateClosing">
+                            <i class="fa-solid fa-plus"></i> Crear periodo
+                        </button>
+                        <button type="button" class="btn btn-secondary" id="btnSendClosing">
+                            <i class="fa-solid fa-paper-plane"></i> Enviar a cierre
+                        </button>
+                        <button type="button" class="btn btn-primary" id="btnClosePeriod">
+                            <i class="fa-solid fa-lock"></i> Cerrar periodo
+                        </button>
+                        <button type="button" class="btn btn-secondary" id="btnReopenPeriod">
+                            <i class="fa-solid fa-lock-open"></i> Reabrir
+                        </button>
+                    </div>
+                    <div class="closing-filter-row">
+                        <label>Área <select id="reportAreaFilter"><option value="">Todas</option></select></label>
+                        <label>Puesto <select id="reportPostFilter"><option value="">Todos</option></select></label>
+                        <label>Estado <select id="reportStatusFilter"><option value="">Todos</option><option>Abierto</option><option>Enviado a cierre</option><option>Cerrado / Bloqueado</option><option>Reabierto</option></select></label>
+                    </div>
+                    <div class="closing-kpis" id="closingKpis"></div>
+                    <div class="table-card"><div class="table-responsive"><table class="data-table"><thead><tr><th>Periodo</th><th>Sede</th><th>Estado</th><th>Versión</th><th>Cierre</th><th>Acciones</th></tr></thead><tbody id="closingTableBody"></tbody></table></div></div>
+                    <div class="export-actions">
+                        <button type="button" class="btn btn-secondary" data-report-export="xlsx"><i class="fa-solid fa-file-excel"></i> Excel</button>
+                        <button type="button" class="btn btn-secondary" data-report-export="pdf"><i class="fa-solid fa-file-pdf"></i> PDF</button>
+                        <button type="button" class="btn btn-secondary" data-report-export="csv"><i class="fa-solid fa-table"></i> Planilla CSV</button>
+                        <button type="button" class="btn btn-secondary" data-report-export="xlsx_planilla"><i class="fa-solid fa-table-columns"></i> Planilla XLSX</button>
+                    </div>
                 </div>
 
 
@@ -2176,7 +1967,7 @@
     id="workerModal"
 >
 
-    <div class="modal large-modal">
+    <div class="modal large-modal worker-modal">
 
         <div class="modal-header">
 
@@ -2203,453 +1994,75 @@
 
 
         <form id="workerForm">
-
+            <div class="worker-modal-tabs" role="tablist" aria-label="Secciones del trabajador">
+                <button type="button" class="worker-modal-tab active" role="tab" aria-selected="true" data-worker-tab="essential"><i class="fa-solid fa-user-check"></i> Datos esenciales</button>
+                <button type="button" class="worker-modal-tab" role="tab" aria-selected="false" data-worker-tab="sensitive"><i class="fa-solid fa-shield-halved"></i> Datos confidenciales</button>
+            </div>
+            <p id="workerEditNotice" class="worker-edit-notice" role="status">Solo puedes editar los datos esenciales de trabajadores de tu sede.</p>
             <div class="modal-body">
-
-
-                <!-- DATOS PERSONALES -->
-
-                <div class="form-section">
-
-                    <h3>
-                        <i class="fa-solid fa-user"></i>
-                        Datos personales
-                    </h3>
-
-
-                    <div class="form-grid">
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Nombre *
-                            </label>
-
-                            <input
-                                type="text"
-                                id="workerName"
-                                required
-                            >
-
+                <section class="worker-tab-panel active" data-worker-panel="essential">
+                    <div class="worker-form-section">
+                        <h3><i class="fa-solid fa-user"></i> Datos personales</h3>
+                        <div class="worker-grid">
+                            <div class="form-group"><label>Nombre *</label><input type="text" id="workerName" required></div>
+                            <div class="form-group"><label>Apellido *</label><input type="text" id="workerLastName" required></div>
+                            <div class="form-group"><label>DNI *</label><input type="text" id="workerDni" maxlength="8" inputmode="numeric" required></div>
+                            <div class="form-group"><label>Número de celular *</label><input type="tel" id="workerPhone" required></div>
+                            <div class="form-group"><label>Cumpleaños (opcional)</label><input type="date" id="workerBirthday"></div>
+                            <div class="form-group"><label>Fecha de ingreso *</label><input type="date" id="workerEntryDate" required></div>
                         </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Apellido *
-                            </label>
-
-                            <input
-                                type="text"
-                                id="workerLastName"
-                                required
-                            >
-
-                        </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                DNI *
-                            </label>
-
-                            <input
-                                type="text"
-                                id="workerDni"
-                                maxlength="8"
-                                required
-                            >
-
-                        </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Teléfono
-                            </label>
-
-                            <input
-                                type="tel"
-                                id="workerPhone"
-                            >
-
-                        </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Cumpleaños
-                            </label>
-
-                            <input
-                                type="date"
-                                id="workerBirthday"
-                            >
-
-                        </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Fecha de ingreso
-                            </label>
-
-                            <input
-                                type="date"
-                                id="workerEntryDate"
-                            >
-
-                        </div>
-
-
-                        <div class="form-group full-width">
-
-                            <label>
-                                Dirección
-                            </label>
-
-                            <input
-                                type="text"
-                                id="workerAddress"
-                            >
-
-                        </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Número de emergencia
-                            </label>
-
-                            <input
-                                type="tel"
-                                id="workerEmergency"
-                            >
-
-                        </div>
-
                     </div>
-
-                </div>
-
-
-                <!-- INFORMACIÓN PROFESIONAL -->
-
-                <div class="form-section worker-restricted-hidden">
-
-                    <h3>
-                        <i class="fa-solid fa-briefcase"></i>
-                        Información profesional
-                    </h3>
-
-
-                    <div class="form-grid">
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Grado profesional
-                            </label>
-
-                            <select id="workerDegree">
-
-                                <option value="">
-                                    Seleccionar
-                                </option>
-
-                                <option>
-                                    Secundaria
-                                </option>
-
-                                <option>
-                                    Técnico
-                                </option>
-
-                                <option>
-                                    Bachiller
-                                </option>
-
-                                <option>
-                                    Titulado
-                                </option>
-
-                                <option>
-                                    Maestría
-                                </option>
-
-                                <option>
-                                    Doctorado
-                                </option>
-
-                                <option>
-                                    Otro
-                                </option>
-
-                            </select>
-
+                    <div class="worker-form-section">
+                        <h3><i class="fa-solid fa-calendar-check"></i> Asignación y cargo</h3>
+                        <div class="worker-grid">
+                            <div class="form-group"><label>Sede actual *</label><select id="workerLocation" required><option value="">Seleccionar sede</option></select></div>
+                            <div class="form-group"><label>Turno habitual *</label><select id="workerShift" required><option value="">Seleccionar turno</option></select></div>
+                            <div class="form-group"><label>Día de descanso</label><select id="workerRestDay"><option value="">Sin asignar</option><option>Lunes</option><option>Martes</option><option>Miércoles</option><option>Jueves</option><option>Viernes</option><option>Sábado</option><option>Domingo</option></select></div>
                         </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Profesión
-                            </label>
-
-                            <input
-                                type="text"
-                                id="workerProfession"
-                            >
-
+                        <div class="worker-grid worker-assignment-cascade">
+                            <div class="form-group"><label for="workerArea">Área *</label><select id="workerArea" required><option value="">Seleccionar área</option></select></div>
+                            <div class="form-group"><label>Puesto / Subárea *</label><select id="workerSubarea" required><option value="">Seleccionar puesto</option></select></div>
+                            <div class="form-group"><label>Cargo principal *</label><select id="workerPosition" required><option value="">Seleccionar cargo</option></select><small id="workerPositionLink" class="worker-position-link" hidden>Vinculado automáticamente al puesto</small></div>
+                            <div class="form-group"><label>Estado</label><select id="workerStatus"><option value="activo">Activo</option><option value="vacaciones">Vacaciones</option><option value="cesado">Cesado</option><option value="inactivo">Inactivo</option></select></div>
+                            </div><div class="worker-grid"><div class="form-group"><label for="workerWeeklyHours">Jornada semanal pactada (horas)</label><input id="workerWeeklyHours" type="number" min="1" max="168" step="0.5" placeholder="Sin definir"></div><div class="form-group full-width"><label>Otros cargos</label><div id="workerOtherPositions" class="worker-other-cargos" aria-label="Otros cargos"></div></div>
                         </div>
-
-                        <div class="form-group">
-                            <label>Institución de estudios</label>
-                            <input type="text" id="workerInstitution" placeholder="Instituto, universidad o colegio">
-                        </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Área
-                            </label>
-
-                            <select id="workerArea">
-
-                                <option value="">
-                                    Seleccionar
-                                </option>
-
-                                <option>
-                                    Cocina
-                                </option>
-
-                                <option>
-                                    Salón
-                                </option>
-
-                                <option>
-                                    Barra
-                                </option>
-
-                                <option>
-                                    Producción
-                                </option>
-
-                                <option>
-                                    Caja
-                                </option>
-
-                                <option>
-                                    Administración
-                                </option>
-
-                                <option>
-                                    Marketing
-                                </option>
-
-                                <option>
-                                    TI
-                                </option>
-
-                                <option>
-                                    Recursos Humanos
-                                </option>
-
-                            </select>
-
-                        </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Cargo principal
-                            </label>
-
-                            <input id="workerPosition" list="workerPositionOptions" placeholder="Escribe o selecciona un cargo" autocomplete="off">
-                            <datalist id="workerPositionOptions"></datalist>
-
-                        </div>
-
-
-                        <div class="form-group full-width">
-
-                            <label>
-                                Otros cargos
-                            </label>
-
-                            <div id="workerOtherPositions" class="checkbox-list" aria-label="Otros cargos"></div>
-
-                            <small>
-                                El trabajador puede desempeñar más de un cargo.
-                            </small>
-
-                        </div>
-
                     </div>
-
-                </div>
-
-
-                <!-- ASIGNACIÓN ACTUAL -->
-
-                <div class="form-section">
-
-                    <h3>
-                        <i class="fa-solid fa-calendar-check"></i>
-                        Asignación actual
-                    </h3>
-
-
-                    <div class="form-grid">
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Sede actual *
-                            </label>
-
-                            <select id="workerLocation">
-
-                                <option value="">
-                                    Seleccionar sede
-                                </option>
-
-                                <option value="sede20">
-                                    Sede 20
-                                </option>
-
-                                <option value="sede17">
-                                    Sede 17
-                                </option>
-
-                            </select>
-
+                </section>
+                <section class="worker-tab-panel" data-worker-panel="sensitive">
+                    <div class="worker-form-section">
+                        <h3><i class="fa-solid fa-wallet"></i> Datos de pago y planilla</h3>
+                        <div class="worker-grid">
+                            <div class="form-group"><label>Banco</label><select id="workerBank"><option value="">Seleccionar</option><option>BCP</option><option>BBVA</option><option>Interbank</option><option>Scotiabank</option><option>Otro</option></select></div>
+                            <div class="form-group"><label>N.° de cuenta</label><input type="text" id="workerAccountNumber" inputmode="numeric"></div>
+                            <div class="form-group"><label>CCI</label><input type="text" id="workerCci" inputmode="numeric"></div>
+                            <div class="form-group"><label>Tipo de contrato</label><input type="text" id="workerContractType" placeholder="Indefinido, plazo fijo..."></div>
+                            <div class="form-group"><label>Régimen / Pensión</label><select id="workerPension"><option value="">Seleccionar</option><option>AFP</option><option>ONP</option></select></div>
+                            <div class="form-group"><label>Sueldo / Tarifa</label><input type="number" id="workerSalary" min="0" step="0.01" inputmode="decimal"></div>
+                            <div class="form-group"><label>CTS</label><input type="number" id="workerCts" min="0" step="0.01" inputmode="decimal"></div>
                         </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Turno habitual *
-                            </label>
-
-                            <select id="workerShift">
-
-                                <option value="">
-                                    Seleccionar turno
-                                </option>
-
-                                <option value="day">
-                                    ☀️ Día
-                                </option>
-
-                                <option value="night">
-                                    🌙 Noche
-                                </option>
-
-                            </select>
-
-                        </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Día de descanso
-                            </label>
-
-                            <select id="workerRestDay">
-
-                                <option>
-                                    Lunes
-                                </option>
-
-                                <option>
-                                    Martes
-                                </option>
-
-                                <option>
-                                    Miércoles
-                                </option>
-
-                                <option>
-                                    Jueves
-                                </option>
-
-                                <option>
-                                    Viernes
-                                </option>
-
-                                <option>
-                                    Sábado
-                                </option>
-
-                                <option>
-                                    Domingo
-                                </option>
-
-                            </select>
-
-                        </div>
-
-
-                        <div class="form-group">
-
-                            <label>
-                                Estado
-                            </label>
-
-                            <select id="workerStatus">
-
-                                <option value="active">
-                                    Activo
-                                </option>
-
-                                <option value="inactive">
-                                    Inactivo
-                                </option>
-
-                            </select>
-
-                        </div>
-
                     </div>
-
-
-                    <div class="assignment-notice">
-
-                        <i class="fa-solid fa-circle-info"></i>
-
-                        <div>
-
-                            <strong>
-                                La asignación puede cambiar
-                            </strong>
-
-                            <p>
-                                Si el trabajador cambia definitivamente
-                                de sede o turno, podrás registrar el cambio
-                                con una fecha de inicio.
-                            </p>
-
+                    <div class="worker-form-section">
+                        <h3><i class="fa-solid fa-heart-circle-check"></i> Contacto sensible y familiares</h3>
+                        <div class="worker-grid">
+                            <div class="form-group span-2"><label>Dirección</label><input type="text" id="workerAddress"></div>
+                            <div class="form-group"><label>Correo personal</label><input type="email" id="workerPersonalEmail"></div>
+                            <div class="form-group"><label>Nombre contacto de emergencia</label><input type="text" id="workerEmergencyName"></div>
+                            <div class="form-group"><label>Parentesco</label><input type="text" id="workerEmergencyRelationship"></div>
+                            <div class="form-group"><label>Celular de emergencia</label><input type="tel" id="workerEmergency"></div>
+                            <div class="form-group"><label>Estado civil</label><select id="workerCivilStatus"><option value="">Seleccionar</option><option>Soltero/a</option><option>Casado/a</option><option>Convive</option><option>Divorciado/a</option><option>Viudo/a</option></select></div>
+                            <div class="form-group"><label>Carga familiar / Hijos</label><select id="workerFamilyLoad"><option value="">Seleccionar</option><option value="si">Sí</option><option value="no">No</option></select></div>
+                            <div class="form-group"><label>Talla de uniforme</label><input type="text" id="workerUniformSize" placeholder="Ej. M, 32"></div>
                         </div>
-
                     </div>
-
-                </div>
-
+                    <div class="worker-form-section">
+                        <h3><i class="fa-solid fa-graduation-cap"></i> Formación (Opcional)</h3>
+                        <div class="worker-grid">
+                            <div class="form-group"><label>Grado profesional</label><select id="workerDegree"><option value="">Seleccionar</option><option>Secundaria</option><option>Técnico</option><option>Bachiller</option><option>Titulado</option><option>Maestría</option><option>Doctorado</option><option>Otro</option></select></div>
+                            <div class="form-group"><label>Profesión</label><input type="text" id="workerProfession"></div>
+                            <div class="form-group"><label>Institución de estudios</label><input type="text" id="workerInstitution"></div>
+                        </div>
+                    </div>
+                </section>
             </div>
 
 
@@ -2772,84 +2185,6 @@
                     </strong>
 
                 </div>
-
-            </div>
-
-
-            <!-- ACCIONES -->
-
-            <div class="day-actions">
-
-                <button
-                    class="action-card"
-                    id="btnDayAssignment"
-                >
-
-                    <i class="fa-solid fa-user-clock"></i>
-
-                    <strong>
-                        Cambiar turno
-                    </strong>
-
-                    <span>
-                        Modificar el turno solo para este día
-                    </span>
-
-                </button>
-
-
-                <button
-                    class="action-card"
-                    id="btnSupportAssignment"
-                >
-
-                    <i class="fa-solid fa-building-circle-arrow-right"></i>
-
-                    <strong>
-                        Asignar apoyo
-                    </strong>
-
-                    <span>
-                        Enviar trabajador temporalmente a otra sede
-                    </span>
-
-                </button>
-
-
-                <button
-                    class="action-card"
-                    id="btnDoubleShift"
-                >
-
-                    <i class="fa-solid fa-repeat"></i>
-
-                    <strong>
-                        Registrar doblete
-                    </strong>
-
-                    <span>
-                        Día + noche
-                    </span>
-
-                </button>
-
-
-                <button
-                    class="action-card"
-                    id="btnSpecialStatus"
-                >
-
-                    <i class="fa-solid fa-file-circle-exclamation"></i>
-
-                    <strong>
-                        Registrar incidencia
-                    </strong>
-
-                    <span>
-                        Permiso, falta, vacaciones, etc.
-                    </span>
-
-                </button>
 
             </div>
 
@@ -3189,10 +2524,6 @@
 
                         <option value="permission">
                             Permiso
-                        </option>
-
-                        <option value="absence">
-                            Falta
                         </option>
 
                         <option value="vacation">

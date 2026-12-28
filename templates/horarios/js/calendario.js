@@ -6,23 +6,36 @@ let fechaCalendario = new Date();
 
 let modoCalendario = "mes";
 
-let agendaTurnoSeleccionado = "day";
+let agendaTurnoSeleccionado = "all";
 
 function obtenerFiltroAgenda() {
     const sedeId = Number(document.querySelector("#agendaSedeFilter")?.value || 0);
-    const turnos = obtenerTurnos().filter(turno => turno.estado === "activo");
-    const turno = turnos.find(item => agendaTurnoSeleccionado === "night"
-        ? item.nombre.toLowerCase().includes("noche")
-        : !item.nombre.toLowerCase().includes("noche"));
-    return { sedeId, turnoId: turno?.id || 0 };
+    if (!agendaTurnoSeleccionado || agendaTurnoSeleccionado === "all") {
+        return { sedeId, turnoId: 0, turnoFiltro: "all" };
+    }
+    const filtro = agendaTurnoSeleccionado;
+    const bloque = filtro === "night" ? "Noche" : "Día";
+    const todos = obtenerTurnos();
+    const activos = todos.filter(turno => (turno.estado || "activo") !== "inactivo");
+    const deBloque = activos.filter(turno => obtenerBloqueTurno(turno) === bloque);
+    const canonico = deBloque.find(turno => esTurnoCanonico(turno))
+        || todos.find(turno => esTurnoCanonico(turno) && obtenerBloqueTurno(turno) === bloque);
+    const turno = canonico || deBloque[0] || null;
+    return { sedeId, turnoId: turno?.id || 0, turnoFiltro: filtro };
 }
 
 function obtenerTrabajadoresAgendaDelDia(fecha) {
     const filtro = obtenerFiltroAgenda();
     return obtenerTrabajadoresDelDia(fecha).filter(item => {
         const horario = item.horario;
-        return (!filtro.sedeId || Number(horario.sedeId) === filtro.sedeId)
-            && (!filtro.turnoId || Number(horario.turnoId) === Number(filtro.turnoId));
+        const area = document.querySelector("#filterArea")?.value;
+        const search = document.querySelector("#searchWorker")?.value.trim().toLowerCase();
+        if (area && area !== "all" && String(item.trabajador.areaId) !== area) return false;
+        if (search && !nombreCompleto(item.trabajador).toLowerCase().includes(search)) return false;
+        const coincideTurno = filtro.turnoFiltro && filtro.turnoFiltro !== "all"
+            ? horarioPerteneceFiltroAgenda(horario, filtro.turnoFiltro)
+            : (!filtro.turnoId || Number(horario.turnoId) === Number(filtro.turnoId));
+        return (!filtro.sedeId || Number(horario.sedeId) === filtro.sedeId) && coincideTurno;
     });
 }
 
@@ -31,9 +44,11 @@ function contarTrabajadoresAgendaDelDia(fecha) {
     const resumen = { total: 0, dia: 0, noche: 0, dobletes: 0, apoyos: 0, permisos: 0, faltas: 0, vacaciones: 0 };
     obtenerTrabajadoresAgendaDelDia(fecha).forEach(item => {
         const horario = item.horario;
-        if (horario.estado === "trabaja") resumen.total++;
-        if (horario.turno?.toLowerCase() === "día" && horario.estado === "trabaja") resumen.dia++;
-        if (horario.turno?.toLowerCase() === "noche" && horario.estado === "trabaja") resumen.noche++;
+        if (horario.estado === "trabaja") {
+            resumen.total++;
+            if (obtenerBloqueHorario(horario) === "Noche") resumen.noche++;
+            else resumen.dia++;
+        }
         if (horario.doblete) resumen.dobletes++;
         if (horario.tipo === "apoyo") resumen.apoyos++;
         if (horario.estado === "permiso") resumen.permisos++;
@@ -84,6 +99,14 @@ const NOMBRES_DIAS = [
 
 function cambiarMes(cantidad) {
 
+    if (modoCalendario === "semana") { fechaCalendario.setDate(fechaCalendario.getDate() + cantidad * 7); renderizarCalendario(); return; }
+    if (modoCalendario === "quincena") {
+        const segunda = fechaCalendario.getDate() >= 16;
+        if (cantidad > 0) fechaCalendario = segunda ? new Date(fechaCalendario.getFullYear(), fechaCalendario.getMonth() + 1, 1) : new Date(fechaCalendario.getFullYear(), fechaCalendario.getMonth(), 16);
+        else fechaCalendario = segunda ? new Date(fechaCalendario.getFullYear(), fechaCalendario.getMonth(), 1) : new Date(fechaCalendario.getFullYear(), fechaCalendario.getMonth() - 1, 16);
+        renderizarCalendario(); return;
+    }
+    fechaCalendario.setDate(1);
     fechaCalendario.setMonth(
 
         fechaCalendario.getMonth() +
@@ -149,7 +172,7 @@ function obtenerDiasMes(
 
         primerDiaSemana:
 
-            primerDia.getDay(),
+            (primerDia.getDay() + 6) % 7,
 
         diasAnterior:
 
@@ -174,7 +197,7 @@ function obtenerDiasMes(
 
 function renderizarCalendario() {
 
-    if (modoCalendario === "semana") {
+    if (modoCalendario === "semana" || modoCalendario === "quincena") {
 
         renderizarSemana();
 
@@ -350,7 +373,7 @@ function renderizarCalendario() {
 
             <div
 
-                class="calendar-day ${clase}"
+                class="calendar-day ${escaparHTML(clase)}"
 
                 data-fecha="${fechaISO}"
 
@@ -561,8 +584,12 @@ function cambiarModoCalendario(modo) {
     modoCalendario = modo;
 
     document.querySelector("#monthlyCalendar")?.classList.toggle("hidden", modo !== "mes");
-    document.querySelector("#weeklyCalendar")?.classList.toggle("hidden", modo !== "semana");
+    document.querySelector("#weeklyCalendar")?.classList.toggle("hidden", modo === "mes");
+    document.querySelector("#btnMonthView")?.classList.toggle("active", modo === "mes");
+    document.querySelector("#btnWeekView")?.classList.toggle("active", modo === "semana");
+    document.querySelector("#btnFortnightView")?.classList.toggle("active", modo === "quincena");
 
+    if (modo === "mes") actualizarTituloCalendario();
     renderizarCalendario();
 
 }
@@ -605,257 +632,7 @@ function obtenerInicioSemana(fecha) {
    RENDER SEMANA
 ========================================================= */
 
-function renderizarSemana() {
-
-    const contenedor =
-
-        document.querySelector(
-
-            "#weeklyCalendar"
-
-        );
-
-    if (!contenedor) return;
-
-
-    const inicio =
-
-        obtenerInicioSemana(
-
-            fechaCalendario
-
-        );
-
-
-    const filtro = obtenerFiltroAgenda();
-    const trabajadores = obtenerTrabajadores().filter(t => t.estado === "activo"
-        && (!filtro.sedeId || Number(t.sedeId) === filtro.sedeId)
-        && (!filtro.turnoId || Number(t.turnoId) === Number(filtro.turnoId)));
-
-
-    let html = `
-
-        <div class="weekly-calendar">
-
-            <div class="week-table">
-
-                <div class="week-table-header">
-
-                    <div class="worker-column">
-
-                        Trabajador
-
-                    </div>
-
-    `;
-
-
-    for (let i = 0; i < 7; i++) {
-
-        const fecha = new Date(inicio);
-
-        fecha.setDate(
-
-            inicio.getDate() + i
-
-        );
-
-
-        const iso =
-
-            formatearFechaISO(fecha);
-
-
-        const esHoy =
-
-            iso ===
-
-            formatearFechaISO(
-
-                new Date()
-
-            );
-
-
-        html += `
-
-            <div class="${
-
-                esHoy
-
-                    ? "current-day"
-
-                    : ""
-
-            }">
-
-                <span>
-
-                    ${
-
-                        NOMBRES_DIAS[
-
-                            fecha.getDay()
-
-                        ].slice(0, 3)
-
-                    }
-
-                </span>
-
-                <strong>
-
-                    ${fecha.getDate()}
-
-                </strong>
-
-            </div>
-
-        `;
-
-    }
-
-
-    html += `
-
-                </div>
-
-                <div class="week-table-body">
-
-    `;
-
-
-    trabajadores.forEach(trabajador => {
-
-        html += `
-
-            <div class="week-worker-row">
-
-                <div class="week-worker-name">
-
-                    <div class="week-worker-avatar">
-
-                        ${
-
-                            trabajador.nombre
-
-                                .charAt(0)
-
-                            +
-
-                            trabajador.apellido
-
-                                .charAt(0)
-
-                        }
-
-                    </div>
-
-                    <div>
-
-                        <strong>
-
-                            <button class="worker-name-button" type="button" onclick="abrirPerfilTrabajador(${trabajador.id})">${escaparHTML(nombreCompleto(trabajador))}</button>
-
-                        </strong>
-
-                        <small>
-
-                            ${
-
-                                obtenerNombresCargos(
-
-                                    trabajador
-
-                                )
-
-                            }
-
-                        </small>
-
-                    </div>
-
-                </div>
-
-        `;
-
-
-        for (let i = 0; i < 7; i++) {
-
-            const fecha = new Date(inicio);
-
-            fecha.setDate(
-
-                inicio.getDate() + i
-
-            );
-
-
-            const iso =
-
-                formatearFechaISO(
-
-                    fecha
-
-                );
-
-
-            const horario =
-
-                obtenerHorarioReal(
-
-                    trabajador.id,
-
-                    iso
-
-                );
-
-
-            html +=
-
-                crearCeldaSemanal(
-
-                    horario,
-
-                    iso
-
-                );
-
-        }
-
-
-        html += `
-
-            </div>
-
-        `;
-
-    });
-
-
-    html += `
-
-                </div>
-
-            </div>
-
-        </div>
-
-    `;
-
-
-    contenedor.innerHTML = html;
-    contenedor.classList.remove("hidden");
-
-
-    actualizarTituloSemana(inicio);
-
-}
-
-
-/* =========================================================
-   CELDA SEMANAL
-========================================================= */
+function renderizarSemana() { return renderizarAgendaMatriz(); }
 
 function crearCeldaSemanal(
 
@@ -886,15 +663,15 @@ function crearCeldaSemanal(
 
     if (estadoVisual === "doblete") {
         contenido = `
-            <div class="week-shift double">DOBLETE · ${horario.doblete.turno}</div>
+            <div class="week-shift double">DOBLETE · ${escaparHTML(horario.doblete.turno)}</div>
         `;
     } else if (estadoVisual === "apoyo") {
         contenido = `
-            <div class="week-shift support">APOYO · ${horario.turno}</div>
+            <div class="week-shift support">APOYO · ${escaparHTML(horario.turno)}</div>
         `;
     } else if (estadoVisual === "cambio_turno") {
         contenido = `
-            <div class="week-shift change-turn">CAMBIO · ${horario.turno}</div>
+            <div class="week-shift change-turn">CAMBIO · ${escaparHTML(horario.turno)}</div>
         `;
     } else if (estadoVisual === "descanso") {
 
@@ -932,7 +709,7 @@ function crearCeldaSemanal(
 
             }">
 
-                ${estadoVisual.toUpperCase()}
+                ${escaparHTML(estadoVisual.toUpperCase())}
 
             </div>
 
@@ -942,32 +719,22 @@ function crearCeldaSemanal(
 
     else {
 
-        const clase =
-
-            horario.turno
-
-                ?.toLowerCase() ===
-
-            "noche"
-
-                ? "night"
-
-                : "day";
+        const clase = obtenerBloqueHorario(horario) === "Noche" ? "night" : "day";
 
 
         contenido = `
 
-            <div class="week-shift ${clase}">
+            <div class="week-shift ${escaparHTML(clase)}">
 
-                ${horario.turno}
+                ${escaparHTML(horario.turno)}
 
                 ·
 
-                ${horario.horaInicio}
+                ${escaparHTML(horario.horaInicio)}
 
                 -
 
-                ${horario.horaFin}
+                ${escaparHTML(horario.horaFin)}
 
             </div>
 
@@ -990,7 +757,7 @@ function crearCeldaSemanal(
 
             <div class="week-location">
 
-                ${horario.sede || ""}
+                ${escaparHTML(horario.sede || "")}
 
             </div>
 
@@ -1094,15 +861,3 @@ function abrirDetalleDia(fecha) {
 /* =========================================================
    INICIO
 ========================================================= */
-
-document.addEventListener(
-
-    "DOMContentLoaded",
-
-    function() {
-
-        renderizarCalendario();
-
-    }
-
-);

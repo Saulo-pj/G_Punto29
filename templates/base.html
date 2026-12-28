@@ -26,11 +26,12 @@
     </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/operational.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css') }}">
-    <script defer src="{{ url_for('static', filename='js/action-icons.js', v='20261217-1') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/action-icons.js', v=asset_version) }}"></script>
     <script defer src="{{ url_for('static', filename='js/image-compression.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/local-first.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/inventario.js') }}"></script>
     <script defer src="{{ url_for('static', filename='js/date-picker.js', v='20261213-3') }}"></script>
+    {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
     <svg class="icon-sprite" aria-hidden="true" focusable="false">
@@ -346,5 +347,6 @@
             window.setInterval(checkReminder, 30000);
         })();
     </script>
+<script src="{{ url_for('static', filename='js/personal-session.js') }}" data-user="{{ current_user.id_usuario if current_user.is_authenticated else '' }}"></script>
 </body>
 </html>

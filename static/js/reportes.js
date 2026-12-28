@@ -4,7 +4,11 @@
         if (!responsable) return;
         var lista = document.createElement('datalist');
         lista.id = document.title.indexOf('Incidencias') !== -1 ? 'agenda-trabajadores-incidencia' : 'agenda-trabajadores-merma';
-        lista.innerHTML = trabajadores.map(function (item) { return '<option value="' + item.nombre.replace(/"/g, '&quot;') + '">'; }).join('');
+        trabajadores.forEach(function(item) { var option = document.createElement('option'); option.value = item.nombre; lista.appendChild(option); });
+        var crear = document.createElement('a');
+        crear.textContent = 'Crear personal'; crear.href = '/horarios?crear_personal=1'; crear.hidden = true;
+        responsable.parentNode.appendChild(crear);
+        responsable.addEventListener('input', function() { crear.hidden = !responsable.value.trim() || trabajadores.some(function(t) {return t.nombre.toLowerCase().includes(responsable.value.trim().toLowerCase());}); });
         responsable.type = 'search';
         responsable.setAttribute('list', lista.id);
         responsable.parentNode.appendChild(lista);

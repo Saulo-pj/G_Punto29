@@ -12,10 +12,8 @@ function obtenerTrabajadores() {
     const trabajadores = obtenerColeccion("trabajadores");
     const scope = window.AGENDA_SCOPE || {};
     if (scope.role === "admin_general") return trabajadores;
-    return trabajadores.filter(trabajador =>
-        Number(trabajador.sedeId) === Number(scope.sedeId)
-        && Number(trabajador.turnoId) === Number(scope.turnoId)
-    );
+    return trabajadores.filter(trabajador => Number(trabajador.sedeId) === Number(scope.sedeId)
+        || obtenerExcepciones().some(e => Number(e.trabajadorId) === Number(trabajador.id) && Number(e.sedeId) === Number(scope.sedeId) && e.tipo === 'apoyo' && e.confirmado === true));
 
 }
 
@@ -38,9 +36,9 @@ function obtenerTrabajador(id) {
 ========================================================= */
 
 function nombreCompleto(trabajador) {
-
-    return `${trabajador.nombre || ""} ${trabajador.apellido || ""}`.trim();
-
+    const nombre = String(trabajador?.nombre || trabajador?.nombres || "").trim();
+    const apellido = String(trabajador?.apellido || trabajador?.apellidos || "").trim();
+    return `${nombre} ${apellido}`.trim() || "Sin asignar";
 }
 
 function escaparHTML(valor) {
@@ -327,6 +325,8 @@ function filtrarTrabajadores({
 
     areaId = "",
 
+    subareaId = "",
+
     estado = "activo"
 
 } = {}) {
@@ -335,9 +335,10 @@ function filtrarTrabajadores({
 
     if (estado) {
 
+        const estadoNorm = String(estado).toLowerCase();
         trabajadores = trabajadores.filter(
 
-            t => t.estado === estado
+            t => String(t.estado || "activo").toLowerCase() === estadoNorm
 
         );
 
@@ -359,7 +360,7 @@ function filtrarTrabajadores({
 
             ||
 
-            t.dni.includes(busqueda)
+            String(t.dni || "").toLowerCase().includes(busqueda)
 
         );
 
@@ -390,6 +391,16 @@ function filtrarTrabajadores({
         trabajadores = trabajadores.filter(
 
             t => Number(t.areaId) === Number(areaId)
+
+        );
+
+    }
+
+    if (subareaId) {
+
+        trabajadores = trabajadores.filter(
+
+            t => Number(t.subareaId) === Number(subareaId)
 
         );
 

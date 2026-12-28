@@ -1,0 +1,407 @@
+/* Modal unificado Rol / Cargo — Paleta oficial Punto 29
+   Crema: #f4eee1 | Dorado: #e5c77f | Gris medio: #666666 | Carbón: #333333 */
+
+.p29-rc-dialog {
+    width: min(680px, calc(100vw - 28px));
+    max-height: calc(100dvh - 28px);
+    margin: auto;
+    padding: 0;
+    border: 1px solid #d9d0be;
+    border-radius: 14px;
+    background: #ffffff;
+    color: #333333;
+    box-shadow: 0 22px 64px rgba(51, 51, 51, 0.28);
+    overflow: hidden;
+}
+
+.p29-rc-dialog::backdrop {
+    background: rgba(51, 51, 51, 0.56);
+    backdrop-filter: blur(2px);
+}
+
+.p29-rc-form {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 30px);
+    margin: 0;
+}
+
+.p29-rc-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 16px 20px;
+    background: #333333;
+    color: #f4eee1;
+    border-bottom: 3px solid #e5c77f;
+    flex: 0 0 auto;
+}
+
+.p29-rc-header h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    color: #f4eee1;
+}
+
+.p29-rc-header p {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: #e5dfd2;
+}
+
+.p29-rc-close {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(244, 238, 225, 0.25);
+    border-radius: 8px;
+    background: transparent;
+    color: #f4eee1;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.p29-rc-close:hover {
+    background: rgba(229, 199, 127, 0.18);
+    border-color: #e5c77f;
+}
+
+.p29-rc-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 20px;
+    display: grid;
+    gap: 14px;
+}
+
+.p29-rc-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 14px;
+}
+
+.p29-rc-field {
+    display: grid;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #333333;
+    margin: 0;
+}
+
+.p29-rc-field.full {
+    grid-column: 1 / -1;
+}
+
+.p29-rc-field small {
+    font-weight: 400;
+    color: #666666;
+    font-size: 11px;
+}
+
+.p29-rc-field input,
+.p29-rc-field select,
+.p29-rc-field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 40px;
+    margin: 0;
+    padding: 8px 11px;
+    border: 1px solid #d9d0be;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #333333;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.p29-rc-field textarea {
+    min-height: 68px;
+    resize: vertical;
+}
+
+.p29-rc-field :is(input, select, textarea):focus {
+    outline: 2px solid #e5c77f;
+    outline-offset: 1px;
+    border-color: #c8a75b;
+}
+
+.p29-rc-field :is(input, select, textarea):disabled {
+    background: #f4eee1;
+    color: #666666;
+    cursor: not-allowed;
+}
+
+.p29-rc-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #f4eee1;
+    border: 1px solid #dfd5bf;
+    font-size: 12px;
+    color: #333333;
+}
+
+.p29-rc-meta span strong {
+    color: #333333;
+}
+
+.p29-rc-perms {
+    border: 1px solid #d9d0be;
+    border-radius: 10px;
+    background: #fcfaf5;
+    overflow: hidden;
+}
+
+.p29-rc-perms > summary {
+    padding: 11px 14px;
+    background: #f4eee1;
+    color: #333333;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.p29-rc-perms > summary::-webkit-details-marker {
+    display: none;
+}
+
+.p29-rc-perms-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #e5c77f;
+    color: #333333;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.p29-rc-perms-note {
+    margin: 0;
+    padding: 8px 14px 4px;
+    font-size: 11px;
+    color: #666666;
+}
+
+.p29-rc-perms-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+.p29-rc-perms-table th,
+.p29-rc-perms-table td {
+    padding: 7px 12px;
+    border-top: 1px solid #e6dfd0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    text-align: center;
+    color: #333333 !important;
+    background: transparent;
+}
+
+.p29-rc-perms-table thead th {
+    background: #f4eee1;
+    font-size: 11px;
+    font-weight: 700;
+    color: #333333 !important;
+}
+
+.p29-rc-perms-table th:first-child,
+.p29-rc-perms-table td:first-child {
+    text-align: left;
+    font-weight: 600;
+}
+
+.p29-rc-perms-table input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    min-height: 16px;
+    margin: 0;
+    padding: 0;
+    accent-color: #333333;
+    cursor: pointer;
+}
+
+.p29-rc-error {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #e5a6a6;
+    background: #fde2e2;
+    color: #991b1b;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.p29-rc-error[hidden] {
+    display: none;
+}
+
+.p29-rc-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 13px 20px;
+    border-top: 1px solid #d9d0be;
+    background: #fcfaf5;
+    flex: 0 0 auto;
+}
+
+.p29-rc-btn {
+    width: auto;
+    min-height: 40px;
+    height: 40px;
+    margin: 0;
+    padding: 0 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.p29-rc-btn-secondary {
+    background: #ffffff;
+    border: 1px solid #d6cfc2;
+    color: #333333;
+}
+
+.p29-rc-btn-secondary:hover:not(:disabled) {
+    background: #f4eee1;
+    border-color: #666666;
+}
+
+.p29-rc-btn-primary {
+    background: #333333;
+    border: 1px solid #333333;
+    color: #f4eee1;
+}
+
+.p29-rc-btn-primary:hover:not(:disabled) {
+    background: #1f1f1f;
+    border-color: #e5c77f;
+}
+
+.p29-rc-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Tabla unificada en Gestión de Usuarios -> Roles y permisos */
+.permissions-unified-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.permissions-unified-head h2 {
+    margin: 0;
+}
+
+.permissions-unified-head p {
+    margin: 4px 0 0;
+}
+
+.permissions-unified-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.permissions-unified-table thead th {
+    background: #333333 !important;
+    color: #f4eee1 !important;
+    border-bottom: 2px solid #e5c77f;
+    font-size: 12px;
+    padding: 9px 10px;
+}
+
+.permissions-unified-table tbody td {
+    padding: 9px 10px;
+    border-bottom: 1px solid #e6dfd0;
+    color: #333333;
+    vertical-align: middle;
+}
+
+.permissions-unified-table tbody tr:nth-child(even) td {
+    background: #fcfaf5;
+}
+
+.rc-status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.rc-status-chip.is-active {
+    background: #dcf8e8;
+    color: #166534;
+    border: 1px solid #a7e4c1;
+}
+
+.rc-status-chip.is-inactive {
+    background: #f4eee1;
+    color: #666666;
+    border: 1px solid #dfd5bf;
+}
+
+.rc-row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.rc-row-btn {
+    width: auto;
+    min-height: 32px;
+    height: 32px;
+    margin: 0;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid #d6cfc2;
+    background: #ffffff;
+    color: #333333;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.rc-row-btn:hover:not(:disabled) {
+    background: #f4eee1;
+    border-color: #e5c77f;
+}
+
+.rc-row-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+    .p29-rc-grid {
+        grid-template-columns: 1fr;
+    }
+}

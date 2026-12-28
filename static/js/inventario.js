@@ -64,13 +64,24 @@ const areaOptions = window.INVENTORY_AREA_OPTIONS || {
 	sala: ['sala'],
 };
 
+function catalogKey(value) {
+	return String(value || '')
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '_')
+		.replace(/^_+|_+$/g, '');
+}
+
 function buildSubareaOptions(areaSelect, subareaSelect) {
 	if (!areaSelect || !subareaSelect) {
 		return;
 	}
 
-	const area = (areaSelect.value || 'cocina').toLowerCase();
-	const options = areaOptions[area] || [];
+	const area = areaSelect.value || 'cocina';
+	const areaKey = catalogKey(area);
+	const matchedArea = Object.keys(areaOptions).find(key => catalogKey(key) === areaKey);
+	const options = matchedArea ? (areaOptions[matchedArea] || []) : [];
 	const current = (subareaSelect.dataset.current || '').toLowerCase();
 	const previous = (subareaSelect.value || '').toLowerCase();
 	const selected = options.includes(previous) ? previous : (options.includes(current) ? current : options[0] || '');
@@ -132,5 +143,25 @@ function wireAreaSubareaSelectors(root = document) {
 }
 
 wireAreaSubareaSelectors();
+
+const inventoryFilterArea = document.querySelector('.inventory-filters select[name="area"]');
+const inventoryFilterSubarea = document.querySelector('.inventory-filters select[name="subarea"]');
+if (inventoryFilterArea && inventoryFilterSubarea) {
+	const refreshFilterSubareas = () => {
+		const selected = inventoryFilterSubarea.value;
+		const area = inventoryFilterArea.value;
+		const options = area
+			? (areaOptions[Object.keys(areaOptions).find(key => catalogKey(key) === catalogKey(area))] || [])
+			: [...new Set(Object.values(areaOptions).flat())];
+		inventoryFilterSubarea.innerHTML = '';
+		inventoryFilterSubarea.add(new Option('Todas', ''));
+		for (const value of options) {
+			inventoryFilterSubarea.add(new Option(value, value));
+		}
+		if (options.includes(selected)) inventoryFilterSubarea.value = selected;
+	};
+	inventoryFilterArea.addEventListener('change', refreshFilterSubareas);
+	refreshFilterSubareas();
+}
 
 // El ID de producto ahora se genera automaticamente en backend.

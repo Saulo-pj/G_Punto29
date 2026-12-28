@@ -102,8 +102,12 @@ class TestAjustes(unittest.TestCase):
                 Incidencia(id_usuario='12345678', id_sede=1, mes='2026-09', incidencia='prueba',
                            responsable='12345678', encargado='admin'),
                 AgendaAuditoria(id_usuario='12345678', accion='prueba', entidad='prueba'),
-                AgendaPersistencia(actualizado_por='12345678'),
             ])
+            agenda = db.session.get(AgendaPersistencia, 1)
+            if agenda is None:
+                agenda = AgendaPersistencia(id_agenda=1)
+                db.session.add(agenda)
+            agenda.actualizado_por = '12345678'
             db.session.commit()
         response = self.post_update(id_usuario='23456789')
         self.assertEqual(response.status_code, 302)
@@ -269,13 +273,24 @@ class TestAjustes(unittest.TestCase):
         response = self.client.get('/perfil')
         self.assertEqual(response.status_code, 200)
         page = response.get_data(as_text=True)
-        self.assertIn('enctype="multipart/form-data"', page)
-        self.assertIn('name="foto_perfil"', page)
-        self.assertIn('class="p29-profile-upload"', page)
-        self.assertIn('class="p29-visually-hidden" type="file"', page)
-        self.assertIn('/static/js/image-compression.js', page)
-        self.assertIn('/static/js/profile.js', page)
-        self.assertIn('value="admin"', page)
+        self.assertIn('data-mi-cuenta', page)
+        self.assertIn('Foto de perfil de usuario', page)
+        self.assertIn('Cambiar contraseña', page)
+        self.assertIn('Perfil real', page)
+        self.assertIn('Ver mi horario', page)
+        self.assertIn('data-mi-avatar-input', page)
+        self.assertIn('data-mi-password-form', page)
+        self.assertIn('/mi-cuenta/assets/css/mi-cuenta.css', page)
+        self.assertIn('/mi-cuenta/assets/js/mi-cuenta.js', page)
+        sidebar = page.split('<aside class="sidebar">', 1)[1].split('</aside>', 1)[0]
+        self.assertIn('title="Ver mi perfil"', sidebar)
+        self.assertIn('href="/perfil"', sidebar)
+        self.assertIn('sidebar-privacy-link', sidebar)
+        self.assertNotIn('sidebar-account-link', sidebar)
+        self.assertNotIn('>Mi cuenta<', sidebar)
+        redirect = self.client.get('/mi-cuenta')
+        self.assertEqual(redirect.status_code, 302)
+        self.assertEqual(redirect.headers['Location'], '/perfil')
 
         image_path = os.path.join(os.path.dirname(__file__), '..', 'static', 'img', 'LogoBlanco.png')
         with open(image_path, 'rb') as image_file:

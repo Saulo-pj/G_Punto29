@@ -1,0 +1,279 @@
+/* CustomSelect — Paleta oficial Punto 29
+   Crema suave: #f4eee1 | Dorado: #e5c77f | Gris medio: #666666 | Carbón: #333333 */
+
+.p29-cs-native {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+.p29-cs {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    font-family: inherit;
+}
+
+.p29-cs[hidden] {
+    display: none !important;
+}
+
+.p29-cs-trigger {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    height: 40px;
+    min-height: 40px;
+    margin: 0;
+    padding: 0 12px;
+    border: 1px solid #d9d0be;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #333333;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: left;
+    cursor: pointer;
+    box-sizing: border-box;
+    box-shadow: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.p29-cs-trigger:hover:not(:disabled) {
+    border-color: #c8a75b;
+    background: #fcfaf5;
+}
+
+.p29-cs-trigger:focus,
+.p29-cs-trigger:focus-visible,
+.p29-cs.is-open .p29-cs-trigger {
+    outline: none;
+    border-color: #e5c77f;
+    box-shadow: 0 0 0 3px rgba(229, 199, 127, 0.28);
+}
+
+.p29-cs-trigger:disabled {
+    background: #f4eee1;
+    color: #666666;
+    border-color: #d9d0be;
+    cursor: not-allowed;
+    opacity: 0.78;
+}
+
+.p29-cs-value {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.p29-cs-value.is-placeholder {
+    color: #666666;
+    font-weight: 400;
+}
+
+.p29-cs-arrow {
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #666666;
+    transition: transform 160ms ease, color 150ms ease;
+    pointer-events: none;
+}
+
+.p29-cs.is-open .p29-cs-arrow {
+    transform: rotate(180deg);
+    color: #333333;
+}
+
+/* Ajuste compacto dentro de modales de trabajador */
+.agenda-integrated .worker-grid .p29-cs-trigger {
+    height: 36px;
+    min-height: 36px;
+    padding: 0 10px;
+}
+
+/* Ajuste en barra de filtros de Asistencia / Trabajadores */
+.agenda-integrated .attendance-filter-control .p29-cs-trigger,
+.agenda-integrated .workers-filter-bar .p29-cs-trigger,
+.agenda-integrated .filters-card .p29-cs-trigger {
+    height: 40px;
+    min-height: 40px;
+}
+
+/* Panel desplegable (portal fixed con z-index muy alto para no cortarse en modales) */
+.p29-cs-panel {
+    position: fixed;
+    z-index: 2147483000;
+    margin: 0;
+    padding: 5px;
+    list-style: none;
+    background: #ffffff;
+    border: 1px solid #e5c77f;
+    border-radius: 12px;
+    box-shadow: 0 14px 36px rgba(51, 51, 51, 0.16), 0 4px 10px rgba(51, 51, 51, 0.08);
+    max-height: 260px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    scrollbar-width: thin;
+    scrollbar-color: #d9d0be transparent;
+    animation: p29CsIn 130ms ease-out;
+}
+
+.p29-cs-panel[hidden] {
+    display: none !important;
+}
+
+@keyframes p29CsIn {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.p29-cs-panel.is-above {
+    animation-name: p29CsInUp;
+}
+
+@keyframes p29CsInUp {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.p29-cs-panel::-webkit-scrollbar {
+    width: 6px;
+}
+
+.p29-cs-panel::-webkit-scrollbar-thumb {
+    background: #d9d0be;
+    border-radius: 999px;
+}
+
+.p29-cs-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-height: 36px;
+    margin: 0;
+    padding: 8px 11px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #333333;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: left;
+    cursor: pointer;
+    box-sizing: border-box;
+    user-select: none;
+    transition: background-color 110ms ease, color 110ms ease;
+}
+
+.p29-cs-option + .p29-cs-option {
+    margin-top: 2px;
+}
+
+.p29-cs-option-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.p29-cs-option-check {
+    flex: 0 0 14px;
+    width: 14px;
+    height: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #333333;
+    opacity: 0;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.p29-cs-option:hover:not(.is-disabled),
+.p29-cs-option.is-active:not(.is-disabled) {
+    background: #f4eee1;
+    color: #333333;
+}
+
+.p29-cs-option.is-selected {
+    background: rgba(229, 199, 127, 0.35);
+    color: #333333;
+    font-weight: 700;
+}
+
+.p29-cs-option.is-selected:hover:not(.is-disabled),
+.p29-cs-option.is-selected.is-active:not(.is-disabled) {
+    background: #e5c77f;
+    color: #333333;
+}
+
+.p29-cs-option.is-selected .p29-cs-option-check {
+    opacity: 1;
+}
+
+.p29-cs-option.is-disabled {
+    color: #9c9588;
+    cursor: not-allowed;
+    opacity: 0.65;
+}
+
+.p29-cs-empty {
+    padding: 10px 12px;
+    font-size: 12px;
+    color: #666666;
+    text-align: center;
+}
+
+/* Asegurar que el grupo no colapse dentro de grids o flex containers */
+.agenda-integrated .filters-card .filter-group .p29-cs,
+.agenda-integrated .attendance-filter-control .p29-cs,
+.agenda-integrated .workers-filter-bar .p29-cs {
+    min-width: 125px;
+}
+
+.p29-rc-field .p29-cs-trigger {
+    border-radius: 8px;
+}

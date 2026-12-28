@@ -9,6 +9,7 @@ import secrets
 import uuid
 import hmac
 import unicodedata
+from types import SimpleNamespace
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl, urlencode
 from decimal import Decimal, InvalidOperation
@@ -61,7 +62,6 @@ from database import (
 	ArqueoPropina,
 	ArqueoCajaHistorial,
 	Merma,
-	Incidencia,
 	CatalogoMerma,
 	AgendaAuditoria,
 	AgendaPersistencia,
@@ -208,8 +208,11 @@ def _allowed_views(user):
 
 def _seed_catalogs():
 	if Rol.query.count() == 0:
-		for name in ['admin_general', 'admin_almacen', 'personal_prod', 'admin_sala', 'cocinero', 'cajera', 'bartender']:
+		for name in ['admin_general', 'admin_almacen', 'personal_prod', 'admin_sala', 'rrhh', 'cocinero', 'cajera', 'bartender']:
 			db.session.add(Rol(nombre_rol=name))
+
+	if not Rol.query.filter_by(nombre_rol='rrhh').first():
+		db.session.add(Rol(nombre_rol='rrhh', nombre_mostrar='RR. HH.'))
 
 	for name in ['cajera', 'bartender']:
 		if not Rol.query.filter_by(nombre_rol=name).first():
@@ -1409,11 +1412,19 @@ def _normalize_header(text):
 
 
 def _normalize_area(value):
-	return str(value or '').strip().lower()
+	key = _slugify(value)
+	area = next((row for row in Area.query.all()
+				 if (row.nombre_normalizado or _slugify(row.nombre_area)) == key), None)
+	return area.nombre_area if area else str(value or '').strip().lower()
 
 
 def _normalize_subarea(area, value):
-	return str(value or '').strip().lower()
+	area_row = next((row for row in Area.query.all()
+					 if (row.nombre_normalizado or _slugify(row.nombre_area)) == _slugify(area)), None)
+	key = _slugify(value)
+	subarea = next((row for row in Subarea.query.filter_by(id_area=area_row.id_area).all()
+					if (row.nombre_normalizado or _slugify(row.nombre_subarea)) == key), None) if area_row else None
+	return subarea.nombre_subarea if subarea else str(value or '').strip().lower()
 
 
 def _get_subareas_for_area(area_name):
@@ -1429,6 +1440,10 @@ def _get_subareas_for_area(area_name):
 	if has_request_context():
 		g.subareas_by_area = mapping
 	return mapping.get(area_name, [])
+
+
+def _get_all_subareas():
+	return [row.nombre_subarea for row in Subarea.query.filter_by(activo=True).order_by(Subarea.nombre_subarea).all()]
 
 
 def _category_labels():
@@ -1584,7 +1599,85 @@ def _pedido_ticket_destination(value):
 	return (str(value or 'Sin área').strip()[:12] or 'Sin área')
 
 
+def _pedido_product_key(detail, product):
+	unit = (product.unidad or 'unidad').strip().casefold()
+	return (str(detail.id_producto), unit)
+
+
+def _consolidate_pedido_products(items):
+	"""Consolida líneas por producto y unidad, sumando pedido y envío."""
+	grouped = {}
+	for detail, product in items:
+		key = _pedido_product_key(detail, product)
+		requested = max(_safe_float(detail.cantidad_pedida, 0), 0)
+		delivered = max(_safe_float(detail.cantidad_entregada, 0), 0)
+		if key not in grouped:
+			grouped[key] = {
+				'representative': detail,
+				'product': product,
+				'requested': 0.0,
+				'delivered': 0.0,
+				'received': False,
+				'underlying_ids': [],
+				'destinations': defaultdict(int),
+			}
+		entry = grouped[key]
+		entry['requested'] += requested
+		entry['delivered'] += delivered
+		entry['received'] = entry['received'] or detail.estado_sede == 'Recibido'
+		ticket_destinations = getattr(detail, 'ticket_destinations', None)
+		if ticket_destinations:
+			for destination, count in ticket_destinations.items():
+				entry['destinations'][destination] += count
+		else:
+			entry['destinations'][_pedido_ticket_destination(detail.area_destino or product.area)] += 1
+		if getattr(detail, 'id_detalle', None) is not None:
+			entry['underlying_ids'].append(int(detail.id_detalle))
+		priority = (detail.estado_sede == 'Recibido', delivered > 0, getattr(detail, 'id_detalle', 0) or 0)
+		current_priority = (
+			entry['representative'].estado_sede == 'Recibido',
+			max(_safe_float(entry['representative'].cantidad_entregada, 0), 0) > 0,
+			getattr(entry['representative'], 'id_detalle', 0) or 0,
+		)
+		if priority > current_priority:
+			entry['representative'] = detail
+
+	consolidated = []
+	for entry in grouped.values():
+		detail = entry['representative']
+		values = {
+			column.key: getattr(detail, column.key, None)
+			for column in DetallePedido.__table__.columns
+		}
+		values['cantidad_pedida'] = entry['requested']
+		values['cantidad_entregada'] = entry['delivered']
+		values['estado_sede'] = 'Recibido' if entry['received'] else getattr(detail, 'estado_sede', 'Pendiente')
+		values['underlying_ids'] = sorted(set(entry['underlying_ids']))
+		values['ticket_destinations'] = dict(entry['destinations'])
+		consolidated.append((SimpleNamespace(**values), entry['product']))
+	return consolidated
+
+
+def _allocate_consolidated_quantity(details, quantity):
+	"""Distribuye la cantidad consolidada entre todas las líneas subyacentes."""
+	remaining = max(_safe_float(quantity, 0), 0)
+	allocated = []
+	for detail in sorted(details, key=lambda row: (row.id_detalle or 0)):
+		requested = max(_safe_float(detail.cantidad_pedida, 0), 0)
+		if remaining <= 0:
+			value = 0.0
+		else:
+			value = min(requested, remaining)
+			remaining -= value
+		allocated.append((detail, value))
+	if remaining > 0 and allocated:
+		detail, value = allocated[-1]
+		allocated[-1] = (detail, value + remaining)
+	return allocated
+
+
 def _pedido_ticket_groups(items, sent):
+	items = _consolidate_pedido_products(items)
 	products = {}
 	for detail, product in items:
 		requested = max(_safe_float(detail.cantidad_pedida, 0), 0)
@@ -1598,7 +1691,8 @@ def _pedido_ticket_groups(items, sent):
 			if quantity <= 0:
 				continue
 		category = product.id_area or 'Sin categoría'
-		key = (product.id_producto, category.casefold())
+		unit = (product.unidad or 'unidad').strip().casefold()
+		key = (product.id_producto, unit)
 		entry = products.setdefault(key, {
 			'category': category,
 			'name': product.nombre_producto,
@@ -1607,7 +1701,12 @@ def _pedido_ticket_groups(items, sent):
 			'destinations': defaultdict(int),
 		})
 		entry['quantity'] += quantity
-		entry['destinations'][_pedido_ticket_destination(detail.area_destino or product.area)] += 1
+		ticket_destinations = getattr(detail, 'ticket_destinations', None)
+		if ticket_destinations:
+			for destination, count in ticket_destinations.items():
+				entry['destinations'][destination] += count
+		else:
+			entry['destinations'][_pedido_ticket_destination(detail.area_destino or product.area)] += 1
 
 	grouped = defaultdict(list)
 	for entry in products.values():
@@ -1647,15 +1746,22 @@ def _pedido_audit_timestamp(value):
 	return dt.astimezone(ZoneInfo('America/Lima')).strftime('%d/%m/%Y — %I:%M:%S %p')
 
 
+def _pedido_items(pedido):
+	"""Fuente común de marcado e impresión para el pedido de sede/fecha/turno.
+
+	El pedido compartido contiene las líneas de todas las áreas y cuentas.
+	El acceso a su sede se valida en cada ruta antes de cargar los detalles.
+	"""
+	return db.session.query(DetallePedido, Producto).join(
+		Producto, Producto.id_producto == DetallePedido.id_producto
+	).filter(
+		DetallePedido.id_pedido == pedido.id_pedido,
+		DetallePedido.cantidad_pedida > 0,
+	).order_by(Producto.id_area.asc(), db.func.lower(Producto.nombre_producto).asc()).all()
+
+
 def _deduplicate_pedido_products(items):
-	# Prefer the line that already has fulfillment history.
-	best_by_product = {}
-	for detail, product in items:
-		previous = best_by_product.get(detail.id_producto)
-		priority = (detail.estado_sede == 'Recibido', (detail.cantidad_entregada or 0) > 0, detail.id_detalle)
-		if previous is None or priority > previous[0]:
-			best_by_product[detail.id_producto] = (priority, (detail, product))
-	return [item for _, item in best_by_product.values()]
+	return _consolidate_pedido_products(items)
 
 
 def _checklist_date_error(user, day, writing=False):
@@ -2075,6 +2181,32 @@ def _complete_checklist_if_all_received(pedido):
 
 def _ensure_inventory_schema(app):
 	inspector = inspect(db.engine)
+	area_columns = {column['name'] for column in inspector.get_columns('areas')}
+	for column_name, column_definition in (
+		('nombre_normalizado', 'VARCHAR(50)'),
+		('activo', 'BOOLEAN DEFAULT TRUE'),
+	):
+		if column_name not in area_columns:
+			with db.engine.begin() as connection:
+				connection.execute(text(f'ALTER TABLE areas ADD COLUMN {column_name} {column_definition}'))
+	subarea_columns = {column['name'] for column in inspector.get_columns('subareas')}
+	for column_name, column_definition in (
+		('nombre_normalizado', 'VARCHAR(80)'),
+		('activo', 'BOOLEAN DEFAULT TRUE'),
+	):
+		if column_name not in subarea_columns:
+			with db.engine.begin() as connection:
+				connection.execute(text(f'ALTER TABLE subareas ADD COLUMN {column_name} {column_definition}'))
+	rol_columns = {column['name'] for column in inspector.get_columns('roles')}
+	for column_name, column_definition in (
+		('nombre_mostrar', 'VARCHAR(50)'),
+		('id_cargo', 'INTEGER'),
+		('id_area', 'INTEGER'),
+		('id_subarea', 'INTEGER'),
+	):
+		if column_name not in rol_columns:
+			with db.engine.begin() as connection:
+				connection.execute(text(f'ALTER TABLE roles ADD COLUMN {column_name} {column_definition}'))
 	line_columns = {column['name'] for column in inspector.get_columns('arqueo_comprobante_lineas')}
 	if 'destino_nombre' not in line_columns:
 		with db.engine.begin() as connection:
@@ -2570,7 +2702,11 @@ def create_app():
 	with app.app_context():
 		db.create_all()
 		_ensure_inventory_schema(app)
+		from rrhh_schema_service import ensure_rrhh_schema
+		ensure_rrhh_schema(db.engine)
 		_seed_catalogs()
+		from catalog_sync_service import ensure_role_catalog
+		ensure_role_catalog(db.session)
 		_sync_master_stock_rows()
 		db.session.commit()
 		print('Base de datos vinculada y tablas creadas.')
@@ -3381,12 +3517,36 @@ def create_app():
 
 			elif action == 'create_area':
 				nombre_area = request.form.get('nombre_area', '').strip()
-				if nombre_area and not Area.query.filter(db.func.lower(Area.nombre_area) == nombre_area.lower()).first():
-					db.session.add(Area(nombre_area=nombre_area))
+				from catalog_sync_service import catalog_key
+				key = catalog_key(nombre_area)
+				existing = next((area for area in Area.query.all() if (area.nombre_normalizado or catalog_key(area.nombre_area)) == key), None)
+				if nombre_area and not existing:
+					db.session.add(Area(nombre_area=nombre_area, nombre_normalizado=key, activo=True))
+					db.session.commit()
+					from catalog_sync_service import ensure_role_catalog
+					ensure_role_catalog(db.session)
 					db.session.commit()
 					flash('Area creada.', 'ok')
 				else:
 					flash('El area ya existe o esta vacia.', 'error')
+			elif action == 'create_subarea':
+				from catalog_sync_service import catalog_key, ensure_role_catalog
+				area_parent = request.form.get('area_padre', '').strip()
+				nombre_subarea = request.form.get('nombre_subarea', '').strip()
+				area = next((row for row in Area.query.all()
+							 if (row.nombre_normalizado or catalog_key(row.nombre_area)) == catalog_key(area_parent)), None)
+				key = catalog_key(nombre_subarea)
+				existing = next((row for row in Subarea.query.filter_by(id_area=area.id_area).all()
+								 if (row.nombre_normalizado or catalog_key(row.nombre_subarea)) == key), None) if area else None
+				if area and nombre_subarea and not existing:
+					db.session.add(Subarea(id_area=area.id_area, nombre_subarea=nombre_subarea,
+										   nombre_normalizado=key, activo=True))
+					db.session.commit()
+					ensure_role_catalog(db.session)
+					db.session.commit()
+					flash('Subárea creada.', 'ok')
+				else:
+					flash('La subárea ya existe o los datos no son válidos.', 'error')
 
 		q = request.args.get('q', '').strip()
 		categoria = request.args.get('categoria', '').strip()
@@ -3400,7 +3560,7 @@ def create_app():
 		areas = Area.query.order_by(Area.nombre_area).all()
 		category_counts = dict(db.session.query(Producto.id_area, db.func.count()).group_by(Producto.id_area).all())
 		unit_counts = dict(db.session.query(Producto.unidad, db.func.count()).group_by(Producto.unidad).all())
-		subareas = _get_subareas_for_area(area or 'cocina')
+		subareas = _get_subareas_for_area(area) if area else _get_all_subareas()
 		return render_template(
 			'dashboard/inventario.html',
 			allowed_views=_allowed_views(current_user),
@@ -3910,7 +4070,7 @@ def create_app():
 							lines = json.loads(request.form['dispatch_lines'])
 							if not isinstance(lines, list) or not lines or len(lines) > 2000:
 								raise ValueError('La selección del pedido no es válida.')
-							updates, seen = [], set()
+							seen, consolidated_updates = set(), {}
 							for line in lines:
 								if not isinstance(line, dict) or type(line.get('selected')) is not bool:
 									raise ValueError('La selección del pedido no es válida.')
@@ -3925,18 +4085,37 @@ def create_app():
 								if not isfinite(quantity) or quantity < 0 or (line['selected'] and quantity <= 0):
 									raise ValueError('Las líneas seleccionadas deben tener una cantidad mayor a cero.')
 								quantity = quantity if line['selected'] else 0.0
-								updates.append((detail, quantity, quantity - (detail.cantidad_entregada or 0)))
-							if not any(quantity > 0 for _, quantity, _ in updates):
+								product = db.session.get(Producto, detail.id_producto)
+								unit = (product.unidad or 'unidad').strip().casefold() if product else 'unidad'
+								key = (str(detail.id_producto), unit)
+								siblings = db.session.query(DetallePedido).join(
+									Producto, Producto.id_producto == DetallePedido.id_producto
+								).filter(
+									DetallePedido.id_pedido == pedido.id_pedido,
+									DetallePedido.id_producto == detail.id_producto,
+									db.func.lower(db.func.coalesce(Producto.unidad, 'unidad')) == unit,
+								).with_for_update().populate_existing().all()
+								if key in consolidated_updates:
+									raise ValueError('La selección contiene productos duplicados.')
+								consolidated_updates[key] = (siblings, quantity)
+							if not any(quantity > 0 for _, quantity in consolidated_updates.values()):
 								raise ValueError('Selecciona al menos una línea antes de enviar el pedido.')
 							InventarioSede.query.filter(
 								InventarioSede.id_sede == current_user.id_sede,
-								InventarioSede.id_producto.in_({detail.id_producto for detail, _, _ in updates}),
+								InventarioSede.id_producto.in_({detail.id_producto for siblings, _ in consolidated_updates.values() for detail in siblings}),
 							).order_by(InventarioSede.id_producto).with_for_update().populate_existing().all()
-							# Return deselected stock before allocating the selected lines.
-							for detail, quantity, delta in sorted(updates, key=lambda item: (item[2] > 0, item[0].id_producto, item[0].id_detalle)):
-								_apply_dispatch_inventory_delta(current_user.id_sede, detail.id_producto, delta, pedido.id_pedido, detail.id_detalle)
-								detail.cantidad_entregada = quantity
-								detail.estado_sede = 'Pendiente'
+							# Apply one inventory delta per consolidated product and propagate the shipment.
+							for (product_id, _unit), (siblings, quantity) in consolidated_updates.items():
+								previous = sum(max(_safe_float(detail.cantidad_entregada, 0), 0) for detail in siblings)
+								delta = quantity - previous
+								_apply_dispatch_inventory_delta(
+									current_user.id_sede, product_id, delta, pedido.id_pedido,
+									siblings[0].id_detalle if siblings else 0,
+								)
+								for detail, allocated in _allocate_consolidated_quantity(siblings, quantity):
+									detail.cantidad_entregada = allocated
+									if detail.estado_sede != 'Recibido':
+										detail.estado_sede = 'Pendiente'
 						except (ValueError, TypeError, OverflowError) as exc:
 							db.session.rollback()
 							return _pedidos_post_error(str(exc) or 'La selección del pedido no es válida.')
@@ -3995,8 +4174,17 @@ def create_app():
 				if checked and cantidad <= 0:
 					cantidad = max(detalle.cantidad_pedida or 0.0, 1.0)
 
-				cantidad_anterior = _safe_float(detalle.cantidad_entregada, 0.0)
 				cantidad_nueva = cantidad if checked else 0.0
+				product = db.session.get(Producto, detalle.id_producto)
+				unit = (product.unidad or 'unidad').strip().casefold() if product else 'unidad'
+				siblings = db.session.query(DetallePedido).join(
+					Producto, Producto.id_producto == DetallePedido.id_producto
+				).filter(
+					DetallePedido.id_pedido == pedido.id_pedido,
+					DetallePedido.id_producto == detalle.id_producto,
+					db.func.lower(db.func.coalesce(Producto.unidad, 'unidad')) == unit,
+				).with_for_update().populate_existing().all()
+				cantidad_anterior = sum(max(_safe_float(row.cantidad_entregada, 0), 0) for row in siblings)
 				delta = cantidad_nueva - cantidad_anterior
 
 				try:
@@ -4012,9 +4200,10 @@ def create_app():
 					flash(str(exc), 'error')
 					return _pedidos_post_response(request.form.get('pedido_id'))
 
-				detalle.cantidad_entregada = cantidad_nueva
-				if detalle.estado_sede != 'Recibido':
-					detalle.estado_sede = 'Pendiente'
+				for sibling, allocated in _allocate_consolidated_quantity(siblings, cantidad_nueva):
+					sibling.cantidad_entregada = allocated
+					if sibling.estado_sede != 'Recibido':
+						sibling.estado_sede = 'Pendiente'
 				pedido.id_ultimo_usuario = current_user.id_usuario
 				pedido.actualizado_en = datetime.utcnow()
 				db.session.commit()
@@ -4172,22 +4361,7 @@ def create_app():
 				selected_last_updated_display = _pedido_audit_timestamp(selected_last_updated_at)
 				if current_user.rol_nombre not in {'admin_general', 'admin_almacen', 'personal_prod'} and selected_pedido.id_sede != current_user.id_sede:
 					abort(403)
-				selected_items_query = db.session.query(DetallePedido, Producto).join(
-					Producto, Producto.id_producto == DetallePedido.id_producto
-				).filter(
-					DetallePedido.id_pedido == selected_pedido.id_pedido,
-					DetallePedido.cantidad_pedida > 0,
-				)
-				if current_user.rol_nombre not in {'admin_general', 'admin_almacen', 'personal_prod'}:
-					selected_items_query = selected_items_query.filter(
-						or_(
-							DetallePedido.id_usuario == current_user.id_usuario,
-							DetallePedido.id_usuario.is_(None),
-						)
-					)
-				selected_items = _deduplicate_pedido_products(selected_items_query.order_by(
-					Producto.id_area.asc(), db.func.lower(Producto.nombre_producto).asc(),
-				).all())
+				selected_items = _deduplicate_pedido_products(_pedido_items(selected_pedido))
 				_attach_request_metadata(selected_items, selected_pedido.id_usuario)
 
 				# Nombre legible de sede/turno para la UI de impresión
@@ -4257,17 +4431,11 @@ def create_app():
 		formato = request.values.get('formato', 'A4')
 		if formato not in {'A4', '80mm'}:
 			formato = 'A4'
-		items = db.session.query(DetallePedido, Producto).join(
-			Producto, Producto.id_producto == DetallePedido.id_producto
-		).filter(
-			DetallePedido.id_pedido == pedido.id_pedido,
-			DetallePedido.cantidad_pedida > 0,
-		).order_by(Producto.id_area.asc(), Producto.nombre_producto.asc()).all()
+		items = _pedido_items(pedido)
 		selected_ids = request.args.getlist('selected', type=int)
 		if selected_ids:
 			items = [(d, p) for d, p in items if d.id_detalle in selected_ids]
 		if request.method == 'POST' and 'dispatch_lines' in request.form:
-			from types import SimpleNamespace
 			try:
 				lines = json.loads(request.form['dispatch_lines'])
 				if not isinstance(lines, list):
@@ -4282,10 +4450,14 @@ def create_app():
 					snapshot[key] = quantity if line['selected'] else 0
 			except (ValueError, TypeError, KeyError):
 				abort(400, description='La selección de impresión no es válida.')
-			# Detached presentation values: printing never commits a dispatch or stock change.
-			items = [(SimpleNamespace(**{column.key: (snapshot.get(detail.id_detalle, detail.cantidad_entregada)
-				if column.key == 'cantidad_entregada' else getattr(detail, column.key))
-				for column in DetallePedido.__table__.columns}), product) for detail, product in items]
+			# Preview the consolidated live selection; printing never commits or changes stock.
+			presentation_items = _consolidate_pedido_products(items)
+			for detail, product in presentation_items:
+				for representative_id in getattr(detail, 'underlying_ids', []):
+					if representative_id in snapshot:
+						detail.cantidad_entregada = snapshot[representative_id]
+						break
+			items = presentation_items
 		_attach_request_metadata(items, pedido.id_usuario)
 		ticket_sending_groups = _pedido_ticket_groups(items, sent=True)
 		ticket_missing_groups = _pedido_ticket_groups(items, sent=False)
@@ -4856,305 +5028,8 @@ def create_app():
 		response.headers['Cache-Control'] = 'no-cache'
 		return response
 
-	@app.route('/horarios')
-	@login_required
-	def horarios():
-		if not current_user.can_view('horarios'):
-			return _forbidden_redirect()
-		return render_template('horarios/agenda.html', allowed_views=_allowed_views(current_user), agenda_role=current_user.rol_nombre, agenda_sede_id=current_user.id_sede, agenda_turno_id=current_user.id_turno)
-
-	@app.route('/horarios/<path:filename>')
-	@login_required
-	def horarios_asset(filename):
-		if not current_user.can_view('horarios'):
-			return _forbidden_redirect()
-		return send_from_directory(os.path.join(app.template_folder, 'horarios'), filename)
-
-	@app.route('/api/horarios/catalogos')
-	@login_required
-	def horarios_catalogos():
-		if not current_user.can_view('horarios'):
-			return jsonify({'error': 'forbidden'}), 403
-		turnos = [turno for turno in canonical_shifts() if turno.id_turno != 'NA']
-		registro = db.session.get(AgendaPersistencia, 1)
-		persistidos = json.loads(registro.datos_json) if registro and registro.datos_json else {}
-		config_sedes = {str(item.get('id')): item for item in persistidos.get('sedes', []) if isinstance(item, dict)}
-		config_turnos = {str(item.get('id_global', item.get('id'))): item for item in persistidos.get('turnos', []) if isinstance(item, dict)}
-		def turno_id(turno):
-			if turno.id_turno == 'MANANA':
-				return 1
-			if turno.id_turno == 'NOCHE':
-				return 2
-			return 1000 + sum((index + 1) * ord(char) for index, char in enumerate(turno.id_turno)) % 8000
-		return jsonify({
-			'sedes': [{**{'id': sede.id_sede, 'nombre': sede.nombre_sede, 'estado': 'activo'}, **config_sedes.get(str(sede.id_sede), {})} for sede in Sede.query.order_by(Sede.id_sede).all()],
-			'turnos': [{**config_turnos.get(turno.id_turno, {}), 'id': turno_id(turno), 'id_global': turno.id_turno, 'nombre': turno.nombre_turno, 'horaInicio': config_turnos.get(turno.id_turno, {}).get('horaInicio', '12:00' if turno.id_turno == 'MANANA' else '18:30'), 'horaFin': config_turnos.get(turno.id_turno, {}).get('horaFin', '17:30' if turno.id_turno == 'MANANA' else '00:30'), 'toleranciaMinutos': config_turnos.get(turno.id_turno, {}).get('toleranciaMinutos', 10), 'estado': config_turnos.get(turno.id_turno, {}).get('estado', 'activo')} for turno in turnos],
-		})
-
-	def _validar_datos_agenda(datos):
-		if not isinstance(datos, dict):
-			return False
-		colecciones = ('areas', 'cargos', 'sedes', 'turnos', 'trabajadores', 'permisos', 'excepciones', 'asistencias', 'historial')
-		if any(not isinstance(datos.get(nombre, []), list) for nombre in colecciones):
-			return False
-		if not isinstance(datos.get('configuracion', {}), dict):
-			return False
-		for trabajador in datos.get('trabajadores', []):
-			if not isinstance(trabajador, dict) or not trabajador.get('id') or not str(trabajador.get('dni', '')).strip():
-				return False
-			if not isinstance(trabajador.get('cargos', []), list) or not isinstance(trabajador.get('otrosCargos', []), list):
-				return False
-		return True
-
-	def _filtrar_agenda_por_alcance(datos, user):
-		resultado = dict(datos)
-		if user.rol_nombre == 'admin_general':
-			return resultado
-		excepciones = datos.get('excepciones', []) if isinstance(datos.get('excepciones', []), list) else []
-		def visible(trabajador):
-			if str(trabajador.get('sedeId')) == str(user.id_sede) and str(trabajador.get('turnoId')) in {str(user.id_turno), str({'MANANA': 1, 'NOCHE': 2}.get(user.id_turno))}:
-				return True
-			return any(
-				str(item.get('trabajadorId')) == str(trabajador.get('id'))
-				and item.get('tipo') in {'apoyo', 'cambio_turno'}
-				and str(item.get('sedeId')) == str(user.id_sede)
-				and str(item.get('turnoId')) in {str(user.id_turno), str({'MANANA': 1, 'NOCHE': 2}.get(user.id_turno))}
-				for item in excepciones if isinstance(item, dict)
-			)
-		trabajadores = [item for item in datos.get('trabajadores', []) if isinstance(item, dict) and visible(item)]
-		resultado['trabajadores'] = trabajadores
-		ids = {str(item.get('id')) for item in trabajadores}
-		resultado['permisos'] = [item for item in datos.get('permisos', []) if str(item.get('trabajadorId')) in ids]
-		resultado['excepciones'] = [item for item in excepciones if str(item.get('trabajadorId')) in ids]
-		resultado['asistencias'] = [item for item in datos.get('asistencias', []) if str(item.get('trabajadorId')) in ids]
-		return resultado
-
-	@app.route('/api/horarios/auditoria', methods=['POST'])
-	@login_required
-	def horarios_auditoria():
-		if not current_user.can_write('horarios', 'insert'):
-			return jsonify({'error': 'forbidden'}), 403
-		payload = request.get_json(silent=True) or {}
-		db.session.add(AgendaAuditoria(id_usuario=current_user.id_usuario, accion=str(payload.get('accion', 'cambio'))[:40], entidad=str(payload.get('entidad', 'agenda'))[:40], detalle_json=json.dumps(payload, ensure_ascii=True, default=str)))
-		db.session.commit()
-		return jsonify({'ok': True})
-
-	@app.route('/api/horarios/datos', methods=['GET', 'PUT'])
-	@login_required
-	def horarios_datos():
-		if not current_user.can_view('horarios'):
-			return jsonify({'error': 'forbidden'}), 403
-		registro = db.session.get(AgendaPersistencia, 1)
-		if request.method == 'GET':
-			datos = json.loads(registro.datos_json) if registro and registro.datos_json else None
-			if isinstance(datos, dict) and current_user.rol_nombre != 'admin_general':
-				datos = _filtrar_agenda_por_alcance(datos, current_user)
-			return jsonify({'exists': bool(datos), 'datos': datos})
-		if not current_user.can_write('horarios', 'update'):
-			return jsonify({'error': 'forbidden'}), 403
-		payload = request.get_json(silent=True)
-		if not isinstance(payload, dict):
-			return jsonify({'error': 'invalid_payload'}), 400
-		datos_actuales = json.loads(registro.datos_json) if registro and registro.datos_json else {}
-		if not isinstance(datos_actuales, dict):
-			datos_actuales = {}
-		if 'patch' in payload:
-			parche = payload.get('patch')
-			if not isinstance(parche, dict) or len(parche) != 1:
-				return jsonify({'error': 'invalid_patch'}), 400
-			nombre, valor = next(iter(parche.items()))
-			if nombre not in {'areas', 'cargos', 'trabajadores', 'permisos', 'excepciones', 'asistencias', 'historial', 'configuracion'}:
-				return jsonify({'error': 'invalid_collection'}), 400
-			if nombre != 'configuracion' and not isinstance(valor, list):
-				return jsonify({'error': 'invalid_collection_shape', 'collection': nombre}), 400
-			if current_user.rol_nombre != 'admin_general' and nombre in {'areas', 'cargos', 'sedes', 'turnos', 'configuracion'}:
-				return jsonify({'error': 'forbidden_scope'}), 403
-			if current_user.rol_nombre != 'admin_general' and nombre == 'trabajadores':
-				permitidos = _filtrar_agenda_por_alcance({'trabajadores': datos_actuales.get('trabajadores', [])}, current_user).get('trabajadores', [])
-				ids_permitidos = {str(item.get('id')) for item in permitidos}
-				ids_enviados = {str(item.get('id')) for item in valor if isinstance(item, dict)}
-				if not ids_enviados.issubset(ids_permitidos):
-					return jsonify({'error': 'forbidden_scope'}), 403
-				existentes = {str(item.get('id')): item for item in datos_actuales.get('trabajadores', [])}
-				existentes.update({str(item.get('id')): item for item in valor})
-				datos_actuales[nombre] = list(existentes.values())
-			else:
-				datos_actuales[nombre] = valor
-		else:
-			if set(payload) - {'areas', 'cargos', 'sedes', 'turnos', 'trabajadores', 'permisos', 'excepciones', 'asistencias', 'historial', 'configuracion'}:
-				return jsonify({'error': 'invalid_collection'}), 400
-			for nombre, valor in payload.items():
-				if nombre != 'configuracion' and not isinstance(valor, list):
-					return jsonify({'error': 'invalid_collection_shape', 'collection': nombre}), 400
-			if current_user.rol_nombre != 'admin_general':
-				payload = _filtrar_agenda_por_alcance(payload, current_user)
-				if 'trabajadores' in payload:
-					permitidos = {str(item.get('id')): item for item in payload['trabajadores']}
-					trabajadores_actuales = {str(item.get('id')): item for item in datos_actuales.get('trabajadores', [])}
-					trabajadores_actuales.update(permitidos)
-					payload['trabajadores'] = list(trabajadores_actuales.values())
-				payload.pop('sedes', None)
-				payload.pop('turnos', None)
-				datos_actuales.update(payload)
-			else:
-				datos_actuales.update(payload)
-		payload = datos_actuales
-		if not _validar_datos_agenda(payload):
-			return jsonify({'error': 'invalid_agenda_data'}), 400
-		if registro is None:
-			registro = AgendaPersistencia(id_agenda=1)
-			db.session.add(registro)
-		registro.datos_json = json.dumps(payload, ensure_ascii=False, default=str)
-		registro.actualizado_por = current_user.id_usuario
-		db.session.add(AgendaAuditoria(id_usuario=current_user.id_usuario, accion='sincronizar_datos', entidad='agenda', detalle_json=json.dumps({'colecciones': list(payload.keys())}, ensure_ascii=True)))
-		db.session.commit()
-		return jsonify({'ok': True})
-
-	@app.route('/api/horarios/exportar-trabajadores')
-	@login_required
-	def horarios_exportar_trabajadores():
-		if not current_user.can_view('horarios'):
-			return jsonify({'error': 'forbidden'}), 403
-		registro = db.session.get(AgendaPersistencia, 1)
-		datos = json.loads(registro.datos_json) if registro and registro.datos_json else {}
-		trabajadores = datos.get('trabajadores', []) if isinstance(datos, dict) else []
-		if current_user.rol_nombre != 'admin_general':
-			turno_local = {'MANANA': 1, 'NOCHE': 2}.get(current_user.id_turno, current_user.id_turno)
-			trabajadores = [item for item in trabajadores if str(item.get('sedeId')) == str(current_user.id_sede) and str(item.get('turnoId')) in {str(turno_local), str(current_user.id_turno)}]
-		workbook = Workbook()
-		worksheet = workbook.active
-		worksheet.title = 'Trabajadores'
-		columns = ['Nombre', 'Apellido', 'DNI', 'Telefono', 'Fecha nacimiento', 'Fecha ingreso', 'Direccion', 'Emergencia', 'Grado profesional', 'Profesion', 'Institucion de estudios', 'Area', 'Cargo principal', 'Otros cargos', 'Sede', 'Turno', 'Dia descanso', 'Estado']
-		worksheet.append(columns)
-		for trabajador in trabajadores:
-			areas = {str(item.get('id')): item.get('nombre', '') for item in datos.get('areas', [])}
-			cargos = {str(item.get('id')): item.get('nombre', '') for item in datos.get('cargos', [])}
-			sedes = {str(item.get('id')): item.get('nombre', '') for item in datos.get('sedes', [])}
-			turnos = {str(item.get('id')): item.get('nombre', '') for item in datos.get('turnos', [])}
-			fila = [trabajador.get(key, '') for key in ('nombre', 'apellido', 'dni', 'telefono', 'fechaNacimiento', 'fechaIngreso', 'direccion', 'emergenciaNumero', 'gradoProfesional', 'profesion', 'institucionEstudios')]
-			fila += [areas.get(str(trabajador.get('areaId')), ''), cargos.get(str((trabajador.get('cargos') or [None])[0]), ''), ';'.join(cargos.get(str(value), '') for value in trabajador.get('otrosCargos', []) if cargos.get(str(value))), sedes.get(str(trabajador.get('sedeId')), ''), turnos.get(str(trabajador.get('turnoId')), ''), NOMBRES_DIAS_AGENDA.get(int(trabajador.get('diaDescanso'))) if str(trabajador.get('diaDescanso', '')).isdigit() else '', trabajador.get('estado', 'activo')]
-			worksheet.append(fila)
-		buffer = BytesIO()
-		workbook.save(buffer)
-		buffer.seek(0)
-		return send_file(buffer, as_attachment=True, download_name=f'trabajadores_{datetime.utcnow().strftime("%Y%m%d")}.xlsx', mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-
-	@app.route('/api/horarios/molde-trabajadores')
-	@login_required
-	def horarios_molde_trabajadores():
-		if not current_user.can_write('horarios', 'update'):
-			return jsonify({'error': 'forbidden'}), 403
-		workbook = Workbook()
-		worksheet = workbook.active
-		worksheet.title = 'Trabajadores'
-		columns = ['Nombre', 'Apellido', 'DNI', 'Telefono', 'Fecha nacimiento', 'Fecha ingreso', 'Direccion', 'Emergencia', 'Grado profesional', 'Profesion', 'Institucion de estudios', 'Area', 'Cargo principal', 'Otros cargos', 'Sede', 'Turno', 'Dia descanso', 'Estado']
-		worksheet.append(columns)
-		for cell in worksheet[1]:
-			cell.font = Font(bold=True)
-		worksheet.freeze_panes = 'A2'
-		catalog_sheet = workbook.create_sheet('Catalogos')
-		catalog_sheet.append(['Campo', 'Valores validos'])
-		catalog_sheet.append(['Sede', ' | '.join(sede.nombre_sede for sede in Sede.query.order_by(Sede.nombre_sede).all())])
-		catalog_sheet.append(['Turno', ' | '.join(turno.nombre_turno for turno in canonical_shifts() if turno.id_turno != 'NA')])
-		catalog_sheet.append(['Area', 'Usa los nombres configurados en la Agenda'])
-		catalog_sheet.append(['Cargo principal / Otros cargos', 'Usa los cargos configurados en la Agenda'])
-		for cell in catalog_sheet[1]:
-			cell.font = Font(bold=True)
-		buffer = BytesIO()
-		workbook.save(buffer)
-		buffer.seek(0)
-		return send_file(buffer, as_attachment=True, download_name='molde_trabajadores.xlsx', mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-
-	@app.route('/api/horarios/importar-trabajadores', methods=['POST'])
-	@login_required
-	def horarios_importar_trabajadores():
-		if not current_user.can_write('horarios', 'update'):
-			return jsonify({'error': 'forbidden'}), 403
-		if current_user.rol_nombre != 'admin_general':
-			return jsonify({'error': 'Solo Administración General puede importar trabajadores.'}), 403
-		archivo = request.files.get('archivo')
-		if not archivo:
-			return jsonify({'error': 'missing_file'}), 400
-		try:
-			worksheet = __import__('openpyxl').load_workbook(archivo, read_only=True, data_only=True).active
-			rows = list(worksheet.iter_rows(values_only=True))
-			if not rows:
-				return jsonify({'error': 'empty_file'}), 400
-			headers = [str(value or '').strip().lower() for value in rows[0]]
-			aliases = {'nombre': 'nombre', 'apellido': 'apellido', 'dni': 'dni', 'telefono': 'telefono', 'fecha nacimiento': 'fechaNacimiento', 'fecha ingreso': 'fechaIngreso', 'direccion': 'direccion', 'emergencia': 'emergenciaNumero', 'grado profesional': 'gradoProfesional', 'profesion': 'profesion', 'institucion de estudios': 'institucionEstudios', 'area': 'area', 'cargo principal': 'cargoPrincipal', 'otros cargos': 'otrosCargos', 'sede': 'sede', 'turno': 'turno', 'dia descanso': 'diaDescanso', 'estado': 'estado'}
-			data = []
-			seen_dni = set()
-			def texto_fecha(value):
-				if value in (None, ''):
-					return ''
-				if hasattr(value, 'strftime'):
-					return value.strftime('%Y-%m-%d')
-				return str(value).strip()
-			for row in rows[1:]:
-				values = {aliases[header]: row[index] for index, header in enumerate(headers) if header in aliases and index < len(row)}
-				if not str(values.get('nombre') or '').strip() or not str(values.get('apellido') or '').strip():
-					continue
-				dni = str(values.get('dni') or '').strip()
-				if not dni or dni in seen_dni:
-					continue
-				seen_dni.add(dni)
-				values['dni'] = dni
-				values['fechaNacimiento'] = texto_fecha(values.get('fechaNacimiento'))
-				values['fechaIngreso'] = texto_fecha(values.get('fechaIngreso'))
-				data.append(values)
-			registro = db.session.get(AgendaPersistencia, 1)
-			payload = json.loads(registro.datos_json) if registro and registro.datos_json else {}
-			workers = payload.get('trabajadores', [])
-			existing_by_dni = {str(item.get('dni')): item for item in workers if item.get('dni')}
-			for item in data:
-				dni = str(item.get('dni') or '').strip()
-				worker = existing_by_dni.get(dni) if dni else None
-				if worker is None:
-					worker = {'id': max([int(existing.get('id', 0)) for existing in workers if str(existing.get('id', '')).isdigit()] or [0]) + 1}
-					workers.append(worker)
-				for key, value in item.items():
-					if value is not None and key not in {'sede', 'turno', 'area', 'cargoPrincipal', 'otrosCargos', 'diaDescanso'}:
-						worker[key] = str(value)
-				worker['estado'] = str(item.get('estado') or worker.get('estado') or 'activo').lower()
-				sede_nombre = str(item.get('sede', '')).strip().lower().replace('_', ' ')
-				turno_nombre = str(item.get('turno', '')).strip().lower()
-				worker['sedeId'] = next((s.id_sede for s in Sede.query.all() if s.nombre_sede.lower().replace('_', ' ') == sede_nombre), worker.get('sedeId'))
-				turnos_validos = [turno for turno in canonical_shifts() if turno.id_turno != 'NA']
-				worker['turnoId'] = next((1 if turno.id_turno == 'MANANA' else 2 if turno.id_turno == 'NOCHE' else 1000 + sum((index + 1) * ord(char) for index, char in enumerate(turno.id_turno)) % 8000 for turno in turnos_validos if turno.nombre_turno.lower() == turno_nombre), worker.get('turnoId'))
-				areas = payload.get('areas', [])
-				cargos = payload.get('cargos', [])
-				area_nombre = str(item.get('area') or '').strip().lower()
-				cargo_principal = str(item.get('cargoPrincipal') or '').strip().lower()
-				otros_nombres = [nombre.strip().lower() for nombre in str(item.get('otrosCargos') or '').split(';') if nombre.strip()]
-				worker['areaId'] = next((area.get('id') for area in areas if str(area.get('nombre', '')).lower() == area_nombre), worker.get('areaId'))
-				cargo_principal_id = next((cargo.get('id') for cargo in cargos if str(cargo.get('nombre', '')).lower() == cargo_principal), None)
-				if cargo_principal_id is None:
-					return jsonify({'error': f"Cargo principal no reconocido: {item.get('cargoPrincipal', '')}"}), 400
-				worker['cargos'] = [cargo_principal_id]
-				worker['otrosCargos'] = [cargo.get('id') for cargo in cargos if str(cargo.get('nombre', '')).lower() in otros_nombres]
-				worker['diaDescanso'] = next((day for day, nombre in NOMBRES_DIAS_AGENDA.items() if nombre.lower() == str(item.get('diaDescanso', '')).strip().lower()), worker.get('diaDescanso'))
-			payload['trabajadores'] = workers
-			if registro is None:
-				registro = AgendaPersistencia(id_agenda=1)
-				db.session.add(registro)
-			registro.datos_json = json.dumps(payload, ensure_ascii=False, default=str)
-			registro.actualizado_por = current_user.id_usuario
-			db.session.commit()
-			return jsonify({'ok': True, 'importados': len(data)})
-		except Exception as error:
-			return jsonify({'error': str(error)}), 400
-
-	@app.route('/api/horarios/trabajadores')
-	@login_required
-	def horarios_trabajadores():
-		if not current_user.can_view('horarios'):
-			return jsonify({'error': 'forbidden'}), 403
-		registro = db.session.get(AgendaPersistencia, 1)
-		payload = json.loads(registro.datos_json) if registro and registro.datos_json else {}
-		workers = payload.get('trabajadores', [])
-		if current_user.rol_nombre != 'admin_general':
-			workers = [item for item in workers if str(item.get('sedeId')) == str(current_user.id_sede) and str(item.get('turnoId')) in {str(current_user.id_turno), str({'MANANA': 1, 'NOCHE': 2}.get(current_user.id_turno))}]
-		return jsonify([{'id': item.get('id'), 'nombre': f"{item.get('nombre', '')} {item.get('apellido', '')}".strip(), 'dni': item.get('dni', '')} for item in workers])
+	from horarios_module import register_horarios
+	register_horarios(app, _allowed_views, _forbidden_redirect)
 
 	@app.route('/checklist/template/export')
 	@login_required
@@ -5183,183 +5058,10 @@ def create_app():
 			mimetype='application/json',
 		)
 
-	@app.route('/mermas/productos', methods=['GET'])
-	@login_required
-	def mermas_productos():
-		if not current_user.can_view('mermas'):
-			return jsonify({'error': 'forbidden'}), 403
-		sede_id = current_user.id_sede
-		if current_user.rol_nombre == 'admin_general' and request.args.get('sede', '').isdigit():
-			sede_id = int(request.args['sede'])
-		rows = db.session.query(Producto, InventarioSede).outerjoin(
-			InventarioSede,
-			db.and_(InventarioSede.id_producto == Producto.id_producto, InventarioSede.id_sede == sede_id),
-		).filter(Producto.estado != 'Inactivo').order_by(Producto.nombre_producto).all()
-		return jsonify([{
-			'id': producto.id_producto,
-			'name': producto.nombre_producto,
-			'unit': producto.unidad or 'unidad',
-			'cost': float(producto.costo_unitario or 0),
-			'stock': float(inventario.stock_actual if inventario else 0),
-		} for producto, inventario in rows])
-
-	@app.route('/mermas', methods=['GET', 'POST'])
-	@login_required
-	def mermas():
-		if not current_user.can_view('mermas'):
-			return _forbidden_redirect()
-		is_admin_general = current_user.rol_nombre == 'admin_general'
-		selected_date = _get_selected_app_date()
-		month = selected_date.strftime('%Y-%m')
-		target_sede = current_user.id_sede
-		target_turno = current_user.id_turno
-		if is_admin_general and request.args.get('sede', '').isdigit():
-			target_sede = int(request.args['sede'])
-		if is_admin_general and request.method == 'POST' and request.form.get('sede', '').isdigit():
-			target_sede = int(request.form['sede'])
-		if is_admin_general and request.args.get('turno'):
-			target_turno = request.args['turno']
-
-		if request.method == 'POST':
-			if request.form.get('action') == 'catalogo':
-				if not is_admin_general:
-					return _forbidden_redirect()
-				category = request.form.get('categoria', '').strip()
-				name = request.form.get('nombre', '').strip()
-				if category in {'area', 'turno', 'tipo_merma', 'responsable'} and name:
-					if not CatalogoMerma.query.filter_by(categoria=category, nombre=name).first():
-						db.session.add(CatalogoMerma(categoria=category, nombre=name))
-						db.session.commit()
-						flash('Catalogo actualizado.', 'ok')
-				return redirect(url_for('mermas'))
-			if not current_user.can_write('mermas', 'insert'):
-				return _forbidden_redirect()
-			try:
-				fecha = datetime.strptime(request.form.get('fecha', ''), '%Y-%m-%d').date()
-				cantidad = _safe_float(request.form.get('cantidad'), 0)
-				producto_id = request.form.get('id_producto', '').strip()
-				es_producto_nuevo = producto_id == '__nuevo__'
-				if cantidad <= 0:
-					raise ValueError('La cantidad debe ser mayor que cero.')
-				if es_producto_nuevo:
-					nombre_producto = request.form.get('nombre_producto_nuevo', '').strip()
-					unidad_nueva = request.form.get('unidad', '').strip() or 'unidad'
-					costo = _safe_float(request.form.get('costo_unitario'), 0)
-					if not nombre_producto:
-						raise ValueError('Escribe el nombre del producto nuevo.')
-					producto = Producto(id_producto=_generate_product_id(), nombre_producto=nombre_producto, id_area='', area=_normalize_area(request.form.get('area', '')) or 'cocina', subarea='', unidad=unidad_nueva, costo_unitario=costo, estado='Activo')
-					db.session.add(producto)
-					db.session.flush()
-					inventario = None
-					stock = 0.0
-				else:
-					producto = db.session.get(Producto, producto_id)
-					if not producto:
-						raise ValueError('Producto invalido.')
-					inventario = InventarioSede.query.filter_by(id_sede=target_sede, id_producto=producto.id_producto).with_for_update().first()
-					stock = _safe_float(inventario.stock_actual if inventario else 0, 0)
-					if not inventario or cantidad > stock:
-						raise ValueError(f'Stock insuficiente. Disponible: {stock:.2f}')
-					costo = _safe_float(producto.costo_unitario, 0)
-				merma = Merma(
-					fecha=fecha, mes=fecha.strftime('%Y-%m'), turno=request.form.get('turno', target_turno),
-					area=request.form.get('area', '').strip(), id_producto=producto.id_producto,
-					tipo_merma=request.form.get('tipo_merma', '').strip(), cantidad=cantidad,
-					unidad=producto.unidad or request.form.get('unidad', 'unidad'), costo_unitario=costo,
-					costo_total=round(cantidad * costo, 2), responsable=request.form.get('responsable', '').strip(),
-					observaciones=request.form.get('observaciones', '').strip(), id_sede=target_sede,
-					id_usuario=current_user.id_usuario, bloqueada=True,
-				)
-				if not merma.area or not merma.tipo_merma or not merma.responsable:
-					raise ValueError('Area, tipo de merma y responsable son obligatorios.')
-				if inventario:
-					inventario.stock_actual = stock - cantidad
-				db.session.add(merma)
-				if inventario:
-					db.session.add(MovimientoInventario(id_sede=target_sede, id_producto=producto.id_producto, cantidad=cantidad, tipo='SALIDA', motivo='Merma', id_usuario=current_user.id_usuario))
-				db.session.commit()
-				flash('Merma registrada y stock actualizado.', 'ok')
-			except (ValueError, IntegrityError) as error:
-				db.session.rollback()
-				flash(str(error), 'error')
-			return redirect(url_for('mermas'))
-
-		catalogs = {key: [row.nombre for row in CatalogoMerma.query.filter_by(categoria=key, activo=True).order_by(CatalogoMerma.nombre).all()] for key in ('area', 'tipo_merma')}
-		if not catalogs['area']:
-			catalogs['area'] = ['Cocina Fria', 'Emplatado', 'Cocina Caliente', 'Almacen']
-		if not catalogs['tipo_merma']:
-			catalogs['tipo_merma'] = ['Vencido', 'Malogrado', 'Error preparacion', 'Devolucion', 'Quemado']
-		query = Merma.query.filter_by(mes=month)
-		if not is_admin_general:
-			query = query.filter_by(id_sede=current_user.id_sede, turno=current_user.id_turno)
-		else:
-			if request.args.get('sede', '').isdigit(): query = query.filter_by(id_sede=int(request.args['sede']))
-			if request.args.get('turno'): query = query.filter_by(turno=request.args['turno'])
-		for field in ('turno', 'area', 'tipo_merma'):
-			value = request.args.get(field, '').strip()
-			if value: query = query.filter(getattr(Merma, field) == value)
-		from_date_raw = request.args.get('fecha_desde', '').strip()
-		to_date_raw = request.args.get('fecha_hasta', '').strip()
-		if from_date_raw:
-			try: query = query.filter(Merma.fecha >= datetime.strptime(from_date_raw, '%Y-%m-%d').date())
-			except ValueError: pass
-		if to_date_raw:
-			try: query = query.filter(Merma.fecha <= datetime.strptime(to_date_raw, '%Y-%m-%d').date())
-			except ValueError: pass
-		history = query.order_by(Merma.fecha.desc(), Merma.id_merma.desc()).all()
-		catalogs['responsable'] = [row.nombre for row in CatalogoMerma.query.filter_by(categoria='responsable', activo=True).order_by(CatalogoMerma.nombre).all()]
-		return render_template('dashboard/mermas.html', history=history, products_url=url_for('mermas_productos', sede=target_sede), catalogs=catalogs, sedes=Sede.query.order_by(Sede.nombre_sede).all(), turnos=canonical_shifts(), target_sede=target_sede, target_turno=target_turno, month=month, is_admin_general=is_admin_general, can_insert=current_user.can_write('mermas', 'insert'), allowed_views=_allowed_views(current_user))
-
-	@app.route('/incidencias', methods=['GET', 'POST'])
-	@login_required
-	def incidencias():
-		if not current_user.can_view('incidencias'):
-			return _forbidden_redirect()
-		is_admin_general = current_user.rol_nombre == 'admin_general'
-		selected_date = _get_selected_app_date()
-		month = selected_date.strftime('%Y-%m')
-		target_sede = current_user.id_sede
-		if is_admin_general and request.args.get('sede', '').isdigit():
-			target_sede = int(request.args['sede'])
-		if request.method == 'POST':
-			if not current_user.can_write('incidencias', 'insert'):
-				return _forbidden_redirect()
-			try:
-				fecha = datetime.strptime(request.form.get('fecha', ''), '%Y-%m-%d').date()
-				monto = _safe_float(request.form.get('monto'), 0)
-				descuento = request.form.get('descuento') == 'si'
-				if fecha.strftime('%Y-%m') != month:
-					raise ValueError('Solo puedes registrar datos del mes seleccionado.')
-				if not request.form.get('incidencia', '').strip() or not request.form.get('responsable', '').strip() or not request.form.get('encargado', '').strip() or (descuento and monto <= 0):
-					raise ValueError('Completa los campos obligatorios y el monto del descuento.')
-				if is_admin_general and request.form.get('sede', '').isdigit():
-					target_sede = int(request.form['sede'])
-				proceso = 'evaluacion' if not is_admin_general else request.form.get('proceso', 'evaluacion').strip().lower()
-				if proceso not in {'evaluacion', 'visto', 'aprobado', 'desaprobada'}:
-					proceso = 'evaluacion'
-				db.session.add(Incidencia(fecha=fecha, mes=fecha.strftime('%Y-%m'), incidencia=request.form['incidencia'].strip(), descripcion=request.form.get('descripcion', '').strip(), responsable=request.form['responsable'].strip(), encargado=request.form['encargado'].strip(), descuento=descuento, monto=monto if descuento else 0, proceso=proceso, id_sede=target_sede, id_usuario=current_user.id_usuario, bloqueada=True))
-				db.session.commit()
-				flash('Incidencia registrada.', 'ok')
-			except (ValueError, IntegrityError) as error:
-				db.session.rollback()
-				flash(str(error), 'error')
-			return redirect(url_for('incidencias'))
-		query = Incidencia.query.filter_by(mes=month)
-		if not is_admin_general:
-			query = query.filter_by(id_sede=current_user.id_sede)
-		elif request.args.get('sede', '').isdigit():
-			query = query.filter_by(id_sede=target_sede)
-		from_date_raw = request.args.get('fecha_desde', '').strip()
-		to_date_raw = request.args.get('fecha_hasta', '').strip()
-		if from_date_raw:
-			try: query = query.filter(Incidencia.fecha >= datetime.strptime(from_date_raw, '%Y-%m-%d').date())
-			except ValueError: pass
-		if to_date_raw:
-			try: query = query.filter(Incidencia.fecha <= datetime.strptime(to_date_raw, '%Y-%m-%d').date())
-			except ValueError: pass
-		history = query.order_by(Incidencia.fecha.desc(), Incidencia.id_incidencia.desc()).all()
-		responsables = Usuario.query.filter_by(id_sede=target_sede).order_by(Usuario.username).all() if not is_admin_general else Usuario.query.order_by(Usuario.username).all()
-		return render_template('dashboard/incidencias.html', history=history, month=month, responsables=responsables, sedes=Sede.query.order_by(Sede.nombre_sede).all(), target_sede=target_sede, is_admin_general=is_admin_general, can_insert=current_user.can_write('incidencias', 'insert'), allowed_views=_allowed_views(current_user))
+	from mermas_module import register_mermas
+	register_mermas(app, _allowed_views, _forbidden_redirect, _get_selected_app_date)
+	from incidencias_module import register_incidencias
+	register_incidencias(app, _allowed_views, _forbidden_redirect, _get_selected_app_date)
 
 	@app.route('/mermas/<int:id_merma>/editar', methods=['POST'])
 	@login_required
@@ -5389,26 +5091,6 @@ def create_app():
 			db.session.rollback()
 			flash(str(error), 'error')
 		return redirect(url_for('mermas'))
-
-	@app.route('/incidencias/<int:id_incidencia>/editar', methods=['POST'])
-	@login_required
-	def editar_incidencia(id_incidencia):
-		if current_user.rol_nombre != 'admin_general':
-			return _forbidden_redirect()
-		incidencia = db.session.get(Incidencia, id_incidencia)
-		if not incidencia:
-			return jsonify({'error': 'not_found'}), 404
-		for field in ('fecha', 'incidencia', 'descripcion', 'responsable', 'encargado', 'proceso'):
-			if field in request.form and request.form[field].strip():
-				value = request.form[field].strip()
-				if field == 'fecha': value = datetime.strptime(value, '%Y-%m-%d').date()
-				setattr(incidencia, field, value)
-		incidencia.descuento = request.form.get('descuento', 'no') == 'si'
-		incidencia.monto = _safe_float(request.form.get('monto'), incidencia.monto) if incidencia.descuento else 0
-		incidencia.mes = incidencia.fecha.strftime('%Y-%m')
-		db.session.commit()
-		flash('Incidencia actualizada por Administración General.', 'ok')
-		return redirect(url_for('incidencias'))
 
 	@app.get('/arqueo/camara')
 	def arqueo_camara():
