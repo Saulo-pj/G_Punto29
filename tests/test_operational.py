@@ -741,3 +741,130 @@ class OperationalRegression(unittest.TestCase):
                 self.assertIn('15/10/2026 12:30',text)
                 self.assertIn('Prueba de acceso',text)
                 if owner != 'general': self.assertNotIn('Otra sede',text)
+
+    def test_pedidos_shows_kitchen_salon_and_bar_separate_orders(self):
+        with self.app.app_context():
+            db.session.add_all([
+                Rol(id_rol=4, nombre_rol='admin_sala'),
+                Rol(id_rol=5, nombre_rol='bartender'),
+                Turno(id_turno='MANANA', nombre_turno='Mañana'),
+                Turno(id_turno='T1', nombre_turno='Mañana'),
+            ])
+            db.session.flush()
+            db.session.add_all([
+                Usuario(id_usuario='sala', username='sala', password_hash='x', id_rol=4, id_sede=2, id_turno='MANANA'),
+                Usuario(id_usuario='bar', username='bar', password_hash='x', id_rol=5, id_sede=2, id_turno='T1'),
+                Producto(id_producto='P3', nombre_producto='Hielo', unidad='bolsa', area='barra', id_area='Bebidas'),
+            ])
+            db.session.flush()
+            db.session.add_all([
+                ChecklistPedido(id_pedido=10, id_sede=2, id_turno='MANANA', id_usuario='chef',
+                                fecha=datetime(2026, 10, 15), estado_general='Pendiente'),
+                ChecklistPedido(id_pedido=11, id_sede=2, id_turno='MANANA', id_usuario='sala',
+                                fecha=datetime(2026, 10, 15), estado_general='Pendiente'),
+                ChecklistPedido(id_pedido=12, id_sede=2, id_turno='T1', id_usuario='bar',
+                                fecha=datetime(2026, 10, 15), estado_general='Pendiente'),
+                ChecklistPedido(id_pedido=13, id_sede=2, id_turno='MANANA', id_usuario='bar',
+                                fecha=datetime(2026, 10, 15), estado_general='Borrador'),
+            ])
+            db.session.flush()
+            db.session.add_all([
+                DetallePedido(id_pedido=10, id_usuario='chef', id_producto='P1', cantidad_pedida=3, area_destino='cocina'),
+                DetallePedido(id_pedido=11, id_usuario='sala', id_producto='P1', cantidad_pedida=2, area_destino='sala'),
+                DetallePedido(id_pedido=12, id_usuario='bar', id_producto='P3', cantidad_pedida=4, area_destino='barra'),
+            ])
+            db.session.commit()
+
+        from flask import template_rendered
+        contexts = []
+        def capture(sender, template, context, **extra):
+            contexts.append(context)
+        with template_rendered.connected_to(capture, self.app):
+            response = self.warehouse.get('/pedidos?sede=2')
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        visible_ids = [row[0].id_pedido for row in contexts[-1]['pedido_rows']]
+        self.assertTrue({10, 11, 12}.issubset(set(visible_ids)))
+        self.assertNotIn(13, visible_ids)
+        self.assertNotIn('Lista #13', html)
+        self.assertIn('Cocina', html)
+        self.assertIn('Salón', html)
+        self.assertIn('Barra', html)
+
+        with template_rendered.connected_to(capture, self.app):
+            salon_page = self.warehouse.get('/pedidos?sede=2&pedido_id=11')
+        self.assertEqual(salon_page.status_code, 200)
+        self.assertEqual(contexts[-1]['selected_pedido'].id_pedido, 11)
+
+        with template_rendered.connected_to(capture, self.app):
+            bar_page = self.warehouse.get('/pedidos?sede=2&pedido_id=12')
+        self.assertEqual(bar_page.status_code, 200)
+        self.assertEqual(contexts[-1]['selected_pedido'].id_pedido, 12)
+
+    @patch('app._get_operation_date', return_value=datetime(2026, 10, 15, 12))
+    def test_bartender_and_salon_can_order_after_kitchen_sent(self, _):
+        from database import PlantillaChecklistItem
+        with self.app.app_context():
+            db.session.add_all([
+                Rol(id_rol=4, nombre_rol='admin_sala'),
+                Rol(id_rol=5, nombre_rol='bartender'),
+                Producto(id_producto='P3', nombre_producto='Hielo', unidad='bolsa', area='barra', id_area='Bebidas'),
+            ])
+            db.session.flush()
+            db.session.add_all([
+                Usuario(id_usuario='sala', username='sala', password_hash='x', id_rol=4, id_sede=2, id_turno='NA'),
+                Usuario(id_usuario='bar', username='bar', password_hash='x', id_rol=5, id_sede=2, id_turno='NA'),
+                PlantillaChecklistItem(id_usuario='sala', id_sede=2, id_turno='NA', area='sala', id_producto='P1'),
+                PlantillaChecklistItem(id_usuario='bar', id_sede=2, id_turno='NA', area='sala', id_producto='P3'),
+            ])
+            order = db.session.get(ChecklistPedido, 1)
+            order.estado_general = 'Enviado'
+            order.bloqueado_almacen_en = datetime(2026, 10, 15, 12)
+            db.session.commit()
+
+        bar = self.client('bar')
+        salon = self.client('sala')
+        self.assertEqual(bar.get('/checklist?tab=list').status_code, 200)
+        self.assertEqual(salon.get('/checklist?tab=list').status_code, 200)
+        with self.app.app_context():
+            bar_detail = DetallePedido.query.filter_by(id_usuario='bar', id_producto='P3').first()
+            sala_detail = DetallePedido.query.filter_by(id_usuario='sala', id_producto='P1').first()
+            self.assertIsNotNone(bar_detail)
+            self.assertIsNotNone(sala_detail)
+            self.assertEqual(bar_detail.area_destino, 'barra')
+            self.assertEqual(sala_detail.area_destino, 'sala')
+            bar_detail_id, bar_order_id = bar_detail.id_detalle, bar_detail.id_pedido
+            sala_detail_id = sala_detail.id_detalle
+
+        self.assertEqual(self.post(bar, f'/checklist?pedido_id={bar_order_id}', {
+            'action': 'qty_set', 'id_detalle': str(bar_detail_id), 'cantidad_pedida': '4',
+        }).status_code, 204)
+        self.assertEqual(self.post(salon, f'/checklist?pedido_id={bar_order_id}', {
+            'action': 'qty_set', 'id_detalle': str(sala_detail_id), 'cantidad_pedida': '2',
+        }).status_code, 204)
+
+        page = self.warehouse.get('/pedidos?sede=2').get_data(as_text=True)
+        self.assertIn('Cocina', page)
+        self.assertIn('Salón', page)
+        self.assertIn('Barra', page)
+
+    def test_consolidated_pedido_line_displays_all_areas_and_requesters(self):
+        with self.app.app_context():
+            db.session.add_all([
+                Rol(id_rol=4, nombre_rol='admin_sala'),
+                Rol(id_rol=5, nombre_rol='bartender'),
+            ])
+            db.session.flush()
+            db.session.add_all([
+                Usuario(id_usuario='sala', username='sala_user', nombre_completo='Ana Salón', password_hash='x', id_rol=4, id_sede=2, id_turno='NA'),
+                Usuario(id_usuario='bar', username='bar_user', nombre_completo='Luis Barra', password_hash='x', id_rol=5, id_sede=2, id_turno='NA'),
+                DetallePedido(id_pedido=1, id_usuario='sala', id_producto='P1', cantidad_pedida=3, area_destino='sala'),
+                DetallePedido(id_pedido=1, id_usuario='bar', id_producto='P1', cantidad_pedida=1, area_destino='barra'),
+            ])
+            db.session.commit()
+
+        html = self.warehouse.get('/pedidos?sede=2&pedido_id=1').get_data(as_text=True)
+        self.assertIn('Barra · Cocina · Salón', html)
+        self.assertIn('Ana Salón', html)
+        self.assertIn('Luis Barra', html)
+        self.assertIn('chef', html)

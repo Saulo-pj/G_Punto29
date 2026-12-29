@@ -53,7 +53,7 @@
 							</span>
 							<span class="p29-order-card-progress" aria-hidden="true"></span>
 							<span class="p29-order-card-bottom">
-								<span>Lista #{{ pedido.id_pedido }}</span>
+								<span>Lista #{{ pedido.id_pedido }}{% if pedido_area_map.get(pedido.id_pedido) and pedido_area_map.get(pedido.id_pedido) != '-' %} · {{ pedido_area_map.get(pedido.id_pedido) }}{% endif %}</span>
 								{% if pedido.creado_en %}
 								<time datetime="{{ pedido.creado_en.isoformat() }}">{{ pedido.creado_en|peru_datetime(true) }}</time>
 								{% else %}
@@ -167,7 +167,7 @@
 								{% if is_readonly %}disabled{% endif %}>
 							<span class="pedido-line-text">
 								<strong class="pedido-line-name">{{ producto.nombre_producto }}</strong>
-								<small class="pedido-line-meta">{{ detalle.area_destino|title }} · {{ producto.unidad or 'unidad' }} · {{ detalle.solicitante_nombre or 'Solicitante no registrado' }}</small>
+								<small class="pedido-line-meta">{{ detalle.areas_display or (detalle.area_destino|title) }} · {{ producto.unidad or 'unidad' }} · {{ detalle.solicitante_nombre or 'Solicitante no registrado' }}</small>
 								<small class="pedido-line-status{% if (detalle.cantidad_entregada or 0) > 0 and detalle.estado_sede == 'Recibido' %} ok{% elif (detalle.cantidad_entregada or 0) > 0 %} warn{% else %} muted{% endif %}">
 									{% if (detalle.cantidad_entregada or 0) > 0 and detalle.estado_sede == 'Recibido' %}
 									Recibido: {{ qty_enviada_text }}

@@ -74,13 +74,13 @@ function setLineStatus(form, state, qty) {
 
 	if (state === 'ok') {
 		status.classList.add('ok');
-		status.textContent = 'Cocina confirmo recepcion: ' + formatNumber(qty);
+		status.textContent = 'Recepción confirmada: ' + formatNumber(qty);
 		return;
 	}
 
 	if (state === 'warn') {
 		status.classList.add('warn');
-		status.textContent = 'Enviado a cocina: ' + formatNumber(qty) + ' (sin confirmar)';
+		status.textContent = 'Enviado: ' + formatNumber(qty) + ' (sin confirmar)';
 		return;
 	}
 

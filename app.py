@@ -1474,7 +1474,7 @@ def _apply_checklist_quantity(user, selected_date, form, values, check_expected=
 	"""Quantity taps do not build selectors, catalogs or personal templates."""
 	action = form['action']
 	if not user.can_write('checklist', 'insert') or (
-		action != 'confirm_item' and not (user.can_write('checklist', 'update') or user.rol_nombre == 'cocinero')
+		action != 'confirm_item' and not (user.can_write('checklist', 'update') or user.rol_nombre in {'cocinero', 'bartender'})
 	):
 		abort(403)
 	admin = user.rol_nombre == 'admin_general'
@@ -1499,7 +1499,7 @@ def _apply_checklist_quantity(user, selected_date, form, values, check_expected=
 		abort(409, description='La línea ya no está disponible en esta lista.')
 	if row:
 		detail, order = row
-		if action != 'confirm_item' and user.rol_nombre == 'cocinero' and _checklist_warehouse_locked(order):
+		if action != 'confirm_item' and user.rol_nombre in {'cocinero', 'bartender'} and _checklist_warehouse_locked(order):
 			abort(409, description='Bloqueado por Almacén. La lista está disponible solo para consulta.')
 		if action == 'confirm_item':
 			if detail.estado_sede == 'Recibido':
@@ -1584,6 +1584,40 @@ def _pedido_status_priority(pedido, item_count):
 	return 1 if pedido.estado_general != 'Borrador' else 0
 
 
+def _pedido_area_key(value):
+	key = _slugify(value)
+	if key in {'cocina', 'cocina_caliente', 'caliente', 'fria', 'cocina_fria'}:
+		return 'cocina'
+	if key in {'salon', 'sala'}:
+		return 'salon'
+	if key in {'barra', 'bar'}:
+		return 'barra'
+	if key in {'administracion', 'administrativo'}:
+		return 'administracion'
+	if key in {'almacen', 'warehouse'}:
+		return 'almacen'
+	return key or 'sin_area'
+
+
+def _pedido_area_display(value):
+	key = _slugify(value)
+	if key in {'cocina_caliente', 'caliente'}:
+		return 'Cocina Caliente'
+	if key in {'cocina_fria', 'fria'}:
+		return 'Cocina Fría'
+	if key == 'cocina':
+		return 'Cocina'
+	if key in {'salon', 'sala'}:
+		return 'Salón'
+	if key in {'barra', 'bar'}:
+		return 'Barra'
+	if key in {'administracion', 'administrativo'}:
+		return 'Administración'
+	if key in {'almacen', 'warehouse'}:
+		return 'Almacén'
+	return (str(value or 'Sin área').strip().title() or 'Sin área')
+
+
 def _pedido_ticket_destination(value):
 	key = _slugify(value)
 	if key in {'cocina', 'cocina_caliente', 'caliente'}:
@@ -1620,11 +1654,23 @@ def _consolidate_pedido_products(items):
 				'received': False,
 				'underlying_ids': [],
 				'destinations': defaultdict(int),
+				'area_labels': set(),
+				'requester_ids': set(),
 			}
 		entry = grouped[key]
 		entry['requested'] += requested
 		entry['delivered'] += delivered
 		entry['received'] = entry['received'] or detail.estado_sede == 'Recibido'
+		existing_area_labels = getattr(detail, 'area_labels', None)
+		if existing_area_labels:
+			entry['area_labels'].update(existing_area_labels)
+		else:
+			entry['area_labels'].add(_pedido_area_display(detail.area_destino or product.area))
+		existing_requester_ids = getattr(detail, 'requester_ids', None)
+		if existing_requester_ids:
+			entry['requester_ids'].update(existing_requester_ids)
+		elif getattr(detail, 'id_usuario', None):
+			entry['requester_ids'].add(detail.id_usuario)
 		ticket_destinations = getattr(detail, 'ticket_destinations', None)
 		if ticket_destinations:
 			for destination, count in ticket_destinations.items():
@@ -1654,6 +1700,8 @@ def _consolidate_pedido_products(items):
 		values['estado_sede'] = 'Recibido' if entry['received'] else getattr(detail, 'estado_sede', 'Pendiente')
 		values['underlying_ids'] = sorted(set(entry['underlying_ids']))
 		values['ticket_destinations'] = dict(entry['destinations'])
+		values['area_labels'] = sorted(label for label in entry['area_labels'] if label)
+		values['requester_ids'] = sorted(uid for uid in entry['requester_ids'] if uid)
 		consolidated.append((SimpleNamespace(**values), entry['product']))
 	return consolidated
 
@@ -1799,9 +1847,42 @@ def _visible_checklist_scope(user, day):
 
 
 def _get_active_checklist(user, selected_date=None):
-	return _visible_checklist_scope(user, selected_date).filter(
-		ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente', 'Enviado'])
-	).order_by(ChecklistPedido.id_pedido.desc()).first()
+	scope = _visible_checklist_scope(user, selected_date)
+	if has_request_context() and request.values.get('pedido_id'):
+		return scope.filter(
+			ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente', 'Enviado'])
+		).order_by(ChecklistPedido.id_pedido.desc()).first()
+	open_orders = scope.filter(
+		ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente'])
+	).order_by(ChecklistPedido.id_pedido.desc()).all()
+	if open_orders:
+		user_order_ids = {
+			row[0]
+			for row in db.session.query(DetallePedido.id_pedido).filter(
+				DetallePedido.id_pedido.in_([order.id_pedido for order in open_orders]),
+				DetallePedido.id_usuario == user.id_usuario,
+			).distinct().all()
+		}
+		for order in open_orders:
+			if order.id_pedido in user_order_ids or order.id_usuario == user.id_usuario:
+				return order
+		return open_orders[0]
+	sent_orders = scope.filter(
+		ChecklistPedido.estado_general == 'Enviado'
+	).order_by(ChecklistPedido.id_pedido.desc()).all()
+	if sent_orders:
+		user_order_ids = {
+			row[0]
+			for row in db.session.query(DetallePedido.id_pedido).filter(
+				DetallePedido.id_pedido.in_([order.id_pedido for order in sent_orders]),
+				DetallePedido.id_usuario == user.id_usuario,
+			).distinct().all()
+		}
+		for order in sent_orders:
+			if order.id_pedido in user_order_ids or order.id_usuario == user.id_usuario:
+				return order
+		return sent_orders[0]
+	return None
 
 
 def _get_visible_checklist(user, selected_date=None):
@@ -1850,7 +1931,13 @@ def _get_checklist_items(pedido, user=None, include_all=False, target_user_id=''
 
 
 def _attach_request_metadata(rows, fallback_owner):
-	owners = {detail.id_usuario or fallback_owner for detail, _ in rows}
+	owners = set()
+	for detail, _ in rows:
+		requester_ids = getattr(detail, 'requester_ids', None)
+		if requester_ids:
+			owners.update(requester_ids)
+		else:
+			owners.add(detail.id_usuario or fallback_owner)
 	requesters = {
 		user_id: (full_name or username or 'Sin usuario', role_name)
 		for user_id, full_name, username, role_name in db.session.query(
@@ -1858,10 +1945,18 @@ def _attach_request_metadata(rows, fallback_owner):
 		).outerjoin(Rol, Rol.id_rol == Usuario.id_rol).filter(Usuario.id_usuario.in_(owners)).all()
 	} if owners else {}
 	for detail, product in rows:
-		requester_name, role_name = requesters.get(detail.id_usuario or fallback_owner, ('Sin usuario', 'Sin rol'))
-		detail.solicitante_nombre = requester_name
+		requester_ids = getattr(detail, 'requester_ids', None) or [detail.id_usuario or fallback_owner]
+		requester_names = []
+		for owner_id in requester_ids:
+			name, _ = requesters.get(owner_id, ('Sin usuario', 'Sin rol'))
+			if name not in requester_names:
+				requester_names.append(name)
+		_, role_name = requesters.get(detail.id_usuario or fallback_owner, ('Sin usuario', 'Sin rol'))
+		detail.solicitante_nombre = ', '.join(requester_names) if requester_names else 'Sin usuario'
 		detail.rol_solicitante = detail.rol_solicitante or role_name or 'Sin rol'
 		detail.area_destino = detail.area_destino or product.area or 'Sin área'
+		area_labels = getattr(detail, 'area_labels', None)
+		detail.areas_display = ' · '.join(area_labels) if area_labels else _pedido_area_display(detail.area_destino)
 
 
 def _get_checklist_catalog(user, q='', id_sede=None):
@@ -2087,6 +2182,7 @@ def _sync_checklist_items_with_template(checklist, template_product_ids, user_id
 	missing = set(template_product_ids) - set(existing_by_product)
 	areas = dict(db.session.query(Producto.id_producto, Producto.area).filter(Producto.id_producto.in_(missing)).all()) if missing else {}
 	role_name = db.session.query(Rol.nombre_rol).join(Usuario, Usuario.id_rol == Rol.id_rol).filter(Usuario.id_usuario == user_id).scalar() if missing else ''
+	role_area_default = {'cocinero': 'cocina', 'bartender': 'barra', 'admin_sala': 'sala', 'cajera': 'sala'}.get(role_name or '', '')
 	for id_producto in template_product_ids:
 		if id_producto in existing_by_product:
 			continue
@@ -2095,7 +2191,7 @@ def _sync_checklist_items_with_template(checklist, template_product_ids, user_id
 				id_pedido=checklist.id_pedido,
 				id_usuario=user_id,
 				id_producto=id_producto,
-				area_destino=areas.get(id_producto) or '',
+				area_destino=role_area_default or areas.get(id_producto) or '',
 				rol_solicitante=role_name or '',
 				cantidad_pedida=0.0,
 				estado_sede='Pendiente',
@@ -2119,10 +2215,24 @@ def _sync_open_checklists_with_template(user, selected_date):
 
 
 def _consolidate_open_checklists_for_scope(user, selected_date):
-	"""Reuse the open list for this site, shift and operating date."""
-	return _checklist_base_query(user, selected_date).filter(
-		ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente', 'Enviado'])
+	"""Reuse an editable open list first, otherwise a sent list for this site, shift and date."""
+	open_order = _checklist_base_query(user, selected_date).filter(
+		ChecklistPedido.estado_general.in_(['Borrador', 'Pendiente'])
 	).order_by(ChecklistPedido.id_pedido.desc()).with_for_update().first()
+	if open_order:
+		return open_order
+	return _checklist_base_query(user, selected_date).filter(
+		ChecklistPedido.estado_general == 'Enviado'
+	).order_by(ChecklistPedido.id_pedido.desc()).with_for_update().first()
+
+
+def _user_has_items_in_order(user, order):
+	if not user or not order:
+		return False
+	return bool(DetallePedido.query.filter(
+		DetallePedido.id_pedido == order.id_pedido,
+		DetallePedido.id_usuario == user.id_usuario,
+	).first())
 
 
 def _build_checklist_from_template_if_needed(user, selected_date, force_new=False):
@@ -2143,13 +2253,26 @@ def _build_checklist_from_template_if_needed(user, selected_date, force_new=Fals
 	if current:
 		if current.estado_general in {'Borrador', 'Pendiente'}:
 			_sync_checklist_items_with_template(current, template_product_ids, user.id_usuario)
-		return current
+			return current
+		# Si otra área/usuario ya envió la lista pero este usuario aún no tiene ítems en ella,
+		# permitir que genere su propia lista borrador para no bloquear salón/barra.
+		if _user_has_items_in_order(user, current):
+			return current
 
 	locked = _checklist_base_query(user, selected_date).filter(
 		ChecklistPedido.estado_general.in_(['Enviado', 'Finalizado'])
 	).first()
 	if locked and not force_new:
-		return None
+		user_has_locked_items = bool(
+			_checklist_base_query(user, selected_date).join(
+				DetallePedido, DetallePedido.id_pedido == ChecklistPedido.id_pedido
+			).filter(
+				ChecklistPedido.estado_general.in_(['Enviado', 'Finalizado']),
+				DetallePedido.id_usuario == user.id_usuario,
+			).first()
+		)
+		if user_has_locked_items or not template_product_ids:
+			return None
 
 	checklist = ChecklistPedido(
 		id_sede=user.id_sede,
@@ -4135,7 +4258,7 @@ def create_app():
 							origen=request.headers.get('X-Client-ID', '')[:80],
 						))
 						db.session.commit()
-						flash('Pedido enviado a sede. Cocina confirmara solo las lineas enviadas.', 'ok')
+						flash('Pedido enviado a sede. El área correspondiente confirmará solo las líneas enviadas.', 'ok')
 				elif pedido and pedido.estado_general in {'Enviado', 'Finalizado'}:
 					return _pedidos_post_response(pedido.id_pedido)
 				else:
@@ -4228,13 +4351,13 @@ def create_app():
 				scope_users = Usuario.query.join(Rol, Rol.id_rol == Usuario.id_rol).filter(
 					Usuario.id_sede == deleted_sede_id,
 					Usuario.id_turno == deleted_turno_id,
-					Rol.nombre_rol.in_(['cocinero', 'admin_sala']),
+					Rol.nombre_rol.in_(['cocinero', 'admin_sala', 'bartender']),
 				).all()
 				for scope_user in scope_users:
 					_build_checklist_from_template_if_needed(scope_user, selected_date)
 
 				db.session.commit()
-				flash('Pedido eliminado correctamente. Cocina puede volver a generar su lista.', 'ok')
+				flash('Pedido eliminado correctamente. Las áreas pueden volver a generar su lista.', 'ok')
 				return _pedidos_post_response(None)
 			else:
 				if not current_user.can_write('pedidos', 'insert'):
@@ -4292,31 +4415,98 @@ def create_app():
 		pedidos_query = pedidos_query.order_by(ChecklistPedido.id_pedido.desc())
 		candidate_rows = pedidos_query.all()
 		candidate_ids = [pedido.id_pedido for pedido, _, _ in candidate_rows]
-		item_counts = dict(db.session.query(
-			DetallePedido.id_pedido, db.func.count(DetallePedido.id_detalle)
+		detail_meta_rows = db.session.query(
+			DetallePedido.id_pedido,
+			DetallePedido.id_usuario,
+			DetallePedido.area_destino,
+			Producto.area,
+		).join(
+			Producto, Producto.id_producto == DetallePedido.id_producto
 		).filter(
 			DetallePedido.id_pedido.in_(candidate_ids),
 			DetallePedido.cantidad_pedida > 0,
-		).group_by(DetallePedido.id_pedido).all()) if candidate_ids else {}
+		).all() if candidate_ids else []
+		item_counts = defaultdict(int)
+		order_areas_map = defaultdict(set)
+		order_users_map = defaultdict(set)
+		order_area_labels_map = defaultdict(set)
+		pedido_owner_map = {pedido.id_pedido: pedido.id_usuario for pedido, _, _ in candidate_rows}
+		for order_id, detail_user_id, area_destino, product_area in detail_meta_rows:
+			item_counts[order_id] += 1
+			area_raw = area_destino or product_area
+			order_areas_map[order_id].add(_pedido_area_key(area_raw))
+			order_area_labels_map[order_id].add(_pedido_area_display(area_raw))
+			owner_id = detail_user_id or pedido_owner_map.get(order_id)
+			if owner_id:
+				order_users_map[order_id].add(owner_id)
+
+		nonempty_by_scope = defaultdict(list)
 		best_by_scope = {}
 		row_scope_by_id = {}
 		for row in candidate_rows:
 			pedido, _, turno = row
-			scope = (pedido.id_sede, _pedido_turno_key(turno, pedido.id_turno))
+			base_scope = (pedido.id_sede, _pedido_turno_key(turno, pedido.id_turno))
+			count = item_counts.get(pedido.id_pedido, 0)
+			if count > 0:
+				areas_key = tuple(sorted(order_areas_map.get(pedido.id_pedido, set())))
+				users_key = tuple(sorted(order_users_map.get(pedido.id_pedido, set())))
+				scope = (base_scope, areas_key, users_key)
+				nonempty_by_scope[base_scope].append((pedido, count))
+			else:
+				scope = (base_scope, (), ())
 			row_scope_by_id[pedido.id_pedido] = scope
 			priority = (
-				_pedido_status_priority(pedido, item_counts.get(pedido.id_pedido, 0)),
-				item_counts.get(pedido.id_pedido, 0),
+				_pedido_status_priority(pedido, count),
+				count,
 				pedido.creado_en or pedido.fecha or datetime.min,
 				pedido.id_pedido,
 			)
 			if scope not in best_by_scope or priority > best_by_scope[scope][0]:
 				best_by_scope[scope] = (priority, row)
+
 		winner_by_scope = {scope: value[1] for scope, value in best_by_scope.items()}
-		winner_ids = {row[0].id_pedido for row in winner_by_scope.values()}
+		# Si un pedido vacío (item_count == 0) comparte sede/turno con pedidos que sí tienen
+		# productos de igual o mayor prioridad, ocultar el duplicado vacío.
+		# Si un pedido vacío Pendiente/Enviado es del mismo creador que un pedido Finalizado
+		# de menor prioridad, el nuevo reemplaza al anterior de ese mismo usuario.
+		winner_ids = set()
+		empty_winners_by_scope_user = defaultdict(list)
+		for scope, winner_row in winner_by_scope.items():
+			winner_pedido = winner_row[0]
+			base_scope = scope[0]
+			count = item_counts.get(winner_pedido.id_pedido, 0)
+			if count == 0:
+				empty_priority = _pedido_status_priority(winner_pedido, 0)
+				if base_scope in nonempty_by_scope and any(
+					_pedido_status_priority(other_pedido, other_count) >= empty_priority
+					for other_pedido, other_count in nonempty_by_scope[base_scope]
+				):
+					continue
+				if winner_pedido.id_usuario:
+					empty_winners_by_scope_user[(base_scope, winner_pedido.id_usuario)].append((empty_priority, winner_pedido))
+			winner_ids.add(winner_pedido.id_pedido)
+		for winner_pedido in [winner_row[0] for winner_row in winner_by_scope.values()]:
+			if winner_pedido.id_pedido not in winner_ids:
+				continue
+			base_scope = (winner_pedido.id_sede, _pedido_turno_key(winner_by_scope[row_scope_by_id[winner_pedido.id_pedido]][2], winner_pedido.id_turno))
+			count = item_counts.get(winner_pedido.id_pedido, 0)
+			if count > 0 and winner_pedido.estado_general in {'Finalizado', 'Recibido', 'Despachado'}:
+				users_in_order = order_users_map.get(winner_pedido.id_pedido, set())
+				if len(users_in_order) == 1:
+					only_user = next(iter(users_in_order))
+					own_priority = _pedido_status_priority(winner_pedido, count)
+					if any(ep > own_priority for ep, _ in empty_winners_by_scope_user.get((base_scope, only_user), ())):
+						winner_ids.discard(winner_pedido.id_pedido)
 		pedido_rows = [row for row in candidate_rows if row[0].id_pedido in winner_ids][:80]
 		if pedido_id in row_scope_by_id and pedido_id not in winner_ids:
-			pedido_id = winner_by_scope[row_scope_by_id[pedido_id]][0].id_pedido
+			candidate_winner = winner_by_scope.get(row_scope_by_id[pedido_id])
+			if candidate_winner and candidate_winner[0].id_pedido in winner_ids:
+				pedido_id = candidate_winner[0].id_pedido
+			else:
+				target_base = row_scope_by_id[pedido_id][0]
+				same_base_winners = [row[0].id_pedido for row in pedido_rows if (row[0].id_sede, _pedido_turno_key(row[2], row[0].id_turno)) == target_base]
+				if same_base_winners:
+					pedido_id = same_base_winners[0]
 
 		group_rows = defaultdict(list)
 		for row in pedido_rows:
@@ -4382,14 +4572,10 @@ def create_app():
 						selected_turno_nombre = _pedido_turno_label(turno_obj)
 
 		pedido_area_map = {p.id_pedido: '-' for p, _, _ in pedido_rows}
-		area_groups = defaultdict(set)
-		if pedido_area_map:
-			area_rows = db.session.query(DetallePedido.id_pedido, Producto.area).join(Producto, Producto.id_producto == DetallePedido.id_producto).filter(DetallePedido.id_pedido.in_(pedido_area_map)).distinct().all()
-			for order_id, name in area_rows:
-				if name:
-					area_groups[order_id].add(_normalize_area(name).title())
-			for order_id, names in area_groups.items():
-				pedido_area_map[order_id] = ', '.join(sorted(names))
+		for order_id in list(pedido_area_map):
+			labels = order_area_labels_map.get(order_id)
+			if labels:
+				pedido_area_map[order_id] = ', '.join(sorted(labels))
 
 		return render_template(
 			'dashboard/pedidos.html',
@@ -4683,12 +4869,12 @@ def create_app():
 			visible_checklist = active_checklist or _get_visible_checklist(current_user, selected_date)
 
 		if request.method == 'POST':
-			if current_user.rol_nombre == 'cocinero' and visible_checklist:
+			if current_user.rol_nombre in {'cocinero', 'bartender'} and visible_checklist:
 				order = db.session.get(ChecklistPedido, visible_checklist.id_pedido, populate_existing=True, with_for_update=True)
 				if _checklist_warehouse_locked(order):
 					return jsonify(ok=False, message='Bloqueado por Almacén. La lista está disponible solo para consulta.'), 409
 			action = request.form.get('action', '').strip()
-			if action in {'qty_set', 'qty_plus', 'qty_minus', 'qty_clear', 'remove_item', 'remove_selected'} and not (current_user.can_write('checklist', 'update') or current_user.rol_nombre == 'cocinero'):
+			if action in {'qty_set', 'qty_plus', 'qty_minus', 'qty_clear', 'remove_item', 'remove_selected'} and not (current_user.can_write('checklist', 'update') or current_user.rol_nombre in {'cocinero', 'bartender'}):
 				abort(403)
 			if not current_user.can_write('checklist', 'insert'):
 				return _forbidden_redirect()
@@ -4936,7 +5122,7 @@ def create_app():
 		else:
 			selected_product_ids = _get_template_product_ids(current_user)
 		can_edit_selected_user = is_admin_general or not selected_filter_user or selected_filter_user == current_user.id_usuario
-		warehouse_locked = current_user.rol_nombre == 'cocinero' and _checklist_warehouse_locked(visible_checklist)
+		warehouse_locked = current_user.rol_nombre in {'cocinero', 'bartender'} and _checklist_warehouse_locked(visible_checklist)
 		read_only = warehouse_locked or (historical and current_user.rol_nombre in {'admin_sala', 'cocinero'} and (not visible_checklist or visible_checklist.estado_general != 'Pendiente'))
 		can_receive = can_edit_selected_user and current_user.can_write('checklist', 'insert')
 		can_edit_selected_user = can_edit_selected_user and not read_only
