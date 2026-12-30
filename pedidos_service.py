@@ -1065,5 +1065,8 @@ def ensure_pedidos_schema():
         ):
             if field not in columns['pedidos_maestros_lineas']:
                 connection.execute(db.text(f'ALTER TABLE pedidos_maestros_lineas ADD COLUMN {field} {ddl}'))
+    db.session.commit()  # release locks before ALTER TABLE runs on a separate connection
+    from inventario_service import ensure_inventory_catalog_schema
+    ensure_inventory_catalog_schema()
     consolidate_subareas()
     db.session.commit()
