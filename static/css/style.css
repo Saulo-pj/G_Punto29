@@ -496,6 +496,10 @@ form button {
 	animation: alert-in 0.22s ease-out;
 }
 
+.alert[hidden] {
+	display: none !important;
+}
+
 .alert.is-leaving {
 	opacity: 0;
 	transform: translateX(12px);

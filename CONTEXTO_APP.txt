@@ -1,6 +1,125 @@
 GUIA RAPIDA DEL PROYECTO: app.py
 ================================
 
+Modulo B — Pedido Maestro (local, 2026-12-29)
+--------------------------------------------
+La interfaz principal de /checklist y /pedidos incluye ahora
+templates/dashboard/pedido_maestro_panel.html. Las listas anteriores conservan
+sus endpoints y aparecen en el desplegable "Listas anteriores / Recepcion".
+Los nuevos pedidos usan tablas propias; no se reinterpretan fechas ni se
+reescriben pedidos historicos. La emision de Pedido Maestro corresponde a
+admin_sala de su sede o admin_general. Cocinero y bartender no pueden abrir ni
+preparar Checklist interno; la emisi?n pertenece a sala/general. Almacen/Produccion tienen
+403 en Checklist interno, Productos maestro y Configuracion de Sedes.
+
+Logica y rutas nuevas:
+- pedidos_service.py: modelos PedidoMaestro, PedidoMaestroLinea y PedidoPar;
+  getFechaOperativa(), corte, par dinamico, calendario, validacion por sede/area,
+  plantilla fija, emision, relevo, picking, alias de duplicados y Excel.
+- pedidos_module.py: register_pedidos(app), guardas RBAC y endpoints:
+  GET/POST /api/pedido-maestro; POST /api/pedido-maestro/prorroga;
+  POST /api/pedido-maestro/importar-excel (previsualiza filas v?lidas/errores);
+  GET /pedido-maestro/plantilla.xlsx;
+  GET /pedido-maestro/<id>/guia?formato=80mm|A4.
+- app.py: solo dos lineas de registro nuevas y reconocimiento de
+  admin_produccion en el alcance de los handlers historicos de Pedidos.
+- database.py: permisos predeterminados de admin_produccion. Los modelos del
+  Modulo B se importan antes de db.create_all(); el Modulo A no se reescribe.
+
+Reglas del nuevo dominio:
+- Una lista unica por sede, jornada y turno, con todas las areas. Las altas
+  se validan contra InventarioSede; no se acepta texto libre ni productos
+  ausentes de esa sede ni repetidos en la misma lista.
+- Hora Lima: fecha_operativa.py comparte get_fecha_operativa(now) para Caja,
+  Checklist y Pedidos. Antes de las 02:00, jornada ayer y entrega hoy; desde
+  las 02:00, jornada hoy y entrega manana. No usa el calendario simulado global
+  para decidir si el envio real es tardio.
+- Ventana Pedido Maestro: Dia abierto hasta 17:30, proroga hasta 18:00 y
+  bloqueado desde 18:00; Noche abierto hasta 01:00, proroga hasta 01:30 y
+  bloqueado desde 01:30. admin_general puede ampliar por sede/turno; admin_sala
+  no puede emitir al vencer sin extension. Se registra tardio al emitir durante
+  la proroga. Almacen/Produccion confirman hasta 08:30 con alerta posterior.
+- Par se calcula para el dia de entrega, con prioridad del calendario de sede
+  sobre el global. Reutiliza seed_peru_special_dates y AgendaPersistencia de
+  horarios_service.py. Normal x1, feriado x1.20, rush x1.30, domingo x1.35.
+  Actual es obligatorio, finito y no negativo. Se congela el perfil al emitir,
+  conservando el ajuste manual respecto del sugerido. No se acumulan factores.
+- Relevo solo el dia de entrega entre 15:30 y 16:00, admin_sala/admin_general,
+  solo interseccion por ID entre Dia y Noche de la misma sede/entrega. Aplica
+  max(0, objetivo Noche - stock real); conserva autor y hora del relevo.
+- Picking guarda cantidad real y checkbox por linea, con revision optimista
+  y transaccion atomica. La guia consolida cantidades y diferencia e incluye
+  firmas de Almacen y Recepcion. No modifica movimientos/inventario historicos.
+- Excel: encabezado carbon/dorado, columnas editables crema, freeze A2,
+  autoajuste max_len+4, Par calculado segun dia/perfil de exportacion,
+  Pedido Manana =MAX(0,Jn-Kn), RESUMEN_ALMACEN con SUMIF, REFERENCIAS con
+  validacion de listas. Se neutralizan formulas en textos del catalogo.
+
+Persistencia y saneamiento:
+- Migracion exclusivamente aditiva: pedidos_maestros, pedidos_maestros_lineas,
+  pedidos_par_stock, pedidos_prorrogas. ensure_pedidos_schema() es idempotente; no hace DROP,
+  DELETE, renombrado ni UPDATE de las tablas anteriores.
+- Respaldo previo local: instance/mi_app_pre_pedidos_20261229.db.
+- Se verificaron filas identicas antes/despues: 221 productos, 884 inventarios,
+  0 pedidos historicos, 0 detalles y 0 plantillas historicas en esta base local.
+- En esta base ya hay un solo PESCADO FILETE 180G y un solo ZUKO DE NARANJA.
+  canonical_products() consolida variantes normalizadas de esos nombres y la
+  misma unidad al presentar el inventario de Pedido Maestro; suma sus stocks
+  sin borrar IDs ni alterar referencias o historial. Prueba con duplicados
+  artificiales confirma que no reaparecen en el selector y no se pierde stock.
+
+Archivos nuevos de codigo:
+  pedidos_service.py
+  pedidos_module.py
+  static/css/pedido-maestro.css
+  static/js/pedido-maestro.js
+  templates/dashboard/pedido_maestro_panel.html
+  templates/dashboard/pedido_maestro_guia.html
+  tests/test_pedidos_service.py
+  tests/pedido_maestro_test.cjs
+Archivos modificados por esta tarea (ademas de cambios locales preexistentes):
+  app.py
+  database.py
+  templates/dashboard/checklist.html
+  templates/dashboard/pedidos.html
+  static/js/pedidos.js
+  templates/horarios/js/fechas-especiales.js
+  tests/test_operational.py
+  tests/horarios_regression_test.cjs
+  CONTEXTO_APP.txt
+Entregable: Pedido_Maestro_Punto29.xlsx (221 insumos de Sede 17).
+
+Verificacion:
+- python -m unittest tests.test_pedidos_service tests.test_operational
+  (14 nuevas + 36 regresiones). Se actualizaron expectativas antiguas de
+  permisos a 403 para emision por cocinero y consultas de sedes a Almacen.
+- node tests/pedido_maestro_test.cjs: stock, stepper, fuzzy sin tildes, teclado,
+  modal, picking, diferencia, permisos visuales y cierre unico de Fechas.
+- node tests/horarios_regression_test.cjs: 22 regresiones, incluidas nota de
+  stock y exclusion del icono automatico que duplicaba la X.
+- Revision visual en navegador local aislado: 1366x768 y 1440x900; capturas
+  .codex-test-deps/pedido-maestro-1366.png y pedido-almacen-1440.png.
+- El python de .venv apunta a una instalacion ausente en este equipo; se uso
+  .codex-test-deps/python-runtime/python.exe con rutas del proyecto,
+  .codex-test-deps/python313 y .venv/Lib/site-packages para las pruebas.
+
+Prueba local despues de reiniciar Flask y Ctrl+Shift+R:
+1. admin_sala: /checklist, elegir sede/turno, Abrir lista, Agregar del Inventario.
+   Buscar por ID/nombre (sin tildes), elegir area y pars; activar plantilla fija.
+2. Registrar Stock Actual, verificar sugerido; usar +/- y comprobar Editado.
+   Guardar cada fila (tambien Enter), Emitir pedido. Cocinero no puede emitir.
+3. admin_general: en Horarios > Fechas Especiales cambiar una fecha de entrega;
+   comprobar una sola X y la nota de stock. Volver a Checklist y actualizar.
+4. Almacen/Produccion: /pedidos, seleccionar tarjeta; comprobar hora, prioridad,
+   progreso, consolidada/desglose, picking y cantidades reales. Guardar picking,
+   cerrar despacho y abrir guia 80mm/A4. Exportar Excel y verificar formulas.
+5. Preparar Dia y Noche con al menos un ID compartido para la misma entrega;
+   el dia de entrega entre 15:30 y 16:00 abrir Noche > Relevo, registrar stock
+   y comprobar ahorro/reposicion y ajuste del pedido que ve Almacen.
+6. Verificar 403 por sede ajena y los roles restringidos. Las pruebas unitarias
+   simulan 00:00, 01:59/02:00, cortes y relevo sin cambiar el reloj del equipo.
+
+
 Objetivo
 --------
 Usa este archivo como mapa inicial para tareas sobre la aplicacion Flask. Evita
@@ -1981,3 +2100,230 @@ Comprobacion local tras `Ctrl+Shift+R`:
    conteos y horas, leyenda y nota al pie.
 4. Pulsar `Planilla CSV` para confirmar que sigue descargando el CSV de texto
    plano; `PDF` conserva el reporte PDF.
+
+
+Separacion de Productos (Catalogo Maestro) e Inventario de Productos (por Sede)
+------------------------------------------------------------------------------
+Se separo el catalogo maestro global (`Productos`) del inventario operativo
+independiente por sede (`Inventario de Productos`), extrayendo la logica a
+modulos propios para no inflar `app.py`.
+
+Nuevos modulos y archivos:
+- `inventario_service.py`:
+  - `ensure_inventory_catalog_schema(db)`: migracion aditiva idempotente usando
+    SQL directo sobre `engine.begin()` (sin abrir transacciones implicitas en
+    `db.session` que puedan bloquear SQLite). Crea tabla `subareas_sede`, agrega
+    `subareas.tipo_subarea` (`fisica`/`puesto`/`ambos`) y agrega a
+    `inventario_sedes` las columnas `area`, `subarea`, `id_area_sede`,
+    `id_subarea_sede` con backfill no destructivo desde `productos`.
+  - Arbol y validacion en cascada `Sede -> Area -> Subarea`:
+    `get_sede_area_subarea_tree`, `get_area_subarea_map_for_sede`,
+    `validate_sede_area_subarea` (solo subareas fisicas para Inventario; si una
+    sede tiene vinculos explicitos en `areas_sede`/`subareas_sede` se aplican
+    estrictamente, p. ej. Sede 17 sin `barra`).
+  - CRUD con propagacion automatica de `Categoria` y `Unidad`:
+    `create_category`, `rename_category`, `delete_category`, `create_unit`,
+    `rename_unit`, `delete_unit`, `upsert_master_product`.
+  - Operacion por sede: `get_site_inventory_rows` (fuzzy insensible a tildes y
+    mayusculas), `adjust_site_stock_delta` (+/- inline registrando movimiento),
+    `update_site_inventory_item`.
+  - Excel `.xlsx` con `openpyxl`: `build_styled_excel` (encabezado `#333333`,
+    texto dorado `#E5C77F` en negrita, borde inferior dorado, autoajuste real
+    `max_len + 4` y leyenda de referencia integrada), `build_productos_excel`,
+    `import_productos_excel` (actualizacion completa maestra),
+    `build_inventario_excel`, `validate_inventario_excel` (validacion estricta
+    contra `Productos` con vista previa de filas validas/bloqueadas),
+    `apply_validated_inventario_rows`.
+- `productos_module.py`: registrado desde `app.py` con
+  `register_productos(app, _allowed_views, _forbidden_redirect)`.
+  Rutas: `/productos`, `/productos/plantilla`, `/productos/export`,
+  `/productos/import`, `/api/productos/save`, `/api/productos/estado`,
+  `/api/productos/categorias`, `/api/productos/unidades`,
+  `/api/ubicaciones/cascada`, `/api/inventario/stock-step`,
+  `/api/inventario/item`, `/inventario/plantilla`,
+  `/inventario/import/preview`, `/inventario/import/confirm`,
+  `/api/admin/sede-subareas`.
+- Interfaz High-Density UX (paleta `#2b2b2b`, `#333333`, `#F4EEE1`, `#E5C77F`,
+  `#666666` + Lucide Icons):
+  - `static/css/high-density-catalog.css`
+  - `static/js/catalog-ux.js` (fuzzy search, teclado ↑/↓/Enter/Esc, toasts y
+    dialogos propios sin `alert`/`confirm` nativos, cascada Sede->Area->Subarea)
+  - `templates/dashboard/productos.html` + `static/js/productos.js`
+  - `templates/dashboard/inventario.html` + `static/js/inventario.js`
+- Permisos y configuracion:
+  - `database.py`: modelo `SubareaSede`, `Subarea.tipo_subarea`, columnas de
+    ubicacion por sede en `InventarioSede`, modulo RBAC `productos`
+    (`admin_general`) y acceso `cupones` para `cajera`.
+  - `operational.py` y `catalog_sync_service.py`: incluye modulo `productos`,
+    soporte de `tipo_subarea` y paso de `subarea_links` a `permisos.html`.
+  - `templates/admin/permisos.html`: matriz interactiva `Sede <-> Area <-> Subarea`
+    conectada a `/api/admin/sede-subareas` y selector de tipo al crear subarea.
+  - `templates/base.html`: iconos Lucide adicionales y enlace `Productos` en menu.
+- `app.py`: registro de `productos_module`, invocacion a
+  `ensure_inventory_catalog_schema(db)`, etiqueta `Inventario de Productos`,
+  consulta `_inventory_query_for_user` usando ubicacion por sede con fallback a
+  `Producto`, `/inventario` optimizado sin consultas duplicadas ni catalogos
+  ocultos, `/inventario/export` y `/inventario/import` delegados a
+  `inventario_service.py`.
+
+Pruebas:
+- `tests/test_productos_inventario.py`: RBAC, renombre y propagacion de
+  Categoria/Unidad en todas las sedes, cascada Sede->Area->Subarea (bloqueando
+  `Bar`/`barra` en Sede 17 y permitiendo en Sede 20), estilo y carga masiva de
+  `Productos`, vista previa/bloqueo estricto y carga valida en `Inventario de
+  Productos`, stepper +/- inline y fuzzy search (`aji` -> `AJÍ`).
+- `tests/test_operational.py`: actualizado assert de botones en
+  `test_inventory_rows_are_scoped_and_catalog_keeps_site_stock` para la nueva
+  barra compacta High-Density.
+
+
+Separacion de Productos (Catalogo Maestro) e Inventario de Productos (por Sede)
+------------------------------------------------------------------------------
+Se separo el catalogo maestro global (`Productos`) del inventario operativo
+independiente por sede (`Inventario de Productos`), extrayendo la logica a
+modulos propios para no inflar `app.py`.
+
+Nuevos modulos y archivos:
+- `inventario_service.py`:
+  - `ensure_inventory_catalog_schema(db)`: migracion aditiva idempotente usando
+    SQL directo sobre `engine.begin()` (sin abrir transacciones implicitas en
+    `db.session` que puedan bloquear SQLite). Crea tabla `subareas_sede`, agrega
+    `subareas.tipo_subarea` (`fisica`/`puesto`/`ambos`) y agrega a
+    `inventario_sedes` las columnas `area`, `subarea`, `id_area_sede`,
+    `id_subarea_sede` con backfill no destructivo desde `productos`.
+  - Arbol y validacion en cascada `Sede -> Area -> Subarea`:
+    `get_sede_area_subarea_tree`, `get_area_subarea_map_for_sede`,
+    `validate_sede_area_subarea` (solo subareas fisicas para Inventario; si una
+    sede tiene vinculos explicitos en `areas_sede`/`subareas_sede` se aplican
+    estrictamente, p. ej. Sede 17 sin `barra`).
+  - CRUD con propagacion automatica de `Categoria` y `Unidad`:
+    `create_category`, `rename_category`, `delete_category`, `create_unit`,
+    `rename_unit`, `delete_unit`, `upsert_master_product`.
+  - Operacion por sede: `get_site_inventory_rows` (fuzzy insensible a tildes y
+    mayusculas), `adjust_site_stock_delta` (+/- inline registrando movimiento),
+    `update_site_inventory_item`.
+  - Excel `.xlsx` con `openpyxl`: `build_styled_excel` (encabezado `#333333`,
+    texto dorado `#E5C77F` en negrita, borde inferior dorado, autoajuste real
+    `max_len + 4` y leyenda de referencia integrada), `build_productos_excel`,
+    `import_productos_excel` (actualizacion completa maestra),
+    `build_inventario_excel`, `validate_inventario_excel` (validacion estricta
+    contra `Productos` con vista previa de filas validas/bloqueadas),
+    `apply_validated_inventario_rows`.
+- `productos_module.py`: registrado desde `app.py` con
+  `register_productos(app, _allowed_views, _forbidden_redirect)`.
+  Rutas: `/productos`, `/productos/plantilla`, `/productos/export`,
+  `/productos/import`, `/api/productos/save`, `/api/productos/estado`,
+  `/api/productos/categorias`, `/api/productos/unidades`,
+  `/api/ubicaciones/cascada`, `/api/inventario/stock-step`,
+  `/api/inventario/item`, `/inventario/plantilla`,
+  `/inventario/import/preview`, `/inventario/import/confirm`,
+  `/api/admin/sede-subareas`.
+- Interfaz High-Density UX (paleta `#2b2b2b`, `#333333`, `#F4EEE1`, `#E5C77F`,
+  `#666666` + Lucide Icons):
+  - `static/css/high-density-catalog.css`
+  - `static/js/catalog-ux.js` (fuzzy search, teclado ↑/↓/Enter/Esc, toasts y
+    dialogos propios sin `alert`/`confirm` nativos, cascada Sede->Area->Subarea)
+  - `templates/dashboard/productos.html` + `static/js/productos.js`
+  - `templates/dashboard/inventario.html` + `static/js/inventario.js`
+- Permisos y configuracion:
+  - `database.py`: modelo `SubareaSede`, `Subarea.tipo_subarea`, columnas de
+    ubicacion por sede en `InventarioSede`, modulo RBAC `productos`
+    (`admin_general`) y acceso `cupones` para `cajera`.
+  - `operational.py` y `catalog_sync_service.py`: incluye modulo `productos`,
+    soporte de `tipo_subarea` y paso de `subarea_links` a `permisos.html`.
+  - `templates/admin/permisos.html`: matriz interactiva `Sede <-> Area <-> Subarea`
+    conectada a `/api/admin/sede-subareas` y selector de tipo al crear subarea.
+  - `templates/base.html`: iconos Lucide adicionales y enlace `Productos` en menu.
+- `app.py`: registro de `productos_module`, invocacion a
+  `ensure_inventory_catalog_schema(db)`, etiqueta `Inventario de Productos`,
+  consulta `_inventory_query_for_user` usando ubicacion por sede con fallback a
+  `Producto`, `/inventario` optimizado sin consultas duplicadas ni catalogos
+  ocultos, `/inventario/export` y `/inventario/import` delegados a
+  `inventario_service.py`.
+
+Pruebas:
+- `tests/test_productos_inventario.py`: RBAC, renombre y propagacion de
+  Categoria/Unidad en todas las sedes, cascada Sede->Area->Subarea (bloqueando
+  `Bar`/`barra` en Sede 17 y permitiendo en Sede 20), estilo y carga masiva de
+  `Productos`, vista previa/bloqueo estricto y carga valida en `Inventario de
+  Productos`, stepper +/- inline y fuzzy search (`aji` -> `AJÍ`).
+- `tests/test_operational.py`: actualizado assert de botones en
+  `test_inventory_rows_are_scoped_and_catalog_keeps_site_stock` para la nueva
+  barra compacta High-Density.
+
+Correcciones en Inventario de Productos (2026-12-29)
+-----------------------------------------------------
+1. **Carga predeterminada por tipo de sede (`inventario_service.py`)**:
+   - `is_central_site(sede)` detecta sedes centrales (`Producción` / `Almacén Central`).
+   - `sync_master_stock_rows()` (al arrancar, crear/importar productos en `Productos`
+     o crear sedes) ahora solo materializa filas en `0` para las sedes centrales.
+   - `Sede 17`, `Sede 20`, `Oficina` y futuras sedes operativas inician vacías (`0`
+     productos) y solo incorporan productos mediante importación Excel `.xlsx`
+     validada o alta manual (`GET /api/inventario/productos-disponibles` +
+     `POST /api/inventario/agregar`).
+   - Si una sede no tiene productos aún, muestra:
+     `"Sin productos cargados en esta sede. Importa tu Excel (.xlsx) o agrega productos."`
+2. **Botón Lápiz global de protección (`inventario.html`, `inventario.js`,
+   `high-density-catalog.css`, `productos_module.py`)**:
+   - Por defecto la tabla carga protegida (`data-edit-mode="false"`): oculta y
+     deshabilita `+`/`-`, inputs de stock, lápiz de fila y botón eliminar;
+     muestra el stock como texto limpio.
+   - El botón superior `#btn-toggle-table-edit` (`Editar tabla` ↔ `Finalizar edición`)
+     habilita/bloquea toda la tabla con estado visual dorado/carbón.
+   - En modo edición, editar un input de stock y presionar `Enter` guarda el valor
+     exacto via `POST /api/inventario/stock-set` (registrando movimiento delta) y
+     salta el foco automáticamente al input de la siguiente fila visible.
+
+Sincronización bidireccional Permisos <-> Personal y Horarios + fixes visuales (2026-12-29)
+----------------------------------------------------------------------------------------
+- `catalog_sync_service.py`:
+  - `propagate_catalog_names()` y `sync_master_from_agenda()` ahora propagan
+    renombrados de `Area`/`Subarea` también a `InventarioSede.area`,
+    `InventarioSede.subarea`, `id_area_sede` e `id_subarea_sede`.
+  - `sync_subareas_sede_to_agenda_assignments()` refleja cambios SQL de
+    `areas_sede`/`subareas_sede` en `asignacionesCatalogo` (conservando
+    dotaciones/prioridades existentes).
+  - `sync_agenda_assignments_to_subareas_sede()` refleja cambios de
+    `asignacionesCatalogo` desde Horarios hacia las tablas SQL
+    `areas_sede`/`subareas_sede`.
+  - `sync_agenda_from_master()` expone `tipoSubarea` y alinea
+    `asignacionesCatalogo` para sedes que tengan vínculos SQL explícitos.
+- `operational.py`: al guardar `area_update`/`subarea_update` ejecuta
+  `propagate_catalog_names()`; al agregar un área a sede (`action='area'`)
+  ejecuta `sync_subareas_sede_to_agenda_assignments()`.
+- `productos_module.py`: `POST /api/admin/sede-subareas` llama a
+  `sync_subareas_sede_to_agenda_assignments()`.
+- `horarios_module.py`: `/api/horarios/catalogos` incluye `tipoSubarea` en cada
+  subárea.
+- `templates/horarios/js/app.js` y `static/js/horarios-asignaciones.js`:
+  - El panel `Puestos / Subáreas` de `Cargos y áreas` filtra solo `puesto` o
+    `ambos` y muestra el chip discreto (`Puesto` / `Ambos` / `Física`).
+  - El modal de edición/creación de subárea incluye el selector `Tipo de uso`
+    (`puesto`, `ambos`, `fisica`).
+  - `Configurar áreas y puestos` muestra el chip `Física` / `Puesto` / `Ambos`
+    para evitar borrar vínculos físicos al guardar.
+- Fixes visuales:
+  - `static/css/style.css`: `.alert[hidden] { display: none !important; }`
+    elimina la franja verde vacía en `/admin/permisos`.
+  - `templates/horarios/css/style.css`: ajuste de anchos/padding de
+    `#section-cargos .data-table` para que la columna `Acciones` no se corte a
+    la derecha en escritorio, y estilos `.subarea-type-chip`.
+  - `templates/horarios/agenda.html`: actualización de versiones `?v=20261229-sync-v1`
+    y corrección de comilla sobrante en la etiqueta `app.js`.
+
+
+Modulo B ? ajustes de ventanas y UI de alta densidad (local, 2026-12-29)
+--------------------------------------------------------------------------
+- `templates/dashboard/inventario.html` actualiza el cache-buster de estilos y
+  script a `20261230-hd-v3`; `static/css/high-density-catalog.css` fija la
+  cabecera oscura, toolbar horizontal compacta y visibilidad excluyente entre
+  stock texto/stepper y candado/acciones seg?n `data-edit-mode`.
+- El panel Pedido Maestro muestra una sola barra compacta, estado/turno/entrega,
+  banner de Rush/Feriado, pesta?as derivadas de areas_sede/subareas_sede y
+  una tabla compacta con guardar por fila. Importar Excel previsualiza y valida
+  ID de InventarioSede, ?rea permitida, duplicados y pars antes de aplicar.
+- Checklist interno y sus endpoints batch/edici?n quedan limitados a
+  admin_sala de su sede y admin_general. La extensi?n de plazo solo la concede
+  admin_general. Los handlers hist?ricos de Checklist aplican l?mite de env?o.
+- Pruebas locales de este cambio: `tests/test_pedidos_service.py` (18) y
+  `node tests/pedido_maestro_test.cjs`; no se ejecut? migraci?n destructiva.

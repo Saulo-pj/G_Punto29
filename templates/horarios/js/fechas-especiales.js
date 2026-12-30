@@ -105,13 +105,13 @@
             <div class="p29-sd-shell">
                 <header class="p29-sd-header">
                     <div class="p29-sd-header-title">
-                        <span class="p29-sd-header-icon"><i class="fa-solid fa-star" aria-hidden="true"></i></span>
+                        <span class="p29-sd-header-icon"><svg data-lucide="star" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z"/></svg></span>
                         <div>
                             <h2 id="p29SdTitle">Fechas especiales y Rush</h2>
                             <p>Calendario Perú 2026–2027 · Selecciona uno o varios días para aplicar cambios en lote.</p>
                         </div>
                     </div>
-                    <button type="button" class="p29-sd-close" data-sd-close aria-label="Cerrar">&times;</button>
+                    <button type="button" class="p29-sd-close" data-sd-close data-no-action-icon aria-label="Cerrar"><svg data-lucide="x" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button>
                 </header>
 
                 <div class="p29-sd-toolbar">
@@ -122,22 +122,22 @@
 
                     <div class="p29-sd-view-toggle" role="group" aria-label="Vista del calendario">
                         <button type="button" class="p29-sd-view-btn active" data-sd-view="mensual">
-                            <i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Mensual
+                            <svg data-lucide="calendar" class="ui-icon" aria-hidden="true"><use href="#p29-icon-calendar"></use></svg> Mensual
                         </button>
                         <button type="button" class="p29-sd-view-btn" data-sd-view="anual">
-                            <i class="fa-solid fa-calendar" aria-hidden="true"></i> Anual
+                            <svg data-lucide="calendar" class="ui-icon" aria-hidden="true"><use href="#p29-icon-calendar"></use></svg> Anual
                         </button>
                     </div>
 
                     <div class="p29-sd-nav">
                         <button type="button" class="p29-sd-nav-btn" data-sd-prev title="Anterior" aria-label="Periodo anterior">
-                            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+                            <svg data-lucide="chevron-left" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
                         </button>
                         <span class="p29-sd-period-label" data-sd-period></span>
                         <button type="button" class="p29-sd-nav-btn" data-sd-next title="Siguiente" aria-label="Periodo siguiente">
-                            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+                            <svg data-lucide="chevron-right" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
                         </button>
-                        <button type="button" class="p29-sd-today-btn" data-sd-today>Hoy</button>
+                        <button type="button" class="p29-sd-today-btn" data-sd-today><svg data-lucide="calendar" class="ui-icon" aria-hidden="true"><use href="#p29-icon-calendar"></use></svg>Hoy</button>
                     </div>
                 </div>
 
@@ -145,20 +145,20 @@
                 <div class="p29-sd-action-bar">
                     <div class="p29-sd-selection-info">
                         <span data-sd-sel-count>0 días seleccionados</span>
-                        <button type="button" class="p29-sd-clear-sel" data-sd-clear hidden>Limpiar</button>
+                        <button type="button" class="p29-sd-clear-sel" data-sd-clear hidden><svg data-lucide="x" class="ui-icon" aria-hidden="true"><use href="#p29-icon-close"></use></svg>Limpiar</button>
                     </div>
                     <div class="p29-sd-type-group" role="group" aria-label="Tipo a aplicar">
                         <button type="button" class="p29-sd-type-btn type-feriado" data-sd-type="feriado" aria-pressed="true">
-                            <i class="fa-solid fa-flag" aria-hidden="true"></i> Feriado nacional
+                            <svg data-lucide="flag" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 22V3m0 1c4-4 12 4 16 0v12c-4 4-12-4-16 0"/></svg> Feriado nacional
                         </button>
                         <button type="button" class="p29-sd-type-btn type-rush" data-sd-type="rush" aria-pressed="false">
-                            <i class="fa-solid fa-fire" aria-hidden="true"></i> Alta demanda / Rush
+                            <svg data-lucide="flame" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-6 0 3 2 3 3 3Z"/></svg> Alta demanda / Rush
                         </button>
                         <button type="button" class="p29-sd-type-btn type-domingo" data-sd-type="domingo" aria-pressed="false">
-                            <i class="fa-solid fa-star" aria-hidden="true"></i> Domingo especial
+                            <svg data-lucide="star" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z"/></svg> Domingo especial
                         </button>
                         <button type="button" class="p29-sd-type-btn type-eliminar" data-sd-type="eliminar" aria-pressed="false">
-                            <i class="fa-solid fa-trash-can" aria-hidden="true"></i> Quitar fecha
+                            <svg data-lucide="trash" class="ui-icon" aria-hidden="true"><use href="#p29-icon-trash"></use></svg> Quitar fecha
                         </button>
                     </div>
                     <input type="text" class="p29-sd-name-input" data-sd-name maxlength="120" placeholder="Nombre / Evento (opcional)">
@@ -176,11 +176,11 @@
                 <p class="p29-sd-error" role="alert" data-sd-error hidden></p>
 
                 <footer class="p29-sd-footer">
-                    <span class="p29-sd-footer-note">Los feriados, Rush y domingos especiales activan la dotación Rush automáticamente en la Agenda.</span>
+                    <span class="p29-sd-footer-note">Los feriados, Rush y domingos especiales activan la dotación Rush automáticamente en la Agenda y el perfil de stock sugerido en Pedidos.</span>
                     <div class="p29-sd-footer-actions">
-                        <button type="button" class="p29-sd-btn p29-sd-btn-secondary" data-sd-close>Cerrar</button>
+                        <button type="button" class="p29-sd-btn p29-sd-btn-secondary" data-sd-close><svg data-lucide="x" class="ui-icon" aria-hidden="true"><use href="#p29-icon-close"></use></svg>Cerrar</button>
                         ${canManage ? `<button type="button" class="p29-sd-btn p29-sd-btn-primary" data-sd-save disabled>
-                            <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Guardar cambios
+                            <svg data-lucide="save" class="ui-icon" aria-hidden="true"><use href="#p29-icon-save"></use></svg> Guardar cambios
                         </button>` : ''}
                     </div>
                 </footer>

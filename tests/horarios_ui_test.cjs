@@ -194,11 +194,12 @@ const submit = () => doc.querySelector('.horarios-dialog form').dispatchEvent(ne
     assert.doesNotMatch(doc.querySelector('#workersTableBody').textContent, /undefined/i);
 
     // Modal resumen de importación
-    const summaryPromise = w.abrirResumenImportacionHorarios({ creados: 2, actualizados: 3, errores: [{ fila: 4, dni: '', nombre: 'Sin DNI', motivo: 'DNI vacío' }] });
+    const summaryPromise = w.abrirResumenImportacionHorarios({ creados: 2, actualizados: 3, errores: [{ fila: 4, columna: 'DNI', dni: '', nombre: 'Sin DNI', motivo: 'DNI vacío' }] });
     const summaryDialog = doc.querySelector('.import-summary-dialog');
     assert.ok(summaryDialog);
     assert.match(summaryDialog.textContent, /Creados/);
     assert.match(summaryDialog.textContent, /Actualizados/);
+    assert.match(summaryDialog.textContent, /Columna/);
     assert.match(summaryDialog.textContent, /DNI vacío/);
     summaryDialog.querySelector('[data-close]').click();
     await summaryPromise;

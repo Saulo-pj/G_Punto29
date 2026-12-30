@@ -1,6 +1,8 @@
 {% extends 'base.html' %}
 {% block title %}Pedidos{% endblock %}
 {% block content %}
+{% include "dashboard/pedido_maestro_panel.html" %}
+<details class="pm-legacy"><summary>Listas anteriores / Recepción</summary>
 <div class="p29-orders-page">
 	<header class="p29-orders-heading">
 		<div>
@@ -197,7 +199,7 @@
 			</div>
 
 			{% if can_delete_requested %}
-			<form method="POST" class="p29-orders-delete-form" onsubmit="return confirm('Se eliminará el pedido completo (solicitado/enviado/recepcionado). ¿Continuar?');">
+			<form method="POST" class="p29-orders-delete-form" data-pm-confirm="Se eliminará el pedido completo. ¿Continuar?">
 				<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 				<input type="hidden" name="action" value="delete_requested_order">
 				<input type="hidden" name="id_pedido" value="{{ selected_pedido.id_pedido }}">
@@ -213,4 +215,5 @@
 </div>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/pedidos.css', v='20261217-2') }}">
 <script defer src="{{ url_for('static', filename='js/pedidos.js', v='20261217-2') }}"></script>
+</details>
 {% endblock %}

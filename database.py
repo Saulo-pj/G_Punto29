@@ -82,6 +82,14 @@ class AreaSede(db.Model):
 	id_area = db.Column(db.Integer, db.ForeignKey('areas.id_area'), primary_key=True)
 
 
+class SubareaSede(db.Model):
+	__tablename__ = 'subareas_sede'
+	id_sede = db.Column(db.Integer, db.ForeignKey('sedes.id_sede'), primary_key=True)
+	id_area = db.Column(db.Integer, db.ForeignKey('areas.id_area'), primary_key=True)
+	id_subarea = db.Column(db.Integer, db.ForeignKey('subareas.id_subarea'), primary_key=True)
+	activo = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+
+
 class OperacionLocal(db.Model):
 	__tablename__ = 'operaciones_locales'
 	id = db.Column(db.String(80), primary_key=True)
@@ -145,6 +153,7 @@ class Subarea(db.Model):
 	id_area = db.Column(db.Integer, db.ForeignKey('areas.id_area'), nullable=False)
 	nombre_subarea = db.Column(db.String(80), nullable=False)
 	nombre_normalizado = db.Column(db.String(80))
+	tipo_subarea = db.Column(db.String(20), nullable=False, default='ambos', server_default='ambos')
 	activo = db.Column(db.Boolean, nullable=False, default=True)
 
 	area = db.relationship('Area', backref='subareas')
@@ -219,16 +228,17 @@ class Usuario(UserMixin, db.Model):
 		if custom is not None:
 			return custom.lectura
 		permissions = {
-			'admin_general': {'inventario', 'movimientos', 'pedidos', 'checklist', 'arqueo', 'mermas', 'incidencias', 'horarios', 'ajustes', 'cupones', 'dashboard'},
+			'admin_general': {'productos', 'inventario', 'movimientos', 'pedidos', 'checklist', 'arqueo', 'mermas', 'incidencias', 'horarios', 'ajustes', 'cupones', 'relevo', 'dashboard'},
 			'rrhh': {'horarios', 'dashboard'},
 			'personal_rrhh': {'horarios', 'dashboard'},
 			'recursos_humanos': {'horarios', 'dashboard'},
 			'admin_almacen': {'inventario', 'movimientos', 'pedidos', 'horarios', 'dashboard'},
+			'admin_produccion': {'inventario', 'movimientos', 'pedidos', 'dashboard'},
 			'personal_prod': {'inventario', 'movimientos', 'pedidos', 'dashboard'},
-			'admin_sala': {'checklist', 'arqueo', 'mermas', 'incidencias', 'horarios', 'cupones', 'dashboard'},
-			'cajera': {'arqueo', 'mermas', 'incidencias', 'dashboard'},
-			'bartender': {'checklist', 'dashboard'},
-			'cocinero': {'checklist', 'dashboard'},
+			'admin_sala': {'checklist', 'arqueo', 'mermas', 'incidencias', 'horarios', 'cupones', 'relevo', 'dashboard'},
+			'cajera': {'arqueo', 'mermas', 'incidencias', 'cupones', 'dashboard'},
+			'bartender': {'dashboard'},
+			'cocinero': {'dashboard'},
 		}
 		return vista in permissions.get(self.rol_nombre, set())
 
@@ -243,8 +253,8 @@ class Usuario(UserMixin, db.Model):
 		full = {'insert', 'update', 'delete'}
 		write_rules = {
 			'cajera': {'arqueo': full},
-			'bartender': {'checklist': {'insert'}},
 			'admin_general': {
+				'productos': full,
 				'inventario': full,
 				'movimientos': full,
 				'pedidos': full,
@@ -255,6 +265,7 @@ class Usuario(UserMixin, db.Model):
 				'incidencias': full,
 				'horarios': full,
 				'cupones': full,
+				'relevo': full,
 			},
 			'rrhh': {'horarios': full},
 			'personal_rrhh': {'horarios': full},
@@ -265,6 +276,7 @@ class Usuario(UserMixin, db.Model):
 				'pedidos': full,
 				'horarios': {'insert', 'update'},
 			},
+			'admin_produccion': {'inventario': full, 'movimientos': full, 'pedidos': full},
 			'personal_prod': {
 				'movimientos': {'insert'},
 				'pedidos': {'insert', 'update'},
@@ -276,6 +288,7 @@ class Usuario(UserMixin, db.Model):
 				'incidencias': {'insert'},
 				'horarios': {'insert', 'update'},
 				'cupones': full,
+				'relevo': full,
 			},
 			'cocinero': {
 				'checklist': {'insert'},
@@ -357,6 +370,10 @@ class InventarioSede(db.Model):
 	__tablename__ = 'inventario_sedes'
 	id_sede = db.Column(db.Integer, db.ForeignKey('sedes.id_sede'), primary_key=True)
 	id_producto = db.Column(db.String(50), db.ForeignKey('productos.id_producto'), primary_key=True)
+	area = db.Column(db.String(50))
+	subarea = db.Column(db.String(80))
+	id_area_sede = db.Column(db.Integer, db.ForeignKey('areas.id_area'))
+	id_subarea_sede = db.Column(db.Integer, db.ForeignKey('subareas.id_subarea'))
 	stock_actual = db.Column(db.Float, default=0.0)
 	punto_minimo = db.Column(db.Float, default=0.0)
 	estado_stock = db.Column(db.String(20), nullable=False, default='normal')

@@ -78,6 +78,92 @@ def backfill_users(session):
     session.flush()
 
 
+def delete_worker_profile(worker_id, revision, user, *, delete_account=False):
+    """Remove one worker and its dependent profile records in one transaction."""
+    from sqlalchemy import and_, delete, select, update
+    from database import db, AgendaAuditoria, FichaTrabajador, Usuario
+    from flask import jsonify
+
+    if user.rol_nombre != 'admin_general':
+        return jsonify(error='forbidden', message='Solo Administración General puede eliminar trabajadores.'), 403
+    row = db.session.get(AgendaPersistencia, 1)
+    if not row or not row.datos_json:
+        return jsonify(error='not_found', message='Trabajador no encontrado.'), 404
+    original = row.datos_json
+    data = json.loads(original)
+    if revision != data.get('_revision', '0'):
+        return jsonify(error='conflict', message='La agenda cambió. Recarga antes de eliminar.'), 409
+    worker = next((item for item in data.get('trabajadores', []) if str(item.get('id')) == str(worker_id)), None)
+    if not worker:
+        return jsonify(error='not_found', message='Trabajador no encontrado.'), 404
+    account_id = worker.get('usuarioId')
+    if account_id and not delete_account:
+        return jsonify(error='linked_account', message='Este trabajador tiene una cuenta vinculada.'), 409
+    if account_id and str(account_id) == str(user.id_usuario):
+        return jsonify(error='self_delete', message='No puedes eliminar tu propia cuenta.'), 400
+
+    # Quita también registros de agenda que referencian la ficha eliminada.
+    data['trabajadores'] = [item for item in data['trabajadores'] if str(item.get('id')) != str(worker_id)]
+    for name, items in data.items():
+        if name == 'trabajadores' or not isinstance(items, list):
+            continue
+        data[name] = [item for item in items if not (isinstance(item, dict) and any(
+            str(item.get(key)) == str(worker_id) for key in ('trabajadorId', 'workerId', 'trabajador_id')))]
+    data['_revision'] = uuid.uuid4().hex
+    changed = db.session.execute(update(AgendaPersistencia).where(
+        AgendaPersistencia.id_agenda == 1, AgendaPersistencia.datos_json == original
+    ).values(datos_json=json.dumps(data, ensure_ascii=False), actualizado_por=user.id_usuario))
+    if changed.rowcount != 1:
+        db.session.rollback()
+        return jsonify(error='conflict', message='La agenda cambió. Recarga antes de eliminar.'), 409
+
+    ficha = worker_ficha(worker)
+    seen = set()
+
+    def purge(table, primary_values):
+        key = (table.name, tuple(primary_values))
+        if key in seen:
+            return
+        seen.add(key)
+        primary = list(table.primary_key.columns)
+        condition = and_(*(column == value for column, value in zip(primary, primary_values)))
+        record = db.session.execute(select(table).where(condition)).mappings().first()
+        if record is None:
+            return
+        for child in db.metadata.tables.values():
+            for fk in child.foreign_keys:
+                if fk.column.table is not table:
+                    continue
+                values = db.session.execute(select(*child.primary_key.columns).where(
+                    fk.parent == record[fk.column.name])).all()
+                for values_row in values:
+                    purge(child, values_row)
+        db.session.execute(delete(table).where(condition))
+
+    if ficha:
+        purge(FichaTrabajador.__table__, (ficha.id_ficha,))
+
+    if account_id and delete_account:
+        # La cuenta se elimina junto con su personal: se anulan las referencias
+        # opcionales y se purgan en cascada las que no admiten nulos.
+        usuario_table = Usuario.__table__
+        for child in db.metadata.tables.values():
+            for fk in child.foreign_keys:
+                if fk.column.table is not usuario_table:
+                    continue
+                column = child.columns[fk.parent.name]
+                if column.nullable:
+                    db.session.execute(update(child).where(column == account_id).values({column.name: None}))
+                else:
+                    for values_row in db.session.execute(select(*child.primary_key.columns).where(column == account_id)).all():
+                        purge(child, tuple(values_row))
+        db.session.execute(delete(usuario_table).where(usuario_table.c.id_usuario == account_id))
+    db.session.add(AgendaAuditoria(id_usuario=user.id_usuario, accion='eliminar', entidad='trabajador',
+                                  detalle_json=json.dumps({'id': worker_id, 'dni': worker.get('dni')}, ensure_ascii=False)))
+    db.session.commit()
+    return jsonify(ok=True, revision=data['_revision'])
+
+
 def _normalize_text(value):
     text = str(value or '').strip().lower().replace('_', ' ').replace('/', ' ')
     text = ''.join(ch for ch in unicodedata.normalize('NFKD', text) if not unicodedata.combining(ch))
@@ -1468,22 +1554,22 @@ def import_workers_upsert(file_storage, revision, user, dias_map):
         apellido = str(item.get('apellido') or '').strip()
         etiqueta_nombre = f'{nombre} {apellido}'.strip()
 
-        def add_error(motivo):
-            errores.append({'fila': row_index, 'dni': dni or '—', 'nombre': etiqueta_nombre or '—', 'motivo': motivo})
+        def add_error(motivo, columna='Fila'):
+            errores.append({'fila': row_index, 'columna': columna, 'dni': dni or '—', 'nombre': etiqueta_nombre or '—', 'motivo': motivo})
 
         if not dni:
-            add_error('DNI vacío (identificador único obligatorio).')
+            add_error('DNI vacío (identificador único obligatorio).', 'DNI')
             continue
         if dni in seen_dni:
-            add_error('DNI duplicado dentro del mismo archivo.')
+            add_error('DNI duplicado dentro del mismo archivo.', 'DNI')
             continue
         existing = existing_by_dni.get(dni)
         restricted_scope = user.rol_nombre not in SENSITIVE_ROLES
         if restricted_scope and existing is not None and str(existing.get('sedeId')) != str(user.id_sede):
-            add_error('El trabajador pertenece a otra sede. Solo puedes importar trabajadores de tu sede.')
+            add_error('El trabajador pertenece a otra sede. Solo puedes importar trabajadores de tu sede.', 'Sede actual')
             continue
         if existing is None and (not nombre or not apellido):
-            add_error('Nombre y apellido son obligatorios para crear un trabajador nuevo.')
+            add_error('Nombre y apellido son obligatorios para crear un trabajador nuevo.', 'Nombre / Apellido')
             continue
 
         row_errors = []
@@ -1492,7 +1578,7 @@ def import_workers_upsert(file_storage, revision, user, dias_map):
         if area_raw:
             area_id = areas_map.get(str(area_raw).strip())
             if area_id is None:
-                row_errors.append(f"Área inválida: '{area_raw}'.")
+                row_errors.append(('Área', f"Área inválida: '{area_raw}'."))
 
         effective_area_id = area_id if area_id is not None else (existing.get('areaId') if existing else None)
         subarea_id = None
@@ -1500,11 +1586,11 @@ def import_workers_upsert(file_storage, revision, user, dias_map):
         if subarea_raw:
             matches = subareas_by_name.get(str(subarea_raw).strip(), [])
             if not matches:
-                row_errors.append(f"Subárea / Puesto inválido: '{subarea_raw}'.")
+                row_errors.append(('Puesto/Subárea', f"Subárea / Puesto inválido: '{subarea_raw}'."))
             elif effective_area_id is not None:
                 same_area = [m for m in matches if m.get('areaId') is not None and int(m['areaId']) == int(effective_area_id)]
                 if not same_area:
-                    row_errors.append(f"La subárea / puesto '{subarea_raw}' no pertenece al área indicada.")
+                    row_errors.append(('Puesto/Subárea', f"La subárea / puesto '{subarea_raw}' no pertenece al área indicada."))
                 else:
                     subarea_id = same_area[0]['id']
             else:
@@ -1515,9 +1601,9 @@ def import_workers_upsert(file_storage, revision, user, dias_map):
         if sede_raw:
             sede_id = sedes_map.get(str(sede_raw).strip())
             if sede_id is None:
-                row_errors.append(f"Sede inválida: '{sede_raw}'.")
+                row_errors.append(('Sede actual', f"Sede inválida: '{sede_raw}'."))
             elif restricted_scope and str(sede_id) != str(user.id_sede):
-                row_errors.append(f"Solo puede importar trabajadores de su sede: '{sede_raw}' no corresponde.")
+                row_errors.append(('Sede actual', f"Solo puede importar trabajadores de su sede: '{sede_raw}' no corresponde."))
         elif restricted_scope:
             sede_id = user.id_sede
 
@@ -1526,14 +1612,14 @@ def import_workers_upsert(file_storage, revision, user, dias_map):
         if turno_raw:
             turno_id = turnos_map.get(str(turno_raw).strip())
             if turno_id is None:
-                row_errors.append(f"Turno inválido: '{turno_raw}'.")
+                row_errors.append(('Turno habitual', f"Turno inválido: '{turno_raw}'."))
 
         cargo_principal_id = None
         cargo_raw = str(item.get('cargoPrincipal') or '').strip()
         if cargo_raw:
             cargo_principal_id = cargos_map.get(str(cargo_raw).strip())
             if cargo_principal_id is None:
-                row_errors.append(f"Cargo principal inválido: '{cargo_raw}'.")
+                row_errors.append(('Cargo principal', f"Cargo principal inválido: '{cargo_raw}'."))
         elif existing is None and not cargos_list:
             cargo_principal_id = None
 
@@ -1545,7 +1631,7 @@ def import_workers_upsert(file_storage, revision, user, dias_map):
             for o_name in otros_names:
                 cid = cargos_map.get(str(o_name).strip())
                 if cid is None:
-                    row_errors.append(f"Otro cargo inválido: '{o_name}'.")
+                    row_errors.append(('Otros cargos', f"Otro cargo inválido: '{o_name}'."))
                 elif cid != cargo_principal_id and cid not in otros_cargos_ids:
                     otros_cargos_ids.append(cid)
 
@@ -1554,13 +1640,13 @@ def import_workers_upsert(file_storage, revision, user, dias_map):
         if descanso_raw and _normalize_text(descanso_raw) not in {'sin asignar', 'none', 'na'}:
             dia_descanso = dias_lookup.get(descanso_raw)
             if dia_descanso is None:
-                row_errors.append(f"Día de descanso inválido: '{descanso_raw}'.")
+                row_errors.append(('Día descanso', f"Día de descanso inválido: '{descanso_raw}'."))
 
         estado_val = None
         estado_raw = _normalize_text(item.get('estado'))
         if estado_raw:
             if estado_raw not in estados_validos:
-                row_errors.append(f"Estado inválido: '{item.get('estado')}'. Usa Activo, Cesado, Vacaciones o Inactivo.")
+                row_errors.append(('Estado', f"Estado inválido: '{item.get('estado')}'. Usa Activo, Cesado, Vacaciones o Inactivo."))
             else:
                 estado_val = estado_raw
 
@@ -1570,15 +1656,19 @@ def import_workers_upsert(file_storage, revision, user, dias_map):
             try:
                 jornada_num = float(jornada_raw) if isinstance(jornada_raw, (int, float)) else float(str(jornada_raw).strip().replace(',', '.'))
             except (TypeError, ValueError):
-                row_errors.append(f"Jornada semanal inválida: '{jornada_raw}'.")
+                row_errors.append(('Jornada semanal', f"Jornada semanal inválida: '{jornada_raw}'."))
             else:
                 if 0 < jornada_num <= 168:
                     jornada_val = int(jornada_num) if jornada_num.is_integer() else jornada_num
                 else:
-                    row_errors.append(f"Jornada semanal inválida: '{jornada_raw}'. Usa horas entre 1 y 168.")
+                    row_errors.append(('Jornada semanal', f"Jornada semanal inválida: '{jornada_raw}'. Usa horas entre 1 y 168."))
 
         if row_errors:
-            add_error(' '.join(row_errors))
+            columnas = []
+            for columna, _ in row_errors:
+                if columna not in columnas:
+                    columnas.append(columna)
+            add_error(' '.join(motivo for _, motivo in row_errors), ' · '.join(columnas))
             continue
 
         seen_dni.add(dni)
@@ -1784,18 +1874,18 @@ def import_confidential_workers(file_storage, revision, user):
         if dni.endswith('.0') and dni[:-2].isdigit():
             dni = dni[:-2]
 
-        def add_error(motivo):
-            errores.append({'fila': row_index, 'dni': dni or '—', 'nombre': '—', 'motivo': motivo})
+        def add_error(motivo, columna='Fila'):
+            errores.append({'fila': row_index, 'columna': columna, 'dni': dni or '—', 'nombre': '—', 'motivo': motivo})
 
         if not dni:
-            add_error('DNI vacío (identificador único obligatorio).')
+            add_error('DNI vacío (identificador único obligatorio).', 'DNI')
             continue
         if dni in seen_dni:
-            add_error('DNI duplicado dentro del mismo archivo.')
+            add_error('DNI duplicado dentro del mismo archivo.', 'DNI')
             continue
         worker = by_dni.get(dni)
         if worker is None:
-            add_error(f"DNI no registrado en trabajadores: '{dni}'. La importación confidencial no crea fichas.")
+            add_error(f"DNI no registrado en trabajadores: '{dni}'. La importación confidencial no crea fichas.", 'DNI')
             continue
         updates = {}
         for field in SENSITIVE_WORKER_FIELDS:

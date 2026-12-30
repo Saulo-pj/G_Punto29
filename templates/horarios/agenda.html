@@ -291,10 +291,10 @@
 </style>
 
 <!-- CSS PRINCIPAL -->
-    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/style.css') }}?v=20261228-asistencia-v1">
+    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/style.css') }}?v=20261229-sync-v1">
     <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/calendario.css') }}?v=20261227-ui-v6">
     <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/responsive.css') }}?v=20261228-asistencia-v1">
-    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/dialogos.css') }}?v=20261228-personal-foto-v1">
+    <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/dialogos.css') }}?v=20261231-import-v1">
 
     <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/agenda-matriz.css') }}?v=20261228-turnos-v1">
     <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/fechas-especiales.css') }}?v=20261227-ui-v13">
@@ -308,7 +308,7 @@
     >
     <script src="{{ url_for('horarios_asset', filename='data/datos.js') }}"></script>
 
-<script src="{{ url_for('horarios_asset', filename='js/dialogos.js') }}?v=20261227-personal-v2"></script>
+<script src="{{ url_for('horarios_asset', filename='js/dialogos.js') }}?v=20261231-import-v1"></script>
 <script src="{{ url_for('horarios_asset', filename='js/storage.js') }}?v=20261228-turnos-v1"></script>
 
 <script src="{{ url_for('horarios_asset', filename='js/trabajadores.js') }}?v=20261227-ui-v6"></script>
@@ -326,9 +326,9 @@
 <script src="{{ url_for('static', filename='js/role-cargo-modal.js') }}"></script>
 <script src="{{ url_for('horarios_asset', filename='js/custom-select.js') }}?v=20261227-ui-v13"></script>
 <script src="{{ url_for('horarios_asset', filename='js/fechas-especiales.js') }}?v=20261227-ui-v13"></script>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/horarios-asignaciones.css') }}?v=20261228-asignaciones-v3">
-<script src="{{ url_for('static', filename='js/horarios-asignaciones.js') }}?v=20261228-asignaciones-v3"></script>
-<script src="{{ url_for('horarios_asset', filename='js/app.js') }}"?v=20261228-dashboard-v2"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/horarios-asignaciones.css') }}?v=20261229-sync-v1">
+<script src="{{ url_for('static', filename='js/horarios-asignaciones.js') }}?v=20261229-sync-v1"></script>
+<script src="{{ url_for('horarios_asset', filename='js/app.js') }}?v=20261231-import-v1"></script>
 <script src="{{ url_for('horarios_asset', filename='js/agenda-matriz.js') }}?v=20261228-turnos-v1"></script>
 <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/personal-perfil.css') }}?v=20261228-personal-foto-v2">
 <link rel="stylesheet" href="{{ url_for('horarios_asset', filename='css/solicitudes.css') }}?v=20261228-solicitudes-v3">
@@ -1135,6 +1135,10 @@
                     </div>
 
                     <div class="workers-header-actions">
+                        <button class="btn btn-secondary horarios-toolbar-btn admin-general-only" type="button" id="btnEditWorkers" aria-pressed="false" title="Activar edición de trabajadores">
+                            <i class="fa-solid fa-pen"></i>
+                            <span>Editar general</span>
+                        </button>
                         <button
                             class="btn btn-primary"
                             id="btnAddWorker"

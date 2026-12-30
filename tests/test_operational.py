@@ -154,11 +154,11 @@ class OperationalRegression(unittest.TestCase):
             db.session.get(ChecklistPedido, 1).id_sede = 1
             db.session.get(ChecklistPedido, 1).estado_general = 'Pendiente'
             db.session.commit()
-        self.assertEqual(self.chef.get('/checklist?pedido_id=1').status_code, 404)
+        self.assertEqual(self.chef.get('/checklist?pedido_id=1').status_code, 403)
         response = self.post(self.chef, '/checklist?pedido_id=1', {
             'action': 'qty_set', 'id_detalle': '1', 'cantidad_pedida': '10',
         })
-        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.status_code, 403)
 
     def test_dispatch_invalid_batch_rolls_back_all_lines_inventory_and_receipt(self):
         self.prepare_dispatch()
@@ -333,7 +333,7 @@ class OperationalRegression(unittest.TestCase):
 
         expected = {'P1': (7, 3), 'P3': (3, 1), 'P4': (4, 1), 'P5': (5, 1)}
         with template_rendered.connected_to(capture, self.app):
-            for client in (self.chef, self.client('sala'), self.warehouse):
+            for client in (self.warehouse,):
                 for url, key in (('/pedidos?sede=2&pedido_id=1', 'selected_items'),
                                  ('/pedidos/1/imprimir?formato=A4', 'items'),
                                  ('/pedidos/1/imprimir?formato=80mm', 'items')):
@@ -344,7 +344,8 @@ class OperationalRegression(unittest.TestCase):
                     for name in ('Arroz', 'Producto Salón', 'Producto Barra', 'Producto Oficina'):
                         self.assertIn(name, response.get_data(as_text=True))
         self.assertEqual(self.chef.get('/pedidos?pedido_id=2').status_code, 403)
-        self.assertEqual(self.chef.get('/pedidos/2/imprimir').status_code, 302)
+        self.assertEqual(self.chef.get('/pedidos/2/imprimir').status_code, 403)
+        self.assertEqual(self.client('sala').get('/pedidos?sede=2&pedido_id=1').status_code, 403)
 
     def test_conflicting_quantity_stops_sync_without_receipt(self):
         data = dict(action='qty_set', id_detalle='1', pedido_id='1', cantidad_pedida='7', expected_qty='5')
@@ -375,7 +376,7 @@ class OperationalRegression(unittest.TestCase):
             'fields': {'action': 'qty_set', 'id_detalle': '1', 'cantidad_pedida': '3'},
         }]}, headers={'X-CSRFToken': 'token'}).json['applied'], [])
         historical = self.post(self.chef, '/checklist?fecha=2026-10-14', {'action': 'send_list'})
-        self.assertEqual(historical.status_code, 409)
+        self.assertEqual(historical.status_code, 403)
 
     @patch('app._get_operation_date', return_value=datetime(2026, 10, 15, 12))
     def test_csrf_is_required_for_upload_and_session_refresh(self, _):
@@ -391,8 +392,9 @@ class OperationalRegression(unittest.TestCase):
 
     def test_inventory_rows_are_scoped_and_catalog_keeps_site_stock(self):
         inventory_page = self.general.get('/inventario').get_data(as_text=True)
-        self.assertIn('class="p29-download-button"', inventory_page)
-        self.assertIn('class="p29-upload-picker"', inventory_page)
+        self.assertIn('title="Descargar plantilla .xlsx"', inventory_page)
+        self.assertIn('id="btn-open-inv-import"', inventory_page)
+        self.assertIn('/inventario/export', inventory_page)
         from app import _inventory_query_for_user, _get_checklist_catalog
         with self.app.test_request_context('/inventario'):
             user = db.session.get(Usuario,'warehouse')
@@ -403,7 +405,8 @@ class OperationalRegression(unittest.TestCase):
         with self.app.app_context():
             self.assertEqual(db.session.get(Producto,'P1').nombre_producto,'Arroz integral')
             self.assertEqual(db.session.get(InventarioSede,(2,'P1')).stock_actual,3)
-            self.assertIsNotNone(db.session.get(InventarioSede,(2,'P2')))
+            self.assertIsNotNone(db.session.get(InventarioSede,(1,'P2')))
+            self.assertIsNone(db.session.get(InventarioSede,(2,'P2')))
 
     def test_inventory_subarea_filter_lists_all_then_only_selected_area_links(self):
         from database import Area, Subarea

@@ -96,14 +96,14 @@ function abrirResumenImportacionHorarios(resultado = {}) {
     dialogo.setAttribute('aria-labelledby', 'importSummaryTitle');
     const filasError = errores.map(err => {
         const tr = document.createElement('tr');
-        [err.fila ?? '—', err.dni || '—', err.nombre || '—', err.motivo || 'Error de validación'].forEach(valor => {
+        [err.fila ?? '—', err.columna || '—', err.dni || '—', err.nombre || '—', err.motivo || 'Error de validación'].forEach(valor => {
             const td = document.createElement('td');
             td.textContent = String(valor);
             tr.append(td);
         });
         return tr;
     });
-    dialogo.innerHTML = `<form method="dialog"><header><i class="fa-solid fa-file-excel" aria-hidden="true"></i><h2 id="importSummaryTitle">Resumen de importación</h2></header><div class="horarios-dialog-body"><p>El archivo fue procesado usando el <strong>DNI</strong> como identificador único.</p><div class="import-summary-grid"><div class="import-summary-stat created"><strong>${creados}</strong><span>Creados</span></div><div class="import-summary-stat updated"><strong>${actualizados}</strong><span>Actualizados</span></div><div class="import-summary-stat errors"><strong>${errores.length}</strong><span>Errores</span></div></div>${errores.length ? '<div class="import-errors-list"><table><thead><tr><th>Fila</th><th>DNI</th><th>Trabajador</th><th>Motivo</th></tr></thead><tbody></tbody></table></div>' : '<p class="horarios-tolerance-badge" style="border-color:#86efac;background:#ecfdf5;color:#166534;">Todas las filas válidas se procesaron sin errores.</p>'}</div><footer><button type="submit" class="btn btn-primary" data-close>Entendido</button></footer></form>`;
+    dialogo.innerHTML = `<form method="dialog"><header><i class="fa-solid fa-file-excel" aria-hidden="true"></i><h2 id="importSummaryTitle">Resumen de importación</h2></header><div class="horarios-dialog-body"><p>El archivo fue procesado usando el <strong>DNI</strong> como identificador único.</p><div class="import-summary-grid"><div class="import-summary-stat created"><strong>${creados}</strong><span>Creados</span></div><div class="import-summary-stat updated"><strong>${actualizados}</strong><span>Actualizados</span></div><div class="import-summary-stat errors"><strong>${errores.length}</strong><span>Errores</span></div></div>${errores.length ? '<div class="import-errors-list"><table><thead><tr><th>Fila</th><th>Columna</th><th>DNI</th><th>Trabajador</th><th>Motivo</th></tr></thead><tbody></tbody></table></div>' : '<p class="horarios-tolerance-badge" style="border-color:#86efac;background:#ecfdf5;color:#166534;">Todas las filas válidas se procesaron sin errores.</p>'}</div><footer><button type="submit" class="btn btn-primary" data-close>Entendido</button></footer></form>`;
     if (filasError.length) {
         const tbody = dialogo.querySelector('tbody');
         filasError.forEach(tr => tbody.append(tr));

@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{% block title %}Relevo Día → Noche{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/relevo.css', v='20261231-legible-1') }}&ui=20261231-legible-1">
+{% endblock %}
+{% block content %}
+<section id="relevo-module" data-sede="{{ target_sede }}" data-entrega="{{ target_entrega }}" aria-label="Relevo Día a Noche">
+  <header class="rv-header">
+    <div class="rv-heading">
+      <p class="rv-eyebrow">Pedidos · Cierre de turno</p>
+      <h1><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-relevo"></use></svg> Relevo Día → Noche</h1>
+    </div>
+    <div class="rv-controls">
+      <label class="rv-field"><span>Sede</span>
+        <select id="rv-sede" aria-label="Sede">
+          {% for s in sedes %}<option value="{{ s.id }}"{% if s.id == target_sede %} selected{% endif %}>{{ s.nombre }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="rv-field"><span>Entrega</span>
+        <input id="rv-fecha" type="date" value="{{ target_entrega }}" aria-label="Fecha de entrega">
+      </label>
+      <span id="rv-perfil" class="rv-badge rv-badge-perfil" aria-live="polite"></span>
+      <span id="rv-window" class="rv-badge rv-badge-window" aria-live="polite"></span>
+      <span class="rv-toolbar-spacer"></span>
+      <button type="button" id="rv-refresh" class="rv-btn rv-btn-ghost" title="Actualizar">
+        <svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-refresh"></use></svg>Actualizar
+      </button>
+    </div>
+  </header>
+
+  <div class="rv-hint">
+    <strong>Objetivo Noche</strong> = Stock Par del perfil del día ({{ 'Normal, Feriado, Rush o Especial' }}).
+    Escribe el <strong>Stock Real a las 3:30 PM</strong> y el sistema calcula el envío ajustado:
+    <code>Envío Ajustado = max(0, Objetivo Noche − Stock Real)</code>.
+  </div>
+
+  <div class="rv-scroll">
+    <table class="rv-table">
+      <thead>
+        <tr>
+          <th class="rv-c-insumo">INSUMO / ID</th>
+          <th class="rv-c-num">OBJETIVO NOCHE <small>(Stock Par)</small></th>
+          <th class="rv-c-num">PEDIDO PRELIMINAR</th>
+          <th class="rv-c-stock">STOCK REAL <small>(3:30 PM)</small></th>
+          <th class="rv-c-num">ENVÍO AJUSTADO</th>
+          <th class="rv-c-impacto">IMPACTO</th>
+        </tr>
+      </thead>
+      <tbody id="rv-rows"></tbody>
+    </table>
+  </div>
+
+  <footer class="rv-footer">
+    <div class="rv-summary" id="rv-summary" role="status" aria-live="polite"></div>
+    <div class="rv-actions">
+      <button type="button" id="rv-save" class="rv-btn rv-btn-primary" disabled>
+        <svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-save"></use></svg>Guardar ajuste
+      </button>
+    </div>
+  </footer>
+  <p id="rv-status" class="rv-status" role="status" aria-live="polite"></p>
+</section>
+<script defer src="{{ url_for('static', filename='js/relevo.js', v='20261231-relevo-1') }}&ui=20261231-relevo-1"></script>
+{% endblock %}

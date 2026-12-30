@@ -80,6 +80,44 @@ function agendaEsAdminGeneral() {
     return (window.AGENDA_SCOPE || {}).role === "admin_general";
 }
 
+let edicionGeneralTrabajadores = false;
+
+function alternarEdicionGeneralTrabajadores() {
+    if (!agendaEsAdminGeneral()) return;
+    edicionGeneralTrabajadores = !edicionGeneralTrabajadores;
+    const boton = document.querySelector('#btnEditWorkers');
+    boton?.setAttribute('aria-pressed', String(edicionGeneralTrabajadores));
+    if (boton) boton.querySelector('span').textContent = edicionGeneralTrabajadores ? 'Terminar edición' : 'Editar general';
+    document.querySelector('#section-trabajadores')?.classList.toggle('workers-editing', edicionGeneralTrabajadores);
+    renderizarTrabajadores();
+}
+
+async function eliminarTrabajadorDefinitivamente(id) {
+    if (!edicionGeneralTrabajadores || !agendaEsAdminGeneral()) return;
+    const trabajador = obtenerTrabajador(id);
+    if (!trabajador) return;
+    const nombre = nombreCompleto(trabajador);
+    const mensaje = trabajador.usuarioId
+        ? `¿Estás seguro de eliminar a "${nombre}"? Se borrará su perfil de personal y también su cuenta de acceso. Esta acción no se puede deshacer.`
+        : `¿Estás seguro de eliminar a "${nombre}"? Se borrará su perfil de personal. Esta acción no se puede deshacer.`;
+    if (!await confirmarAccionHorarios(mensaje)) return;
+    try {
+        const respuesta = await fetch(`/api/horarios/trabajadores/${id}`, {
+            method: 'DELETE', credentials: 'same-origin',
+            headers: {'X-CSRFToken': window.CSRF_TOKEN || '' , 'Content-Type': 'application/json'},
+            body: JSON.stringify({revision: agendaRevision, delete_account: true})
+        });
+        const resultado = await respuesta.json().catch(() => ({}));
+        if (!respuesta.ok) throw new Error(resultado.message || 'No se pudo eliminar al trabajador.');
+        if (resultado.revision) agendaRevision = resultado.revision;
+        await sincronizarAgendaConServidor();
+        renderizarTrabajadores();
+        mostrarNotificacionHorarios(`${nombre} eliminado.`, 'success');
+    } catch (error) {
+        mostrarErrorHorarios(error.message || 'No se pudo eliminar al trabajador.');
+    }
+}
+
 function agendaPuedeGestionarTurnos() {
     const role = (window.AGENDA_SCOPE || {}).role;
     if (["admin_general", "rrhh"].includes(role)) return true;
@@ -529,6 +567,7 @@ function inicializarBotones() {
         });
     });
     document.querySelector("#btnWorkerTemplate")?.addEventListener("click", elegirMoldeTrabajadores);
+    document.querySelector("#btnEditWorkers")?.addEventListener("click", alternarEdicionGeneralTrabajadores);
     document.querySelector("#btnImportWorkers")?.addEventListener("click", () => document.querySelector("#workerImportFile")?.click());
     document.querySelector("#workerImportFile")?.addEventListener("change", importarTrabajadoresExcel);
     document.querySelector("#btnExportWorkers")?.addEventListener("click", exportarTrabajadoresExcel);
@@ -924,7 +963,7 @@ function renderizarTrabajadores() {
                 <td><span class="table-chip chip-descanso ${descanso.vacio ? "chip-descanso-empty" : ""}">${escaparHTML(descanso.texto)}</span></td>
                 <td>${renderizarBadgeEstadoTrabajador(trabajador.estado)}</td>
                 <td>
-                    <div class="table-actions-group">
+                    <div class="table-actions-group" ${edicionGeneralTrabajadores ? '' : 'hidden'}>
                         <button
                             class="table-action"
                             type="button"
@@ -934,6 +973,7 @@ function renderizarTrabajadores() {
                         >
                             <i class="fa-solid fa-pen"></i>
                         </button>
+                        ${agendaEsAdminGeneral() ? `<button class="table-action danger" type="button" title="Eliminar trabajador" aria-label="Eliminar trabajador" onclick="eliminarTrabajadorDefinitivamente(${trabajador.id})"><i class="fa-solid fa-trash"></i></button>` : ''}
                     </div>
                 </td>
             </tr>
@@ -3638,6 +3678,7 @@ function cargarOpcionesTrabajador(trabajador = null) {
 }
 
 async function abrirEditarTrabajador(id) {
+    if (!edicionGeneralTrabajadores) return;
     const trabajador = obtenerTrabajador(id);
     if (!trabajador) return;
     if (!agendaPuedeGestionarDatosSensibles() && !agendaPuedeGestionarDatosEsenciales()) {
@@ -3822,6 +3863,27 @@ async function abrirDatosConfidencialesTrabajadores() {
     });
 }
 
+async function enviarImportacionHorariosExcel(url, form, mensajePorDefecto) {
+    const response = await fetch(url, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+        body: form
+    });
+    const tipo = response.headers.get("content-type") || "";
+    if (!tipo.includes("application/json")) {
+        if (response.redirected || [401, 403, 419].includes(response.status)) {
+            throw new Error("Tu sesión o el token de seguridad expiró. Recarga la página e inténtalo nuevamente.");
+        }
+        throw new Error(mensajePorDefecto);
+    }
+    const resultado = await response.json().catch(() => ({}));
+    if (!response.ok || !resultado.ok) {
+        throw new Error(resultado.message || resultado.error || mensajePorDefecto);
+    }
+    return resultado;
+}
+
 function importarDatosConfidencialesExcel(event) {
     const archivo = event.target.files?.[0];
     if (!archivo) return;
@@ -3830,14 +3892,7 @@ function importarDatosConfidencialesExcel(event) {
     form.append("revision", agendaRevision);
     form.append("csrf_token", document.querySelector('meta[name="csrf-token"]')?.content || window.CSRF_TOKEN || "");
     event.target.value = "";
-    fetch("/api/horarios/importar-confidenciales", { method: "POST", credentials: "same-origin", body: form })
-        .then(async response => {
-            const resultado = await response.json();
-            if (!response.ok || !resultado.ok) {
-                throw new Error(resultado.message || resultado.error || "No se pudo importar el Excel confidencial.");
-            }
-            return resultado;
-        })
+    enviarImportacionHorariosExcel("/api/horarios/importar-confidenciales", form, "No se pudo importar el Excel confidencial.")
         .then(async resultado => {
             if (resultado.revision) agendaRevision = resultado.revision;
             if (typeof abrirResumenImportacionHorarios === "function") await abrirResumenImportacionHorarios(resultado);
@@ -3936,7 +3991,7 @@ function abrirFormularioGestion(tipo, id = null) {
     const areaOptions = obtenerColeccion("areas").map(area => `<option value="${area.id}" ${existente?.areaId === area.id ? "selected" : ""}>${escaparHTML(area.nombre)}</option>`).join("");
     const subareaOptions = obtenerColeccion("subareas").map(subarea => `<option value="${subarea.id}" ${existente?.subareaId === subarea.id ? "selected" : ""}>${escaparHTML(subarea.nombre)}</option>`).join("");
     const subareaAreaOptions = obtenerColeccion("areas").map(area => `<option value="${area.id}" ${existente?.areaId === area.id ? "selected" : ""}>${escaparHTML(area.nombre)}</option>`).join("");
-    const contenido = tipo === "sede" ? `<label>Nombre<input name="nombre" required value="${escaparHTML(existente?.nombre || "")}"></label><label>Dirección<input name="direccion" value="${escaparHTML(existente?.direccion || "")}"></label><label>Mesas<input name="mesas" type="number" min="0" value="${escaparHTML(existente?.mesas || 0)}"></label>` : tipo === "turno" ? `<label>Nombre<input name="nombre" required value="${escaparHTML(existente?.nombre || "")}"></label><label>Hora de entrada<input name="horaInicio" type="time" required value="${escaparHTML(existente?.horaInicio || "")}"></label><label>Hora de salida<input name="horaFin" type="time" required value="${escaparHTML(existente?.horaFin || "")}"></label><label>Tolerancia (minutos)<input name="toleranciaMinutos" type="number" min="0" value="${escaparHTML(existente?.toleranciaMinutos || 10)}"></label>` : `<label>Nombre<input name="nombre" required value="${escaparHTML(existente?.nombre || "")}"></label>${tipo === "cargo" ? `<label>Área<select name="areaId" required><option value="">Seleccionar área</option>${areaOptions}</select></label><label>Subárea<select name="subareaId" required><option value="">Seleccionar subárea</option>${subareaOptions}</select></label>` : tipo === "subarea" ? `<label>Área<select name="areaId" required><option value="">Seleccionar área</option>${subareaAreaOptions}</select></label><label>Estado<select name="estado"><option value="activo" ${existente?.estado !== "inactivo" ? "selected" : ""}>Activa</option><option value="inactivo" ${existente?.estado === "inactivo" ? "selected" : ""}>Inactiva</option></select></label>` : tipo === "area" ? `<label>Estado<select name="estado"><option value="activo" ${existente?.estado !== "inactivo" ? "selected" : ""}>Activa</option><option value="inactivo" ${existente?.estado === "inactivo" ? "selected" : ""}>Inactiva</option></select></label>` : ""}`;
+    const contenido = tipo === "sede" ? `<label>Nombre<input name="nombre" required value="${escaparHTML(existente?.nombre || "")}"></label><label>Dirección<input name="direccion" value="${escaparHTML(existente?.direccion || "")}"></label><label>Mesas<input name="mesas" type="number" min="0" value="${escaparHTML(existente?.mesas || 0)}"></label>` : tipo === "turno" ? `<label>Nombre<input name="nombre" required value="${escaparHTML(existente?.nombre || "")}"></label><label>Hora de entrada<input name="horaInicio" type="time" required value="${escaparHTML(existente?.horaInicio || "")}"></label><label>Hora de salida<input name="horaFin" type="time" required value="${escaparHTML(existente?.horaFin || "")}"></label><label>Tolerancia (minutos)<input name="toleranciaMinutos" type="number" min="0" value="${escaparHTML(existente?.toleranciaMinutos || 10)}"></label>` : `<label>Nombre<input name="nombre" required value="${escaparHTML(existente?.nombre || "")}"></label>${tipo === "cargo" ? `<label>Área<select name="areaId" required><option value="">Seleccionar área</option>${areaOptions}</select></label><label>Subárea<select name="subareaId" required><option value="">Seleccionar subárea</option>${subareaOptions}</select></label>` : tipo === "subarea" ? `<label>Área<select name="areaId" required><option value="">Seleccionar área</option>${subareaAreaOptions}</select></label><label>Tipo de uso<select name="tipoSubarea"><option value="puesto" ${(existente?.tipoSubarea || "puesto") === "puesto" ? "selected" : ""}>Puesto / Cargo (Personal y Horarios)</option><option value="ambos" ${existente?.tipoSubarea === "ambos" ? "selected" : ""}>Ambos (Inventario y Personal)</option><option value="fisica" ${existente?.tipoSubarea === "fisica" ? "selected" : ""}>Ubicación física (solo Inventario)</option></select></label><label>Estado<select name="estado"><option value="activo" ${existente?.estado !== "inactivo" ? "selected" : ""}>Activa</option><option value="inactivo" ${existente?.estado === "inactivo" ? "selected" : ""}>Inactiva</option></select></label>` : tipo === "area" ? `<label>Estado<select name="estado"><option value="activo" ${existente?.estado !== "inactivo" ? "selected" : ""}>Activa</option><option value="inactivo" ${existente?.estado === "inactivo" ? "selected" : ""}>Inactiva</option></select></label>` : ""}`;
     modal.innerHTML = `<div class="modal"><div class="modal-header"><div><h2>${existente ? "Editar" : "Nuevo"} ${etiquetas[tipo]}</h2><p>Los cambios se sincronizan con el servidor.</p></div><button type="button" class="modal-close" data-management-close><i class="fa-solid fa-xmark"></i></button></div><form class="management-form"><div class="modal-body">${contenido}</div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-management-close>Cancelar</button><button type="submit" class="btn btn-primary">Guardar</button></div></form></div>`;
     modal.classList.add("active");
     modal.querySelectorAll("[data-management-close]").forEach(button => button.addEventListener("click", () => modal.classList.remove("active")));
@@ -3947,7 +4002,7 @@ function abrirFormularioGestion(tipo, id = null) {
         if (tipo === "turno") existente ? editarTurno(id, { ...datos, toleranciaMinutos: Number(datos.toleranciaMinutos || 0) }) : agregarTurno(datos);
         if (tipo === "cargo") guardarCatalogo("cargos", existente, id, { nombre: datos.nombre, areaId: Number(datos.areaId) || null, subareaId: Number(datos.subareaId) || null, roleId: existente?.roleId, estado: existente?.estado || "activo" });
         if (tipo === "area") guardarCatalogo("areas", existente, id, { nombre: datos.nombre, estado: datos.estado || "activo" });
-        if (tipo === "subarea") guardarCatalogo("subareas", existente, id, { nombre: datos.nombre, areaId: Number(datos.areaId) || null, estado: datos.estado || "activo" });
+        if (tipo === "subarea") guardarCatalogo("subareas", existente, id, { nombre: datos.nombre, areaId: Number(datos.areaId) || null, tipoSubarea: datos.tipoSubarea || "puesto", estado: datos.estado || "activo" });
         try { await confirmarGuardadoAgenda(); } catch(error) { mostrarNotificacionHorarios(error.message, 'error'); return; }
         mostrarNotificacionHorarios(tipo === "subarea" ? "Puesto actualizado correctamente." : tipo === "area" ? "Área actualizada correctamente." : "Cambios guardados correctamente.", 'success');
         const savedPanel = tipo === "subarea" ? document.querySelector("#subareasManagementPanel") : tipo === "area" ? document.querySelector("#areasManagementPanel") : null;
@@ -3997,9 +4052,9 @@ async function abrirConfiguracionAsignaciones(button) {
                     document.head.append(element);
                 });
                 await Promise.all([
-                    load('link', 'href', '/static/css/horarios-asignaciones.css?v=20261228-asignaciones-v3'),
-                    typeof abrirAsignacionesHorarios === 'function' && window.P29AssignmentVersion === '20261228-asignaciones-v3' ? Promise.resolve() :
-                        load('script', 'src', '/static/js/horarios-asignaciones.js?v=20261228-asignaciones-v3')
+                    load('link', 'href', '/static/css/horarios-asignaciones.css?v=20261229-sync-v1'),
+                    typeof abrirAsignacionesHorarios === 'function' && window.P29AssignmentVersion === '20261229-sync-v1' ? Promise.resolve() :
+                        load('script', 'src', '/static/js/horarios-asignaciones.js?v=20261229-sync-v1')
                 ]);
             })();
         }
@@ -4047,7 +4102,9 @@ function renderizarCatalogoCargosAreas() {
     areasPanel.querySelectorAll("[data-delete-area]").forEach(button => button.addEventListener("click", () => eliminarCatalogo("areas", button.dataset.deleteArea)));
     let subareasPanel = document.querySelector("#subareasManagementPanel");
     if (!subareasPanel) { subareasPanel = document.createElement("div"); subareasPanel.id = "subareasManagementPanel"; subareasPanel.className = "table-card catalog-subareas-panel"; grid?.appendChild(subareasPanel); }
-    subareasPanel.innerHTML = `<div class="card-header"><div><h3><i class="fa-solid fa-sitemap"></i>Puestos / Subáreas</h3><span>Catálogo maestro reutilizable</span></div>${agendaEsAdminGeneral() ? `<button class="btn btn-secondary btn-small" type="button" id="btnAddSubarea"><i class="fa-solid fa-plus"></i> Agregar</button>` : ""}</div><div class="catalog-area-list">${obtenerColeccion("subareas").map(subarea => `<div><span><strong>${escaparHTML(formatearNombreCatalogo(subarea.nombre))}</strong><small>${escaparHTML(formatearNombreCatalogo(obtenerColeccion("areas").find(area => Number(area.id) === Number(subarea.areaId))?.nombre))}</small></span><span class="status-badge ${subarea.estado === "activo" ? "active" : "inactive"}"><i class="fa-solid ${subarea.estado === "activo" ? "fa-circle-check" : "fa-circle-minus"}"></i>${subarea.estado === "activo" ? "Activa" : "Inactiva"}</span>${agendaEsAdminGeneral() ? `<button class="table-action" type="button" data-edit-subarea="${subarea.id}" title="Editar puesto" aria-label="Editar puesto"><i class="fa-solid fa-pen"></i></button>` : ""}</div>`).join("")}</div>`;
+    const subareasPuestos = obtenerColeccion("subareas").filter(subarea => (subarea.tipoSubarea || "ambos") !== "fisica");
+    const etiquetaTipoSubarea = tipo => tipo === "fisica" ? "Física" : (tipo === "puesto" ? "Puesto" : "Ambos");
+    subareasPanel.innerHTML = `<div class="card-header"><div><h3><i class="fa-solid fa-sitemap"></i>Puestos / Subáreas</h3><span>Solo tipo Puesto / Ambos (las físicas se administran en Inventario y Permisos)</span></div>${agendaEsAdminGeneral() ? `<button class="btn btn-secondary btn-small" type="button" id="btnAddSubarea"><i class="fa-solid fa-plus"></i> Agregar</button>` : ""}</div><div class="catalog-area-list">${subareasPuestos.map(subarea => { const tipoSub = subarea.tipoSubarea || "ambos"; return `<div><span><strong>${escaparHTML(formatearNombreCatalogo(subarea.nombre))}</strong><small>${escaparHTML(formatearNombreCatalogo(obtenerColeccion("areas").find(area => Number(area.id) === Number(subarea.areaId))?.nombre))}</small><span class="subarea-type-chip is-${escaparHTML(tipoSub)}">${etiquetaTipoSubarea(tipoSub)}</span></span><span class="status-badge ${subarea.estado === "activo" ? "active" : "inactive"}"><i class="fa-solid ${subarea.estado === "activo" ? "fa-circle-check" : "fa-circle-minus"}"></i>${subarea.estado === "activo" ? "Activa" : "Inactiva"}</span>${agendaEsAdminGeneral() ? `<button class="table-action" type="button" data-edit-subarea="${subarea.id}" title="Editar puesto" aria-label="Editar puesto"><i class="fa-solid fa-pen"></i></button>` : ""}</div>`; }).join("")}</div>`;
     subareasPanel.querySelector("#btnAddSubarea")?.addEventListener("click", () => abrirFormularioGestion("subarea"));
     subareasPanel.querySelectorAll("[data-edit-subarea]").forEach(button => button.addEventListener("click", () => abrirFormularioGestion("subarea", button.dataset.editSubarea)));
     let assignmentsPanel = document.querySelector("#assignmentCatalogPanel");
@@ -4311,14 +4368,7 @@ function importarTrabajadoresExcel(event) {
     form.append("revision", agendaRevision);
     form.append("csrf_token", document.querySelector('meta[name="csrf-token"]')?.content || window.CSRF_TOKEN || "");
     event.target.value = "";
-    fetch("/api/horarios/importar-trabajadores", { method: "POST", credentials: "same-origin", body: form })
-        .then(async response => {
-            const resultado = await response.json();
-            if (!response.ok || !resultado.ok) {
-                throw new Error(resultado.message || resultado.error || "No se pudo importar.");
-            }
-            return resultado;
-        })
+    enviarImportacionHorariosExcel("/api/horarios/importar-trabajadores", form, "No se pudo importar.")
         .then(async resultado => {
             if (resultado.revision) agendaRevision = resultado.revision;
             if (typeof cargarCatalogosHorarios === "function" && typeof sincronizarAgendaConServidor === "function") {

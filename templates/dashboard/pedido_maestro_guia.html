@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Guía de despacho #{{ pedido.id }}</title>
+  <style>
+    @page { size: {{ '80mm auto' if formato == '80mm' else 'A4' }}; margin: {{ '4mm' if formato == '80mm' else '12mm' }}; }
+    * { box-sizing: border-box; }
+    body { max-width: {{ '72mm' if formato == '80mm' else '190mm' }}; margin: 0 auto; color: #111; font: 700 {{ '12px' if formato == '80mm' else '13px' }}/1.35 Arial, sans-serif; }
+    h1 { margin: 0 0 6px; font-size: {{ '18px' if formato == '80mm' else '22px' }}; }
+    .meta { padding: 0 0 8px; border-bottom: 2px solid #111; line-height: 1.5; }
+    .category { margin: 12px 0 2px; padding: 4px 0; border-top: 2px solid #111; border-bottom: 1px solid #111; font-size: 13px; text-transform: uppercase; break-after: avoid; }
+    .item { display: grid; grid-template-columns: 17px minmax(0,1fr) auto; gap: 7px; padding: 7px 0; border-bottom: 1px dashed #555; break-inside: avoid; }
+    .box { display: inline-block; width: 15px; height: 15px; border: 2px solid #111; margin-top: 2px; }
+    .name { font-size: 12px; overflow-wrap: anywhere; }
+    .detail { display: block; font-size: 11px; font-weight: 700; overflow-wrap: anywhere; }
+    .quantity { white-space: nowrap; font-size: 14px; }
+    .sign { margin-top: 28px; padding-top: 5px; border-top: 1px solid #111; }
+    button { margin: 16px 0; padding: 8px 16px; font: inherit; }
+    @media print { button { display: none; } }
+  </style>
+</head>
+<body>
+  <h1>PUNTO 29 - Guía #{{ pedido.id }}</h1>
+  <div class="meta">Sede: {{ pedido.sede_nombre }}<br>Turno: {{ 'Día' if pedido.turno == 'dia' else 'Noche' }}<br>Entrega: {{ pedido.entrega }}<br>Estado: {{ pedido.estado }}</div>
+  {% for category, rows in categories.items() %}
+    <h2 class="category">{{ category }}</h2>
+    {% for row in rows %}
+      <div class="item">
+        <span class="box" aria-label="Casilla para marcar"></span>
+        <div><span class="name">{{ row.nombre }}</span><span class="detail">{{ row.producto }}{% if row.unidad %} - {{ row.unidad }}{% endif %}</span><span class="detail">Destino: {{ row.subarea or row.area }}{% if row.subarea and row.area != row.subarea %} ({{ row.area }}){% endif %}</span></div>
+        <span class="quantity">{{ '%g'|format(row.pedido) }}</span>
+      </div>
+    {% endfor %}
+  {% endfor %}
+  <div class="sign">Preparó: ____________________</div>
+  <div class="sign">Recibió: ____________________</div>
+  <button type="button" onclick="window.print()">Imprimir</button>
+</body>
+</html>

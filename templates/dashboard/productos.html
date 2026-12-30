@@ -1,0 +1,342 @@
+{% extends 'base.html' %}
+{% block title %}Productos — Catálogo Maestro{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/high-density-catalog.css', v=asset_version) }}">
+{% endblock %}
+{% block content %}
+<div class="hd-page">
+	<header class="hd-header">
+		<div class="hd-title-group">
+			<span class="hd-title-icon" aria-hidden="true">
+				<svg class="ui-icon"><use href="#p29-icon-layers"></use></svg>
+			</span>
+			<div>
+				<h1>Productos</h1>
+				<p class="hd-subtitle">Catálogo maestro global · Fuente única de verdad (sin stock ni ubicación física)</p>
+			</div>
+		</div>
+		<div class="hd-kpis">
+			<span class="hd-kpi-chip"><svg class="ui-icon" aria-hidden="true" style="width:13px;height:13px;"><use href="#p29-icon-database"></use></svg> Visible: <strong id="productos-visible-count">{{ productos|length }}</strong></span>
+			<span class="hd-kpi-chip is-ok">Activos: <strong>{{ total_activos }}</strong></span>
+			<span class="hd-kpi-chip is-danger">Inactivos: <strong>{{ total_inactivos }}</strong></span>
+		</div>
+	</header>
+
+	<nav class="hd-tabs" aria-label="Secciones de Productos">
+		<button type="button" class="hd-tab is-active" data-hd-tab="catalogo">
+			<svg class="ui-icon" aria-hidden="true" style="width:14px;height:14px;"><use href="#p29-icon-layers"></use></svg>
+			Catálogo maestro
+		</button>
+		<button type="button" class="hd-tab" data-hd-tab="catalogos">
+			<svg class="ui-icon" aria-hidden="true" style="width:14px;height:14px;"><use href="#p29-icon-tag"></use></svg>
+			Categorías y Unidades
+		</button>
+		<span class="hd-kbd-hint"><kbd>↑</kbd><kbd>↓</kbd> navegar · <kbd>Enter</kbd> editar · <kbd>Esc</kbd> cerrar</span>
+	</nav>
+
+	<section data-hd-panel="catalogo">
+		<div class="hd-toolbar">
+			<div class="hd-toolbar-filters">
+				<div class="hd-search-wrap">
+					<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-search"></use></svg>
+					<input id="productos-search" class="hd-search-input" type="search" value="{{ selected_q }}" placeholder="Buscar ID, producto, categoría… (ej. aji → AJÍ)" autocomplete="off" autofocus>
+				</div>
+				<select id="productos-filter-cat" class="hd-select" aria-label="Filtrar por categoría">
+					<option value="">Categoría: Todas</option>
+					{% for c in categorias %}
+					<option value="{{ c.nombre_categoria }}" {% if c.nombre_categoria == selected_categoria %}selected{% endif %}>{{ c.nombre_categoria }}</option>
+					{% endfor %}
+				</select>
+				<select id="productos-filter-unit" class="hd-select" aria-label="Filtrar por unidad">
+					<option value="">Unidad: Todas</option>
+					{% for u in unidades %}
+					<option value="{{ u.nombre_unidad }}" {% if u.nombre_unidad == selected_unidad %}selected{% endif %}>{{ u.nombre_unidad }}</option>
+					{% endfor %}
+				</select>
+				<select id="productos-filter-status" class="hd-select" aria-label="Filtrar por estado">
+					<option value="">Estado: Todos</option>
+					<option value="Activo" {% if selected_estado == 'Activo' %}selected{% endif %}>Activo</option>
+					<option value="Inactivo" {% if selected_estado == 'Inactivo' %}selected{% endif %}>Inactivo</option>
+				</select>
+			</div>
+			<div class="hd-toolbar-actions">
+				<a class="hd-btn" href="{{ url_for('productos_plantilla') }}" title="Descargar plantilla Excel con leyenda">
+					<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-file-spreadsheet"></use></svg>
+					<span>Descargar Plantilla</span>
+				</a>
+				{% if can_edit %}
+				<button type="button" class="hd-btn" id="btn-open-productos-import">
+					<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-upload"></use></svg>
+					<span>Importar Excel</span>
+				</button>
+				{% endif %}
+				<a class="hd-btn" href="{{ url_for('productos_export') }}">
+					<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-download"></use></svg>
+					<span>Exportar</span>
+				</a>
+				{% if can_edit %}
+				<button type="button" class="hd-btn hd-btn-primary" id="btn-new-producto">
+					<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-plus"></use></svg>
+					<span>Nuevo</span>
+				</button>
+				{% endif %}
+			</div>
+		</div>
+
+		<div class="hd-table-card">
+			<div class="hd-table-scroll">
+				<table class="hd-table" id="productos-table">
+					<thead>
+						<tr>
+							<th style="width:1%;">ID</th>
+							<th>Producto</th>
+							<th style="width:1%;">Categoría</th>
+							<th style="width:1%;">Unidad</th>
+							<th style="width:1%;">Estado</th>
+							<th style="width:1%;">Acciones</th>
+						</tr>
+					</thead>
+					<tbody>
+						{% for p in productos %}
+						{% set est = p.estado or 'Activo' %}
+						<tr data-id="{{ p.id_producto }}"
+							data-nombre="{{ p.nombre_producto }}"
+							data-categoria="{{ p.id_area or '' }}"
+							data-unidad="{{ p.unidad or '' }}"
+							data-estado="{{ est }}"
+							data-search="{{ p.id_producto }} {{ p.nombre_producto }} {{ p.id_area or '' }} {{ p.unidad or '' }} {{ est }}">
+							<td><span class="hd-id-code">{{ p.id_producto }}</span></td>
+							<td class="hd-wrap"><strong>{{ p.nombre_producto }}</strong></td>
+							<td>{{ p.id_area or '—' }}</td>
+							<td>{{ p.unidad or '—' }}</td>
+							<td>
+								<span class="hd-pill {{ 'ok' if est == 'Activo' else 'danger' }}">{{ est }}</span>
+							</td>
+							<td>
+								{% if can_edit %}
+								<div class="hd-row-actions">
+									<button type="button" class="hd-btn hd-btn-icon" data-edit-product title="Editar producto" aria-label="Editar {{ p.nombre_producto }}">
+										<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-edit"></use></svg>
+									</button>
+									<button type="button" class="hd-btn hd-btn-icon {{ 'hd-btn-danger' if est == 'Activo' else '' }}" data-toggle-state title="{{ 'Desactivar' if est == 'Activo' else 'Activar' }}" aria-label="{{ 'Desactivar' if est == 'Activo' else 'Activar' }} {{ p.nombre_producto }}">
+										<svg class="ui-icon" aria-hidden="true"><use href="{{ '#p29-icon-x-circle' if est == 'Activo' else '#p29-icon-check-circle' }}"></use></svg>
+									</button>
+								</div>
+								{% else %}
+								<span class="hd-pill muted">Lectura</span>
+								{% endif %}
+							</td>
+						</tr>
+						{% else %}
+						<tr><td colspan="6" class="hd-empty">No hay productos registrados en el catálogo maestro.</td></tr>
+						{% endfor %}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	</section>
+
+	<section data-hd-panel="catalogos" hidden>
+		<div class="hd-config-grid">
+			<article class="hd-card hd-col-6">
+				<div class="hd-card-head">
+					<h2><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-tag"></use></svg>Categorías</h2>
+					<span class="hd-pill muted">Propagación automática</span>
+				</div>
+				{% if can_edit %}
+				<form id="form-create-categoria" class="hd-inline-create">
+					<input type="text" name="nombre" class="hd-input" placeholder="Nueva categoría (ej. Congelados, Ajíes)" maxlength="80" required>
+					<button type="submit" class="hd-btn hd-btn-primary">
+						<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-plus"></use></svg>
+						<span>Crear</span>
+					</button>
+				</form>
+				{% endif %}
+				<div id="categorias-list" class="hd-chip-list">
+					{% for c in categorias %}
+					{% set cnt = category_counts.get(c.nombre_categoria, 0) %}
+					<div class="hd-chip-row" data-id="{{ c.id_categoria }}" data-name="{{ c.nombre_categoria }}">
+						<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;">
+							<span class="hd-chip-name">{{ c.nombre_categoria }}</span>
+							<span class="hd-chip-meta">({{ cnt }} prod.)</span>
+						</div>
+						{% if can_edit %}
+						<div class="hd-row-actions">
+							<button type="button" class="hd-btn hd-btn-icon" data-rename title="Renombrar categoría" aria-label="Renombrar {{ c.nombre_categoria }}">
+								<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-edit"></use></svg>
+							</button>
+							<button type="button" class="hd-btn hd-btn-icon hd-btn-danger" data-delete {% if cnt > 0 %}disabled title="En uso por productos"{% else %}title="Eliminar categoría"{% endif %} aria-label="Eliminar {{ c.nombre_categoria }}">
+								<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-trash"></use></svg>
+							</button>
+						</div>
+						{% endif %}
+					</div>
+					{% endfor %}
+				</div>
+			</article>
+
+			<article class="hd-card hd-col-6">
+				<div class="hd-card-head">
+					<h2><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-ruler"></use></svg>Unidades</h2>
+					<span class="hd-pill muted">Propagación automática</span>
+				</div>
+				{% if can_edit %}
+				<form id="form-create-unidad" class="hd-inline-create">
+					<input type="text" name="nombre" class="hd-input" placeholder="Nueva unidad (ej. Botella, Kilogramo)" maxlength="50" required>
+					<button type="submit" class="hd-btn hd-btn-primary">
+						<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-plus"></use></svg>
+						<span>Crear</span>
+					</button>
+				</form>
+				{% endif %}
+				<div id="unidades-list" class="hd-chip-list">
+					{% for u in unidades %}
+					{% set cnt = unit_counts.get(u.nombre_unidad, 0) %}
+					<div class="hd-chip-row" data-id="{{ u.id_unidad }}" data-name="{{ u.nombre_unidad }}">
+						<div style="min-width:0;overflow:hidden;text-overflow:ellipsis;">
+							<span class="hd-chip-name">{{ u.nombre_unidad }}</span>
+							<span class="hd-chip-meta">({{ cnt }} prod.)</span>
+						</div>
+						{% if can_edit %}
+						<div class="hd-row-actions">
+							<button type="button" class="hd-btn hd-btn-icon" data-rename title="Renombrar unidad" aria-label="Renombrar {{ u.nombre_unidad }}">
+								<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-edit"></use></svg>
+							</button>
+							<button type="button" class="hd-btn hd-btn-icon hd-btn-danger" data-delete {% if cnt > 0 %}disabled title="En uso por productos"{% else %}title="Eliminar unidad"{% endif %} aria-label="Eliminar {{ u.nombre_unidad }}">
+								<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-trash"></use></svg>
+							</button>
+						</div>
+						{% endif %}
+					</div>
+					{% endfor %}
+				</div>
+			</article>
+		</div>
+	</section>
+</div>
+
+<!-- Modal Crear / Editar Producto Maestro (Grid 12 cols) -->
+<div id="producto-modal" class="hd-modal-backdrop" hidden>
+	<div class="hd-modal" role="dialog" aria-modal="true" aria-labelledby="producto-modal-title">
+		<div class="hd-modal-head">
+			<h2 id="producto-modal-title">Nuevo producto maestro</h2>
+			<button type="button" class="hd-modal-close" data-modal-close aria-label="Cerrar">
+				<svg class="ui-icon"><use href="#p29-icon-close"></use></svg>
+			</button>
+		</div>
+		<form id="producto-form">
+			<div class="hd-modal-body">
+				<div class="hd-form-grid">
+					<div class="hd-field hd-col-3">
+						<label for="pf-id">ID</label>
+						<input id="pf-id" name="id_producto" class="hd-input" placeholder="Auto (P001)">
+						<small>Vacío = automático</small>
+					</div>
+					<div class="hd-field hd-col-9">
+						<label for="pf-nombre">Producto *</label>
+						<input id="pf-nombre" name="nombre_producto" class="hd-input" placeholder="Ej. Ají amarillo fresco" required data-autofocus>
+					</div>
+					<div class="hd-field hd-col-5" style="grid-column:span 5;">
+						<label for="pf-cat">Categoría *</label>
+						<select id="pf-cat" name="categoria" class="hd-input" required>
+							<option value="">Seleccionar…</option>
+							{% for c in categorias %}
+							<option value="{{ c.nombre_categoria }}">{{ c.nombre_categoria }}</option>
+							{% endfor %}
+						</select>
+					</div>
+					<div class="hd-field hd-col-4">
+						<label for="pf-unit">Unidad *</label>
+						<select id="pf-unit" name="unidad" class="hd-input" required>
+							<option value="">Seleccionar…</option>
+							{% for u in unidades %}
+							<option value="{{ u.nombre_unidad }}">{{ u.nombre_unidad }}</option>
+							{% endfor %}
+						</select>
+					</div>
+					<div class="hd-field hd-col-3">
+						<label for="pf-estado">Estado *</label>
+						<select id="pf-estado" name="estado" class="hd-input">
+							<option value="Activo">Activo</option>
+							<option value="Inactivo">Inactivo</option>
+						</select>
+					</div>
+				</div>
+			</div>
+			<div class="hd-modal-foot">
+				<button type="button" class="hd-btn" data-modal-close>Cancelar</button>
+				<button type="submit" class="hd-btn hd-btn-primary">
+					<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-save"></use></svg>
+					<span>Guardar en Productos</span>
+				</button>
+			</div>
+		</form>
+	</div>
+</div>
+
+<!-- Modal Renombrar Categoría / Unidad -->
+<div id="rename-catalog-modal" class="hd-modal-backdrop" hidden>
+	<div class="hd-modal" role="dialog" aria-modal="true" style="max-width:440px;">
+		<div class="hd-modal-head">
+			<h2 id="rename-catalog-title">Renombrar</h2>
+			<button type="button" class="hd-modal-close" data-modal-close aria-label="Cerrar">
+				<svg class="ui-icon"><use href="#p29-icon-close"></use></svg>
+			</button>
+		</div>
+		<form id="rename-catalog-form">
+			<div class="hd-modal-body">
+				<div class="hd-field">
+					<label for="rc-nombre">Nuevo nombre (se propaga en todas las sedes)</label>
+					<input id="rc-nombre" name="nombre" class="hd-input" required data-autofocus>
+				</div>
+			</div>
+			<div class="hd-modal-foot">
+				<button type="button" class="hd-btn" data-modal-close>Cancelar</button>
+				<button type="submit" class="hd-btn hd-btn-primary">
+					<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-save"></use></svg>
+					<span>Renombrar y propagar</span>
+				</button>
+			</div>
+		</form>
+	</div>
+</div>
+
+<!-- Modal Importar Excel Productos -->
+<div id="productos-import-modal" class="hd-modal-backdrop" hidden>
+	<div class="hd-modal" role="dialog" aria-modal="true" style="max-width:560px;">
+		<div class="hd-modal-head">
+			<h2><svg class="ui-icon"><use href="#p29-icon-upload"></use></svg>Importar Excel de Productos</h2>
+			<button type="button" class="hd-modal-close" data-modal-close aria-label="Cerrar">
+				<svg class="ui-icon"><use href="#p29-icon-close"></use></svg>
+			</button>
+		</div>
+		<form id="productos-import-form" enctype="multipart/form-data">
+			<div class="hd-modal-body">
+				<p style="margin:0 0 10px;font-size:0.8rem;color:var(--hd-gray);">
+					Actualización completa inmediata en todo el sistema. Columnas requeridas: <strong>ID, Producto, Categoría, Unidad, Estado</strong>.
+				</p>
+				<div class="hd-field">
+					<label for="prod-xlsx-input">Archivo .xlsx</label>
+					<input id="prod-xlsx-input" type="file" name="excel_file" accept=".xlsx" class="hd-input" style="padding-top:5px;" required data-autofocus>
+				</div>
+				<ul id="productos-import-errors" class="hd-error-list" style="margin-top:10px;" hidden></ul>
+			</div>
+			<div class="hd-modal-foot">
+				<a class="hd-btn" href="{{ url_for('productos_plantilla') }}">
+					<svg class="ui-icon"><use href="#p29-icon-file-spreadsheet"></use></svg>
+					<span>Plantilla</span>
+				</a>
+				<button type="button" class="hd-btn" data-modal-close>Cancelar</button>
+				<button type="submit" class="hd-btn hd-btn-primary">
+					<svg class="ui-icon"><use href="#p29-icon-upload"></use></svg>
+					<span>Subir y actualizar</span>
+				</button>
+			</div>
+		</form>
+	</div>
+</div>
+
+<script>window.PRODUCTOS_CAN_EDIT = {{ can_edit|tojson }};</script>
+<script defer src="{{ url_for('static', filename='js/catalog-ux.js', v=asset_version) }}"></script>
+<script defer src="{{ url_for('static', filename='js/productos.js', v=asset_version) }}"></script>
+{% endblock %}

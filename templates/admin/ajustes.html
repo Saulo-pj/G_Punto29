@@ -12,11 +12,275 @@
 		{% endif %}
 	</header>
 	<nav class="settings-page-navigation" aria-label="Secciones de configuración">
+		<a href="#settings-sedes-config">Estructura de sedes</a>
 		<a href="#settings-sites">Sedes</a>
 		<a href="#settings-cash">Caja</a>
 		<a href="#settings-reminders">Recordatorios</a>
 		{% if current_user.rol_nombre == 'admin_general' %}<a href="#settings-providers">Proveedores</a>{% endif %}
 	</nav>
+
+	<section class="scx" id="settings-sedes-config"
+		data-config='{{ sedes_area_config|tojson }}'
+		data-can-manage="{{ '1' if current_user.rol_nombre == 'admin_general' else '0' }}">
+		<header class="scx__head">
+			<div class="scx__title">
+				<span class="scx__title-icon"><svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-network"></use></svg></span>
+				<div>
+					<h2>Configuración de Sedes · Áreas y Subáreas</h2>
+					<p class="muted">Define la estructura real de cada sede: Área → Subárea → Roles / Cargos.</p>
+				</div>
+			</div>
+			<button type="button" class="scx__save" id="scxSave">
+				<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-check"></use></svg>
+				<span>Guardar cambios</span>
+			</button>
+		</header>
+
+		<div class="scx__tabsrow">
+			<div class="scx__tabs" id="scxTabs" role="tablist"></div>
+			<span class="scx__kind" id="scxKind"></span>
+		</div>
+
+		<div class="scx__grid" id="scxGrid"></div>
+
+		<div class="scx__banner">
+			<svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-info"></use></svg>
+			<span>Al cambiar estas subáreas, las pestañas de Checklist / Pedido Maestro se actualizan automáticamente para la sede seleccionada.</span>
+		</div>
+	</section>
+
+<style>
+	.scx { margin: 0 0 24px; }
+	.scx__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; flex-wrap: wrap; }
+	.scx__title { display: flex; align-items: center; gap: 12px; }
+	.scx__title-icon { width: 42px; height: 42px; border-radius: 12px; background: #f4eee1; border: 1px solid #e5dfd2; display: flex; align-items: center; justify-content: center; color: #333; flex: none; }
+	.scx__title h2 { margin: 0; font-size: 1.22rem; color: #2b2b2b; }
+	.scx__title p { margin: 2px 0 0; font-size: .85rem; }
+	.scx__save { display: inline-flex; align-items: center; gap: 8px; background: #333333; color: #E5C77F; border: none; border-radius: 10px; padding: 10px 18px; font-weight: 700; cursor: pointer; font-size: .9rem; }
+	.scx__save:hover { background: #2b2b2b; }
+	.scx__save[disabled] { opacity: .6; cursor: default; }
+
+	.scx__tabsrow { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+	.scx__tabs { display: flex; gap: 6px; flex: 1 1 320px; background: #fff; border: 1px solid #e5dfd2; border-radius: 12px; padding: 5px; overflow-x: auto; }
+	.scx-tab { display: flex; align-items: center; gap: 8px; border: none; background: transparent; color: #5b574d; font-weight: 600; padding: 9px 18px; border-radius: 9px; cursor: pointer; white-space: nowrap; font-size: .88rem; }
+	.scx-tab:hover { background: #f6f1e6; }
+	.scx-tab.is-active { background: #E5C77F; color: #333333; }
+	.scx-tab__badge { font-size: .66rem; font-weight: 700; background: rgba(43,43,43,.14); border-radius: 999px; padding: 2px 8px; display: none; }
+	.scx-tab.is-active .scx-tab__badge { display: inline-block; }
+	.scx__kind { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 700; color: #2f7d4f; background: #e7f4ea; border: 1px solid #c4e3cd; border-radius: 999px; padding: 7px 14px; white-space: nowrap; }
+
+	.scx__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+	@media (max-width: 900px) { .scx__grid { grid-template-columns: 1fr; } }
+
+	.scx-card { background: #fff; border: 1px solid #e5dfd2; border-radius: 16px; padding: 16px 18px; }
+	.scx-card.is-off { background: #fbf9f4; }
+	.scx-card__head { display: flex; align-items: center; gap: 12px; }
+	.scx-card__icon { width: 36px; height: 36px; border-radius: 10px; background: #f4eee1; border: 1px solid #ece3cf; display: flex; align-items: center; justify-content: center; color: #8a7c52; flex: none; }
+	.scx-card__titles { flex: 1; min-width: 0; }
+	.scx-card__titles h3 { margin: 0; font-size: 1.02rem; color: #2b2b2b; }
+	.scx-card__count { font-size: .74rem; color: #a08a55; font-weight: 600; }
+	.scx-card__body { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+	.scx-card.is-off .scx-card__body { display: none; }
+	.scx-card__disabled { display: none; margin: 12px 0 0; font-size: .84rem; color: #9b9484; line-height: 1.45; }
+	.scx-card.is-off .scx-card__disabled { display: block; }
+
+	.scx-sub { border-top: 1px solid #f0ebe0; padding-top: 10px; }
+	.scx-sub:first-child { border-top: none; padding-top: 0; }
+	.scx-sub__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+	.scx-sub__name { font-weight: 600; color: #33322e; font-size: .9rem; }
+	.scx-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+	.scx-chip { font-size: .72rem; background: #f0ece1; color: #6b6459; border-radius: 999px; padding: 3px 11px; }
+
+	.scx-add { margin-top: 4px; width: 100%; background: #fff; border: 1px dashed #d8cfba; color: #8a7c52; font-weight: 600; border-radius: 10px; padding: 9px; cursor: pointer; font-size: .86rem; }
+	.scx-add:hover { background: #faf7f0; }
+
+	.scx__banner { display: flex; align-items: center; gap: 10px; margin-top: 16px; background: #FBF3DE; border: 1px solid #EAD9A8; color: #8a6a1f; border-radius: 12px; padding: 12px 16px; font-size: .85rem; }
+	.scx__banner .ui-icon { color: #b8912f; flex: none; }
+
+	.scx-switch { position: relative; width: 36px; height: 20px; border-radius: 999px; border: none; background: #dcd5c6; cursor: pointer; flex: none; padding: 0; transition: background .15s ease; }
+	.scx-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s ease; }
+	.scx-switch.is-on { background: #35b26a; }
+	.scx-switch.is-on::after { transform: translateX(16px); }
+	.scx-switch--sm { width: 30px; height: 17px; }
+	.scx-switch--sm::after { top: 2px; left: 2px; width: 13px; height: 13px; }
+	.scx-switch--sm.is-on::after { transform: translateX(13px); }
+
+	.scx-toast { position: fixed; bottom: 22px; right: 22px; z-index: 60; background: #333; color: #E5C77F; padding: 11px 18px; border-radius: 10px; font-weight: 600; font-size: .88rem; opacity: 0; transform: translateY(8px); transition: all .2s ease; pointer-events: none; max-width: 320px; }
+	.scx-toast.is-show { opacity: 1; transform: none; }
+	.scx-toast.is-error { background: #8a2a24; color: #fff3f0; }
+</style>
+
+<script>
+(function () {
+	var root = document.getElementById('settings-sedes-config');
+	if (!root) return;
+	var data = [];
+	try { data = JSON.parse(root.getAttribute('data-config') || '[]'); } catch (e) { data = []; }
+	if (!data.length) { root.style.display = 'none'; return; }
+	var canManage = root.getAttribute('data-can-manage') === '1';
+	var grid = document.getElementById('scxGrid');
+	var tabsEl = document.getElementById('scxTabs');
+	var kindEl = document.getElementById('scxKind');
+	var saveBtn = document.getElementById('scxSave');
+	var iconMap = { cocina: '#p29-icon-flame', sala: '#p29-icon-utensils', administracion: '#p29-icon-briefcase', oficina: '#p29-icon-building-2' };
+	var active = 0;
+
+	data.forEach(function (sede) {
+		sede.cards.forEach(function (card) {
+			card._orig = cardSig(card);
+		});
+	});
+	function cardSig(card) {
+		return JSON.stringify([
+			!!card.area_enabled,
+			card.subareas.filter(function (s) { return s.enabled; }).map(function (s) { return s.id; }).sort(),
+		]);
+	}
+
+	var toastEl = document.createElement('div');
+	toastEl.className = 'scx-toast';
+	document.body.appendChild(toastEl);
+	var toastTimer;
+	function toast(msg, isError) {
+		toastEl.textContent = msg;
+		toastEl.className = 'scx-toast is-show' + (isError ? ' is-error' : '');
+		clearTimeout(toastTimer);
+		toastTimer = setTimeout(function () { toastEl.className = 'scx-toast'; }, 2600);
+	}
+	function esc(value) {
+		return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+		});
+	}
+	function plural(n) { return n + (n === 1 ? ' Subárea' : ' Subáreas'); }
+	function switchBtn(on, attr, extra) {
+		return '<button type="button" class="scx-switch' + (extra || '') + (on ? ' is-on' : '') + '" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" ' + attr + '></button>';
+	}
+
+	function renderTabs() {
+		tabsEl.innerHTML = data.map(function (s, i) {
+			return '<button type="button" class="scx-tab' + (i === active ? ' is-active' : '') + '" role="tab" data-tab="' + i + '">'
+				+ '<span>' + esc(s.nombre) + '</span><span class="scx-tab__badge">Activo</span></button>';
+		}).join('');
+		kindEl.textContent = data[active].tipo || '';
+	}
+
+	function renderGrid() {
+		var sede = data[active];
+		grid.innerHTML = sede.cards.map(function (card, ci) {
+			var body = '';
+			if (card.area_enabled) {
+				body = card.subareas.map(function (sub, si) {
+					var chips = card.roles.length
+						? '<div class="scx-chips">' + card.roles.map(function (r) { return '<span class="scx-chip">' + esc(r) + '</span>'; }).join('') + '</div>'
+						: '';
+					return '<div class="scx-sub"><div class="scx-sub__row">'
+						+ '<span class="scx-sub__name">' + esc(sub.nombre) + '</span>'
+						+ switchBtn(sub.enabled, 'data-sub="' + si + '"', ' scx-switch--sm')
+						+ '</div>' + chips + '</div>';
+				}).join('');
+				if (!card.subareas.length) { body = '<p class="muted" style="margin:0;font-size:.85rem;">Sin subáreas en esta área.</p>'; }
+				if (canManage && card.area_id) {
+					body += '<button type="button" class="scx-add" data-add="' + card.area_id + '">+ Agregar subárea</button>';
+				}
+			}
+			return '<article class="scx-card' + (card.area_enabled ? '' : ' is-off') + '" data-card="' + ci + '">'
+				+ '<div class="scx-card__head">'
+				+ '<span class="scx-card__icon"><svg class="ui-icon" aria-hidden="true"><use href="' + (iconMap[card.key] || '#p29-icon-package') + '"></use></svg></span>'
+				+ '<div class="scx-card__titles"><h3>' + esc(card.titulo) + '</h3><span class="scx-card__count">' + plural(card.subareas.length) + '</span></div>'
+				+ switchBtn(card.area_enabled, 'data-area="' + ci + '"')
+				+ '</div>'
+				+ '<div class="scx-card__body">' + body + '</div>'
+				+ '<p class="scx-card__disabled">Esta área no está habilitada para esta sede.</p>'
+				+ '</article>';
+		}).join('');
+	}
+
+	function render() { renderTabs(); renderGrid(); }
+
+	tabsEl.addEventListener('click', function (e) {
+		var btn = e.target.closest('[data-tab]');
+		if (!btn) return;
+		active = Number(btn.getAttribute('data-tab'));
+		render();
+	});
+
+	grid.addEventListener('click', function (e) {
+		var areaBtn = e.target.closest('[data-area]');
+		if (areaBtn) {
+			var ci = Number(areaBtn.getAttribute('data-area'));
+			data[active].cards[ci].area_enabled = !data[active].cards[ci].area_enabled;
+			renderGrid();
+			return;
+		}
+		var subBtn = e.target.closest('[data-sub]');
+		if (subBtn) {
+			var cardEl = e.target.closest('[data-card]');
+			var c = Number(cardEl.getAttribute('data-card'));
+			var si = Number(subBtn.getAttribute('data-sub'));
+			data[active].cards[c].subareas[si].enabled = !data[active].cards[c].subareas[si].enabled;
+			renderGrid();
+			return;
+		}
+		var addBtn = e.target.closest('[data-add]');
+		if (addBtn) { addSubarea(Number(addBtn.getAttribute('data-add'))); }
+	});
+
+	saveBtn.addEventListener('click', async function () {
+		var sede = data[active];
+		var changed = sede.cards.filter(function (c) { return c.area_id && cardSig(c) !== c._orig; });
+		var calls = changed.map(function (c) {
+			return {
+				id_sede: sede.id,
+				id_area: c.area_id,
+				enable_area: !!c.area_enabled,
+				subarea_ids: c.subareas.filter(function (s) { return s.enabled; }).map(function (s) { return s.id; }),
+			};
+		});
+		if (!calls.length) { toast('No hay cambios por guardar.', true); return; }
+		saveBtn.disabled = true;
+		try {
+			for (var i = 0; i < calls.length; i++) {
+				var res = await fetch('/api/admin/sede-subareas', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json', 'X-CSRFToken': window.CSRF_TOKEN || '', 'X-Requested-With': 'XMLHttpRequest' },
+					credentials: 'same-origin',
+					body: JSON.stringify(calls[i]),
+				});
+				var out = await res.json();
+				if (!res.ok || !out.ok) throw new Error(out.message || 'No se pudo guardar.');
+			}
+			changed.forEach(function (c) { c._orig = cardSig(c); });
+			toast('Cambios guardados para ' + sede.nombre + '.');
+		} catch (err) {
+			toast(err.message || 'Error al guardar.', true);
+		} finally {
+			saveBtn.disabled = false;
+		}
+	});
+
+	async function addSubarea(areaId) {
+		if (!areaId) return;
+		var nombre = window.prompt('Nombre de la nueva subárea:');
+		if (!nombre || !nombre.trim()) return;
+		try {
+			var body = new URLSearchParams({ action: 'subarea', id_area: String(areaId), nombre: nombre.trim(), tipo_subarea: 'fisica', csrf_token: window.CSRF_TOKEN || '' });
+			var res = await fetch('/admin/permisos', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
+				credentials: 'same-origin',
+				body: body.toString(),
+			});
+			if (!res.ok) throw new Error('No se pudo crear la subárea.');
+			window.location.reload();
+		} catch (err) {
+			toast(err.message || 'No se pudo crear la subárea.', true);
+		}
+	}
+
+	render();
+})();
+</script>
 
 <style>
 	.settings-edit-row:target {

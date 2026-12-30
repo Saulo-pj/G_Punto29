@@ -3171,6 +3171,25 @@ a {
 .catalog-area-list > div > span:first-child { flex: 1; font-weight: 600; }
 .catalog-config-grid { display: grid; grid-template-columns: repeat(2, minmax(320px, 1fr)); gap: 14px; align-items: start; margin-top: 16px; }
 .catalog-config-grid > .table-card, .catalog-config-grid > .catalog-areas-panel, .catalog-config-grid > .catalog-subareas-panel, .catalog-config-grid > .catalog-assignment-panel { min-width: 0; height: 520px; max-height: 520px; overflow-y: auto; margin: 0; padding: 14px; animation: catalogCardIn 0.22s ease-out; transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+.catalog-config-grid > .table-card .table-responsive { overflow-x: auto; }
+#section-cargos .data-table { width: 100%; table-layout: auto; font-size: 12px; }
+#section-cargos .data-table th,
+#section-cargos .data-table td { padding: 8px 6px; vertical-align: middle; }
+#section-cargos .data-table th:first-child,
+#section-cargos .data-table td:first-child { width: 34%; }
+#section-cargos .data-table th:nth-child(2),
+#section-cargos .data-table td:nth-child(2) { width: 22%; }
+#section-cargos .data-table th:nth-child(3),
+#section-cargos .data-table td:nth-child(3) { width: 12%; text-align: center; white-space: nowrap; }
+#section-cargos .data-table th:nth-child(4),
+#section-cargos .data-table td:nth-child(4) { width: 14%; text-align: center; white-space: nowrap; }
+#section-cargos .data-table th:last-child,
+#section-cargos .data-table td:last-child { width: 18%; text-align: right; white-space: nowrap; }
+#section-cargos .data-table td:last-child .table-action { margin-left: 2px; }
+.subarea-type-chip { display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: 0.01em; border: 1px solid rgba(51,51,51,0.16); background: #f4eee1; color: #333333; white-space: nowrap; }
+.subarea-type-chip.is-puesto { background: #333333; color: #e5c77f; border-color: #333333; }
+.subarea-type-chip.is-fisica { background: #f4eee1; color: #666666; border-color: rgba(51,51,51,0.22); }
+.subarea-type-chip.is-ambos { background: rgba(229,199,127,0.3); color: #333333; border-color: #e5c77f; }
 .catalog-config-grid > .table-card:hover, .catalog-config-grid > .catalog-areas-panel:hover, .catalog-config-grid > .catalog-subareas-panel:hover, .catalog-config-grid > .catalog-assignment-panel:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
 .catalog-config-grid .card-header { align-items: center; }
 .catalog-config-grid .card-header h3 i { margin-right: 7px; color: var(--primary); }

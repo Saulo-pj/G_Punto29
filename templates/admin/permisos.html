@@ -21,7 +21,7 @@
 		<a href="#permissions-roles-list">Roles y Cargos</a>
 		<a href="#permissions-create">Áreas y subáreas</a>
 		<a href="#permissions-matrix">Matriz de permisos</a>
-		<a href="#permissions-by-area">Roles por área</a>
+		<a href="{{ url_for('ajustes') }}#settings-sedes-config">Estructura de sedes</a>
 	</nav>
 
 	{% if error %}<p role="alert" class="alert error">{{ error }}</p>{% endif %}
@@ -89,6 +89,7 @@
 				<input type="hidden" name="action" value="subarea">
 				<label>Área<select name="id_area" required>{% for area in areas %}<option value="{{ area.id_area }}">{{ area.nombre_area|title }}</option>{% endfor %}</select></label>
 				<label>Nombre de subárea<input name="nombre" required maxlength="80" placeholder="cocina_fria"></label>
+				<label>Tipo<select name="tipo_subarea"><option value="fisica">Ubicación física (Inventario)</option><option value="puesto">Puesto / Cargo (Personal y Horarios)</option><option value="ambos">Ambos</option></select></label>
 				<button type="submit">Crear subárea</button>
 			</form>
 		</section>
@@ -144,30 +145,10 @@
 		</form>
 	</section>
 
-	<section id="permissions-by-area" class="card">
-		<h2>Roles por área</h2>
-		<p class="muted">Abre un área para asignar únicamente los roles que necesita.</p>
-		<div class="permissions-area-list">
-			{% for scope, sede, area in scopes %}
-			<details class="permissions-area-card" {% if loop.first %}open{% endif %}>
-				<summary>{{ sede.nombre_sede }} · {{ area.nombre_area|title }}</summary>
-				<form method="POST" class="area-roles-form">
-					<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-					<input type="hidden" name="action" value="area_roles">
-					<input type="hidden" name="id_sede" value="{{ sede.id_sede }}">
-					<input type="hidden" name="id_area" value="{{ area.id_area }}">
-					<div class="role-options">
-						{% for role in roles %}
-						<label><input type="checkbox" name="roles" value="{{ role.id_rol }}" {% if (sede.id_sede, area.id_area, role.id_rol) in assigned %}checked{% endif %}>{{ role.nombre_mostrar or role.nombre_rol|role_label }}</label>
-						{% endfor %}
-					</div>
-					<button type="submit">Guardar roles del área</button>
-				</form>
-			</details>
-			{% else %}
-			<p class="muted">Crea un área para asignar sus roles.</p>
-			{% endfor %}
-		</div>
+	<section id="permissions-sedes-cta" class="card">
+		<h2>Estructura de sedes · Áreas y Subáreas</h2>
+		<p class="muted">La configuración de <strong>Sede → Área → Subárea → Roles / Cargos</strong> (con sus switches ON/OFF y roles por subárea) se administra ahora en una sola pantalla unificada dentro de Ajustes.</p>
+		<a class="btn-outline" href="{{ url_for('ajustes') }}#settings-sedes-config">Ir a Configuración de Sedes · Áreas y Subáreas</a>
 	</section>
 </div>
 <script src="{{ url_for('static', filename='js/role-cargo-modal.js') }}"></script>

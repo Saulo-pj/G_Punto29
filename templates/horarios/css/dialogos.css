@@ -266,6 +266,11 @@
     border-radius: 10px;
     padding: 6px;
 }
+.agenda-integrated #section-trabajadores .table-actions-group[hidden] { display: none !important; }
+.agenda-integrated #section-trabajadores .table-actions-group { display: inline-flex; align-items: center; gap: 7px; }
+.agenda-integrated #section-trabajadores .table-action.danger { color: #b42318; border-color: #f0b7b2; background: #fff4f2; }
+.agenda-integrated #section-trabajadores .table-action.danger:hover { color: #fff; background: #b42318; border-color: #b42318; }
+.agenda-integrated #btnEditWorkers[aria-pressed="true"] { color: #1f2937; background: #e5c77f; border-color: #c9a956; }
 .agenda-integrated .workers-filter-bar {
     display: grid;
     grid-template-columns: minmax(170px, 1.4fr) repeat(5, minmax(115px, 1fr));
@@ -642,6 +647,7 @@
 .agenda-integrated .table-action.action-labeled:hover:not(:disabled) { transform: translateY(-1px); }
 
 /* Modal resumen de importación Excel */
+.horarios-dialog.import-summary-dialog { width: min(780px, calc(100vw - 32px)); }
 .import-summary-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

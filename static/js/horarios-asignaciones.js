@@ -1,4 +1,4 @@
-window.P29AssignmentVersion = '20261228-asignaciones-v3';
+window.P29AssignmentVersion = '20261229-sync-v1';
 /* Configuración de asignaciones: borrador aislado y revisión optimista. */
 async function abrirAsignacionesHorarios() {
     if (!agendaEsAdminGeneral() || document.querySelector('#assignmentCatalogModal')) return;
@@ -52,7 +52,9 @@ async function abrirAsignacionesHorarios() {
         <section><h3>2. Puestos y Dotación de Personal <small data-position-count></small></h3><p class="assignment-hint">💡 Al ingresar la Dotación normal, la Dotación Rush se calcula automáticamente como +1 (editable si deseas).</p><div class="assignment-positions">${positions.map((p, index) => {
             const config = assignment?.puestos?.find(c => String(c.subareaId) === String(p.id));
             const manual = config && Number(config.minimoRush) !== Number(config.minimoNormal) + 1;
-            return `<article data-position-row="${p.id}" data-parent-area="${p.areaId}"><label class="assignment-position-check"><input type="checkbox" name="subareaIds" value="${p.id}" ${(assignment?.subareaIds || []).map(String).includes(String(p.id)) ? 'checked' : ''}><span>${nombre(p)}<small>Área: ${nombre(areas.find(a => String(a.id) === String(p.areaId)) || {nombre:'Sin área'})}</small></span></label>
+            const tipoSub = p.tipoSubarea || 'ambos';
+            const tipoLabel = tipoSub === 'fisica' ? 'Física' : (tipoSub === 'puesto' ? 'Puesto' : 'Ambos');
+            return `<article data-position-row="${p.id}" data-parent-area="${p.areaId}"><label class="assignment-position-check"><input type="checkbox" name="subareaIds" value="${p.id}" ${(assignment?.subareaIds || []).map(String).includes(String(p.id)) ? 'checked' : ''}><span>${nombre(p)}<small>Área: ${nombre(areas.find(a => String(a.id) === String(p.areaId)) || {nombre:'Sin área'})} · <span class="subarea-type-chip is-${esc(tipoSub)}">${tipoLabel}</span></small></span></label>
             <div class="assignment-position-config"><label>Prioridad<input type="number" min="1" max="9999" required data-position-priority="${p.id}" value="${config?.prioridad ?? index + 1}"></label><label>Dotación normal<span class="assignment-stepper"><button type="button" data-step="-1" aria-label="Reducir dotación normal">−</button><input type="number" min="0" max="9999" required data-position-normal="${p.id}" value="${config?.minimoNormal ?? 0}"><button type="button" data-step="1" aria-label="Aumentar dotación normal">+</button></span></label><label>Dotación Rush<input type="number" min="0" max="9999" required data-position-rush="${p.id}" data-manual="${manual ? 'true' : 'false'}" value="${config?.minimoRush ?? 1}"><small data-rush-badge>${manual ? 'Valor guardado' : '+1 sugerido'}</small></label></div></article>`;
         }).join('')}<p data-position-empty>Selecciona un área con puestos activos.</p></div></section>`;
         const container = form.querySelector('.assignment-positions');

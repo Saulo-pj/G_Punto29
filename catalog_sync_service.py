@@ -5,12 +5,12 @@ import re
 import unicodedata
 import uuid
 
-from database import db, Rol, Area, Subarea, Usuario, Producto, Sede, DetallePedido, PlantillaChecklistItem, Merma, AgendaPersistencia, PermisoRol
+from database import db, Rol, Area, AreaSede, Subarea, SubareaSede, Usuario, Producto, InventarioSede, Sede, DetallePedido, PlantillaChecklistItem, Merma, AgendaPersistencia, PermisoRol
 from sqlalchemy import update
 from sqlalchemy.orm.attributes import set_committed_value
 
 SYSTEM_ROLE_SLUGS = {'admin_general'}
-ROLE_MODULES = ('dashboard', 'inventario', 'movimientos', 'pedidos', 'checklist', 'arqueo', 'mermas', 'incidencias', 'cupones', 'horarios', 'ajustes')
+ROLE_MODULES = ('dashboard', 'productos', 'inventario', 'movimientos', 'pedidos', 'checklist', 'arqueo', 'mermas', 'incidencias', 'cupones', 'horarios', 'ajustes')
 
 
 class RoleCargoConflictError(ValueError):
@@ -263,27 +263,144 @@ def set_role_cargo_estado(session, role_id, activo):
 
 def propagate_catalog_names(session):
     """Reescribe referencias de texto heredadas usando siempre el nombre maestro actual."""
+    all_areas = Area.query.all()
+    area_by_id = {a.id_area: a for a in all_areas}
+    area_by_key = {catalog_key(a.nombre_normalizado or a.nombre_area): a for a in all_areas}
+    for a in all_areas:
+        area_by_key.setdefault(catalog_key(a.nombre_area), a)
+
+    all_subs = Subarea.query.all()
+    sub_by_id = {s.id_subarea: s for s in all_subs}
+    sub_by_area_key = {}
+    for s in all_subs:
+        sub_by_area_key[(s.id_area, catalog_key(s.nombre_normalizado or s.nombre_subarea))] = s
+        sub_by_area_key.setdefault((s.id_area, catalog_key(s.nombre_subarea)), s)
+
     for product in session.query(Producto).all():
-        area = next((row for row in Area.query.all()
-                     if catalog_key(row.nombre_area) == catalog_key(product.area)
-                     or (row.nombre_normalizado or '') == catalog_key(product.area)), None)
+        area = area_by_key.get(catalog_key(product.area))
         if area:
             product.area = area.nombre_area
-            subarea = next((row for row in Subarea.query.filter_by(id_area=area.id_area).all()
-                            if catalog_key(row.nombre_subarea) == catalog_key(product.subarea)
-                            or (row.nombre_normalizado or '') == catalog_key(product.subarea)), None)
+            subarea = sub_by_area_key.get((area.id_area, catalog_key(product.subarea)))
             if subarea:
                 product.subarea = subarea.nombre_subarea
-    for area in Area.query.all():
+
+    for inv in session.query(InventarioSede).all():
+        area = area_by_id.get(inv.id_area_sede) if inv.id_area_sede else None
+        if not area and inv.area:
+            area = area_by_key.get(catalog_key(inv.area))
+        if area:
+            inv.area = area.nombre_area
+            inv.id_area_sede = area.id_area
+        subarea = sub_by_id.get(inv.id_subarea_sede) if inv.id_subarea_sede else None
+        if not subarea and area and inv.subarea:
+            subarea = sub_by_area_key.get((area.id_area, catalog_key(inv.subarea)))
+        if subarea:
+            inv.subarea = subarea.nombre_subarea
+            inv.id_subarea_sede = subarea.id_subarea
+
+    for area in all_areas:
+        a_key = catalog_key(area.nombre_normalizado or area.nombre_area)
         for detail in session.query(DetallePedido).filter(DetallePedido.area_destino.isnot(None)).all():
-            if catalog_key(detail.area_destino) == catalog_key(area.nombre_normalizado or area.nombre_area):
+            if catalog_key(detail.area_destino) == a_key:
                 detail.area_destino = area.nombre_area
         for template in session.query(PlantillaChecklistItem).filter(PlantillaChecklistItem.area.isnot(None)).all():
-            if catalog_key(template.area) == catalog_key(area.nombre_normalizado or area.nombre_area):
+            if catalog_key(template.area) == a_key:
                 template.area = area.nombre_area
         for merma in session.query(Merma).filter(Merma.area.isnot(None)).all():
-            if catalog_key(merma.area) == catalog_key(area.nombre_normalizado or area.nombre_area):
+            if catalog_key(merma.area) == a_key:
                 merma.area = area.nombre_area
+
+
+def sync_subareas_sede_to_agenda_assignments(session, sede_id):
+    """Refleja los vínculos SQL `areas_sede`/`subareas_sede` en `asignacionesCatalogo` de la sede."""
+    sede_id = int(sede_id)
+    row = session.get(AgendaPersistencia, 1)
+    data = json.loads(row.datos_json) if row and row.datos_json else {}
+    assignments = data.get('asignacionesCatalogo')
+    if not isinstance(assignments, list):
+        assignments = []
+
+    area_ids = sorted({a.id_area for a in AreaSede.query.filter_by(id_sede=sede_id).all()})
+    subarea_ids = sorted({s.id_subarea for s in SubareaSede.query.filter_by(id_sede=sede_id, activo=True).all()})
+    allowed_area_set = set(area_ids)
+    allowed_sub_set = set(subarea_ids)
+
+    matched = [a for a in assignments if isinstance(a, dict) and str(a.get('sedeId')) == str(sede_id)]
+    if matched:
+        for assignment in matched:
+            assignment['areaIds'] = area_ids
+            assignment['subareaIds'] = subarea_ids
+            existing_puestos = assignment.get('puestos') if isinstance(assignment.get('puestos'), list) else []
+            kept = [p for p in existing_puestos if isinstance(p, dict) and str(p.get('subareaId')).isdigit() and int(p['subareaId']) in allowed_sub_set]
+            kept_ids = {int(p['subareaId']) for p in kept}
+            for idx, sid in enumerate(subarea_ids, start=len(kept) + 1):
+                if sid not in kept_ids:
+                    kept.append({'subareaId': sid, 'prioridad': idx, 'minimoNormal': 0, 'minimoRush': 1})
+            assignment['puestos'] = kept
+    else:
+        turnos = data.get('turnos') if isinstance(data.get('turnos'), list) else []
+        turno_ids = [t.get('id_global') or t.get('id') for t in turnos if isinstance(t, dict) and t.get('estado', 'activo') != 'inactivo']
+        if not turno_ids:
+            from database import Turno
+            turno_ids = [t.id_turno for t in Turno.query.order_by(Turno.id_turno).all() if t.id_turno != 'NA'] or ['MANANA']
+        for tid in turno_ids:
+            assignments.append({
+                'id': f'asig_sql_{sede_id}_{tid}',
+                'sedeId': sede_id,
+                'turnoId': tid,
+                'areaIds': area_ids,
+                'subareaIds': subarea_ids,
+                'puestos': [{'subareaId': sid, 'prioridad': idx, 'minimoNormal': 0, 'minimoRush': 1} for idx, sid in enumerate(subarea_ids, start=1)],
+            })
+
+    data['asignacionesCatalogo'] = assignments
+    data['_revision'] = uuid.uuid4().hex
+    encoded = json.dumps(data, ensure_ascii=False)
+    if row:
+        row.datos_json = encoded
+    else:
+        session.add(AgendaPersistencia(id_agenda=1, datos_json=encoded))
+    return data
+
+
+def sync_agenda_assignments_to_subareas_sede(session, data):
+    """Sincroniza `asignacionesCatalogo` de Horarios hacia las tablas SQL `areas_sede`/`subareas_sede`."""
+    assignments = data.get('asignacionesCatalogo') if isinstance(data, dict) else None
+    if not isinstance(assignments, list) or not assignments:
+        return
+    valid_sedes = {s.id_sede for s in Sede.query.all()}
+    valid_areas = {a.id_area for a in Area.query.all()}
+    sub_area_map = {s.id_subarea: s.id_area for s in Subarea.query.all()}
+
+    by_sede = {}
+    for assignment in assignments:
+        if not isinstance(assignment, dict):
+            continue
+        raw_sede = assignment.get('sedeId')
+        if not str(raw_sede).isdigit():
+            continue
+        sede_id = int(raw_sede)
+        if sede_id not in valid_sedes:
+            continue
+        entry = by_sede.setdefault(sede_id, {'areas': set(), 'subs': set()})
+        for aid in (assignment.get('areaIds') or []):
+            if str(aid).isdigit() and int(aid) in valid_areas:
+                entry['areas'].add(int(aid))
+        for sid in (assignment.get('subareaIds') or []):
+            if str(sid).isdigit() and int(sid) in sub_area_map:
+                sub_id = int(sid)
+                parent_area_id = sub_area_map[sub_id]
+                if parent_area_id in entry['areas']:
+                    entry['subs'].add((parent_area_id, sub_id))
+
+    for sede_id, entry in by_sede.items():
+        AreaSede.query.filter_by(id_sede=sede_id).delete(synchronize_session=False)
+        SubareaSede.query.filter_by(id_sede=sede_id).delete(synchronize_session=False)
+        for aid in sorted(entry['areas']):
+            session.add(AreaSede(id_sede=sede_id, id_area=aid))
+        for aid, sid in sorted(entry['subs']):
+            session.add(SubareaSede(id_sede=sede_id, id_area=aid, id_subarea=sid, activo=True))
+    session.flush()
 
 
 def normalize_and_merge_catalog(session):
@@ -378,6 +495,7 @@ def sync_agenda_from_master(session):
               'estado': 'activo' if area.activo else 'inactivo'} for area in Area.query.order_by(Area.id_area).all()]
     subareas = [{'id': subarea.id_subarea, 'nombre': subarea.nombre_subarea, 'areaId': subarea.id_area,
                  'nombreNormalizado': subarea.nombre_normalizado or catalog_key(subarea.nombre_subarea),
+                 'tipoSubarea': subarea.tipo_subarea or 'ambos',
                  'estado': 'activo' if subarea.activo else 'inactivo'}
                 for subarea in Subarea.query.order_by(Subarea.id_subarea).all()]
     user_counts = {}
@@ -399,6 +517,60 @@ def sync_agenda_from_master(session):
     data['areas'] = areas
     data['subareas'] = subareas
     data['cargos'] = cargos
+
+    # Mantener `asignacionesCatalogo` alineado con `areas_sede`/`subareas_sede` cuando la sede
+    # tiene vínculos SQL explícitos (sin borrar asignaciones heredadas de sedes aún sin migrar).
+    sql_areas_by_sede = {}
+    for link in AreaSede.query.all():
+        sql_areas_by_sede.setdefault(int(link.id_sede), set()).add(int(link.id_area))
+    sql_subs_by_sede = {}
+    for link in SubareaSede.query.filter_by(activo=True).all():
+        sql_subs_by_sede.setdefault(int(link.id_sede), set()).add(int(link.id_subarea))
+        sql_areas_by_sede.setdefault(int(link.id_sede), set()).add(int(link.id_area))
+    if sql_areas_by_sede or sql_subs_by_sede:
+        configured_sedes = set(sql_areas_by_sede) | set(sql_subs_by_sede)
+        existing_assignments = data.get('asignacionesCatalogo', [])
+        seen_sedes = set()
+        for assignment in existing_assignments:
+            if not isinstance(assignment, dict) or not str(assignment.get('sedeId')).isdigit():
+                continue
+            sid = int(assignment['sedeId'])
+            if sid not in configured_sedes:
+                continue
+            seen_sedes.add(sid)
+            area_ids = sorted(sql_areas_by_sede.get(sid, set()))
+            sub_ids = sorted(sql_subs_by_sede.get(sid, set()))
+            allowed_sub_set = set(sub_ids)
+            assignment['areaIds'] = area_ids
+            assignment['subareaIds'] = sub_ids
+            old_puestos = assignment.get('puestos') if isinstance(assignment.get('puestos'), list) else []
+            kept = [p for p in old_puestos if isinstance(p, dict) and str(p.get('subareaId')).isdigit() and int(p['subareaId']) in allowed_sub_set]
+            kept_ids = {int(p['subareaId']) for p in kept}
+            for idx, sub_id in enumerate(sub_ids, start=len(kept) + 1):
+                if sub_id not in kept_ids:
+                    kept.append({'subareaId': sub_id, 'prioridad': idx, 'minimoNormal': 0, 'minimoRush': 1})
+            assignment['puestos'] = kept
+        # Para sedes con vínculos SQL que aún no tenían entrada en `asignacionesCatalogo`
+        missing_sedes = sorted(configured_sedes - seen_sedes)
+        if missing_sedes:
+            turnos = data.get('turnos') if isinstance(data.get('turnos'), list) else []
+            turno_ids = [t.get('id_global') or t.get('id') for t in turnos if isinstance(t, dict) and t.get('estado', 'activo') != 'inactivo']
+            if not turno_ids:
+                from database import Turno
+                turno_ids = [t.id_turno for t in Turno.query.order_by(Turno.id_turno).all() if t.id_turno != 'NA'] or ['MANANA']
+            for sid in missing_sedes:
+                area_ids = sorted(sql_areas_by_sede.get(sid, set()))
+                sub_ids = sorted(sql_subs_by_sede.get(sid, set()))
+                for tid in turno_ids:
+                    existing_assignments.append({
+                        'id': f'asig_sql_{sid}_{tid}',
+                        'sedeId': sid,
+                        'turnoId': tid,
+                        'areaIds': area_ids,
+                        'subareaIds': sub_ids,
+                        'puestos': [{'subareaId': sub_id, 'prioridad': idx, 'minimoNormal': 0, 'minimoRush': 1} for idx, sub_id in enumerate(sub_ids, start=1)],
+                    })
+        data['asignacionesCatalogo'] = existing_assignments
 
     for worker in data.get('trabajadores', []):
         role_id = worker.get('roleId')
@@ -475,6 +647,12 @@ def sync_master_from_agenda(session, data):
                         for merma in session.query(Merma).filter(Merma.area.isnot(None)).all():
                             if merma.area == old_name or catalog_key(merma.area) == old_key:
                                 merma.area = name
+                        for inv in session.query(InventarioSede).filter(
+                            (InventarioSede.id_area_sede == existing.id_area) | InventarioSede.area.isnot(None)
+                        ).all():
+                            if inv.id_area_sede == existing.id_area or inv.area == old_name or catalog_key(inv.area) == old_key:
+                                inv.area = name
+                                inv.id_area_sede = existing.id_area
                 existing.activo = item.get('estado', 'activo') != 'inactivo'
                 areas[int(existing.id_area)] = {**item, 'id': existing.id_area}
                 continue
@@ -521,7 +699,15 @@ def sync_master_from_agenda(session, data):
                         for product in session.query(Producto).all():
                             if product.subarea == old_name or catalog_key(product.subarea) == old_key:
                                 product.subarea = name
+                        for inv in session.query(InventarioSede).filter(
+                            (InventarioSede.id_subarea_sede == existing.id_subarea) | InventarioSede.subarea.isnot(None)
+                        ).all():
+                            if inv.id_subarea_sede == existing.id_subarea or inv.subarea == old_name or catalog_key(inv.subarea) == old_key:
+                                inv.subarea = name
+                                inv.id_subarea_sede = existing.id_subarea
                         session.execute(update(Usuario).where(Usuario.subarea == old_name).values(subarea=name))
+                if item.get('tipoSubarea') in {'fisica', 'puesto', 'ambos'}:
+                    existing.tipo_subarea = item['tipoSubarea']
                 existing.activo = item.get('estado', 'activo') != 'inactivo'
                 subareas[int(existing.id_subarea)] = {**item, 'id': existing.id_subarea, 'areaId': target_area.id_area}
                 continue
@@ -534,6 +720,7 @@ def sync_master_from_agenda(session, data):
             subarea = Subarea(id_area=target_area.id_area,
                               nombre_subarea=str(item.get('nombre', '')).strip(),
                               nombre_normalizado=key,
+                              tipo_subarea=item.get('tipoSubarea') if item.get('tipoSubarea') in {'fisica', 'puesto', 'ambos'} else 'ambos',
                               activo=item.get('estado', 'activo') != 'inactivo')
             session.add(subarea)
             session.flush()
@@ -654,12 +841,14 @@ def sync_master_from_agenda(session, data):
                 product.subarea = subarea.nombre_subarea
 
     propagate_catalog_names(session)
+    sync_agenda_assignments_to_subareas_sede(session, data)
     data['areas'] = [{'id': area.id_area, 'nombre': area.nombre_area,
                       'nombreNormalizado': area.nombre_normalizado or catalog_key(area.nombre_area),
                       'estado': 'activo' if area.activo else 'inactivo'}
                      for area in Area.query.order_by(Area.id_area).all()]
     data['subareas'] = [{'id': subarea.id_subarea, 'nombre': subarea.nombre_subarea, 'areaId': subarea.id_area,
                          'nombreNormalizado': subarea.nombre_normalizado or catalog_key(subarea.nombre_subarea),
+                         'tipoSubarea': subarea.tipo_subarea or 'ambos',
                          'estado': 'activo' if subarea.activo else 'inactivo'}
                         for subarea in Subarea.query.order_by(Subarea.id_subarea).all()]
     user_counts = {}

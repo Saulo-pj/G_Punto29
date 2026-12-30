@@ -86,5 +86,8 @@ const check = (label, actual, expected) => { assert.deepEqual(JSON.parse(JSON.st
   check('Mes de febrero inicia domingo en columna 6', run('obtenerDiasMes(2026,1).primerDiaSemana'), 6);
   check('Neutraliza formula CSV', run('escaparCSV("=1+1")'), '"\'=1+1"');
   check('Escapa contenido HTML', run('escaparHTML("<img src=x onerror=alert(1)>")'), '&lt;img src=x onerror=alert(1)&gt;');
+  const specialDates = fs.readFileSync(path.join(root, 'templates/horarios/js/fechas-especiales.js'), 'utf8');
+  check('Cierre de Fechas Especiales excluye icono automatico duplicado', /data-sd-close data-no-action-icon aria-label="Cerrar"><svg data-lucide="x"/.test(specialDates), true);
+  check('Fechas Especiales informa el perfil de stock de Pedidos', specialDates.includes('perfil de stock sugerido en Pedidos'), true);
   console.log(`TOTAL: ${total} regresiones verificadas. Sin llamadas de red ni escrituras en la BD.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

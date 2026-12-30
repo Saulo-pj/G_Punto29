@@ -2,6 +2,8 @@
 {% from 'macros/p29_controls.html' import download_content, send_button_content, upload_picker_content %}
 {% block title %}Checklist{% endblock %}
 {% block content %}
+{% include "dashboard/pedido_maestro_panel.html" %}
+<details class="pm-legacy"><summary>Listas anteriores / Recepción</summary>
 {% set estado = current_checklist.estado_general if current_checklist else 'Vacio' %}
 {% set estado_activo = active_checklist.estado_general if active_checklist else 'Vacio' %}
 <h1>Checklist de turno</h1>
@@ -335,4 +337,5 @@
 </section>
 
 <script defer src="{{ url_for('static', filename='js/checklist.js', v='20261213-2') }}"></script>
+</details>
 {% endblock %}

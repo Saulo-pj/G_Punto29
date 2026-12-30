@@ -65,6 +65,7 @@ def register_horarios(app, _allowed_views, _forbidden_redirect):
 			'nombre': subarea.nombre_subarea,
 			'areaId': subarea.id_area,
 			'nombreNormalizado': subarea.nombre_normalizado or catalog_key(subarea.nombre_subarea),
+			'tipoSubarea': subarea.tipo_subarea or 'ambos',
 			'estado': 'activo' if subarea.activo else 'inactivo',
 		} for subarea in Subarea.query.order_by(Subarea.id_subarea).all()]
 		asignaciones = persistidos.get('asignacionesCatalogo')
@@ -788,6 +789,13 @@ def register_horarios(app, _allowed_views, _forbidden_redirect):
 		payload = json.loads(registro.datos_json) if registro and registro.datos_json else {}
 		workers = scoped(payload, current_user).get('trabajadores', [])
 		return jsonify([{'id': item.get('id'), 'nombre': f"{item.get('nombre', '')} {item.get('apellido', '')}".strip(), 'dni': item.get('dni', '')} for item in workers])
+
+	@app.route('/api/horarios/trabajadores/<int:worker_id>', methods=['DELETE'])
+	@login_required
+	def horarios_eliminar_trabajador(worker_id):
+		from personal_service import delete_worker_profile
+		payload = request.get_json(silent=True) or {}
+		return delete_worker_profile(worker_id, payload.get('revision'), current_user)
 
 	@app.route('/api/horarios/bandeja')
 	@login_required

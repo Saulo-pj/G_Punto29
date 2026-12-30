@@ -523,7 +523,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 			const w = window.open('', '_blank');
 			if (!w) {
-				alert('No se pudo abrir ventana de impresión. Verifique el bloqueador de ventanas emergentes.');
+				window.dispatchEvent(new CustomEvent('pedido-toast', {detail: 'No se pudo abrir la impresión. Revisa el bloqueador de ventanas emergentes.'}));
 				return;
 			}
 			w.document.open();

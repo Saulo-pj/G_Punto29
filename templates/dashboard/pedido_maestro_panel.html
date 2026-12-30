@@ -1,0 +1,56 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pedido-maestro.css', v='20261231-legible-1') }}&amp;ui=20261231-legible-1">
+<section id="pedido-maestro" data-vista="{{ 'almacen' if request.endpoint == 'pedidos' else 'checklist' }}" aria-label="Pedido Maestro">
+  <div id="pm-open-screen"><button type="button" data-pm="open-list" data-no-action-icon><i data-lucide="book"></i>Abrir lista</button></div>
+  <div id="pm-workspace" hidden>
+  <div class="pm-toolbar-wrap">
+    <header class="pm-toolbar pm-toolbar-top">
+      <strong>{{ 'Pedidos Almacén' if request.endpoint == 'pedidos' else 'Checklist' }}</strong>
+      <select id="pm-sede" aria-label="Sede"></select>
+      <select id="pm-turno" aria-label="Turno"><option value="dia">D&#237;a</option><option value="noche">Noche</option></select>
+      <span id="pm-jornada" class="pm-jornada"></span>
+      <label class="pm-date"><span>Entrega</span><input id="pm-fecha" type="date" aria-label="Fecha de entrega"></label>
+      <span id="pm-window" class="pm-badge"></span>
+      <span id="pm-delivery-profile" class="pm-badge" aria-live="polite"></span>
+      <span id="pm-shift-badge" class="pm-shift-badge" hidden></span>
+      <span class="pm-toolbar-spacer"></span>
+      <button type="button" data-pm="refresh" data-no-action-icon title="Actualizar"><i data-lucide="refresh-cw"></i></button>
+      <button type="button" data-pm="increments" data-no-action-icon title="Incrementos de Stock Par"><i data-lucide="settings"></i>Incrementos</button>
+      <button type="button" data-pm="extend" data-no-action-icon hidden><i data-lucide="clock"></i>Extender plazo</button>
+    </header>
+    <div class="pm-toolbar pm-toolbar-bottom"><div class="pm-searchbox"><input id="pm-search" type="search" placeholder="Buscar ID o insumo..." aria-label="Filtrar insumos"><div id="pm-search-results" class="pm-search-results" hidden></div></div><button type="button" data-pm="edit" id="pm-edit-toggle" data-no-action-icon aria-pressed="false" title="Editar la lista predeterminada"><i data-lucide="edit-3"></i>Editar lista</button><button type="button" data-pm="import" data-no-action-icon><i data-lucide="upload"></i>Importar lista</button><a id="pm-list-excel" data-no-action-icon><i data-lucide="download"></i>Exportar lista</a><a id="pm-stock-excel" data-no-action-icon><i data-lucide="table"></i>Exportar stock</a><button type="button" data-pm="emitir" data-no-action-icon><i data-lucide="send"></i>Enviar pedido</button></div>
+  </div>
+  <div class="pm-banner" id="pm-banner" hidden></div>
+  <div class="pm-edit-banner" id="pm-edit-banner" hidden role="status"><i data-lucide="pen-line"></i><span>Modo edición: ajusta Área, Subárea y Stock Par por perfil. Los cambios se guardan automáticamente.</span><button type="button" data-pm="edit" data-no-action-icon><i data-lucide="check"></i>Guardar y salir</button></div>
+  <div class="pm-layout"><aside id="pm-orders" aria-label="Pedidos por sede"><strong class="pm-orders-title">Sedes en Despacho</strong></aside><main>
+    <nav id="pm-areas" class="pm-areas" aria-label="Filtrar por área"></nav>
+    <div class="pm-actions">
+      <button type="button" data-pm="relevo" data-no-action-icon><i data-lucide="clock"></i>Relevo 3:30 PM</button>
+      <button type="button" data-pm="toggle" data-no-action-icon><i data-lucide="layers"></i>Vista Almacén (Consolidada)</button>
+      <button type="button" data-pm="picking" data-no-action-icon><i data-lucide="save"></i>Guardar picking</button>
+      <button type="button" data-pm="cerrar" data-no-action-icon><i data-lucide="send"></i>Confirmar envío de despacho</button>
+      <button type="button" data-pm="reabrir_picking" data-no-action-icon hidden><i data-lucide="unlock"></i>Reabrir picking</button>
+      <span class="pm-guides"><a id="pm-print80" target="_blank" data-no-action-icon><i data-lucide="printer"></i>80mm</a><a id="pm-printA4" target="_blank" data-no-action-icon><i data-lucide="printer"></i>A4</a></span>
+    </div>
+    <p id="pm-status" role="status"></p>
+    <div class="pm-table-bar" id="pm-table-bar" hidden><label class="pm-select-all"><input id="pm-pick-all" type="checkbox"><i data-lucide="check"></i>Marcar todos como pickeado <span id="pm-pick-count">[0/0]</span></label></div>
+    <div class="pm-scroll"><table><thead id="pm-head"></thead><tbody id="pm-rows"></tbody></table></div>
+  </main></div>
+  </div>
+  <dialog id="pm-add"><form id="pm-add-form"><header><strong>Agregar insumo</strong><button type="button" data-pm="cancel" data-no-action-icon aria-label="Cerrar"><i data-lucide="x"></i></button></header>
+    <p id="pm-add-product-name"></p>
+    <div id="pm-add-destination" class="pm-grid" hidden>
+      <label class="pm-span6">Área de destino<select name="area" required disabled></select></label>
+      <label class="pm-span6">Subárea<select name="subarea" required disabled></select></label>
+      <label class="pm-span12">Lista<select name="lista" disabled></select></label>
+    </div>
+    <label class="pm-fixed-checkbox"><input name="fija" type="checkbox" checked>Guardar en lista fija</label>
+    <footer><button type="submit" id="pm-add-confirm" data-no-action-icon><i data-lucide="plus"></i>Agregar</button></footer>
+  </form></dialog>
+  <dialog id="pm-import"><form id="pm-import-form"><header><strong>Importar lista</strong><button type="button" data-pm="cancel" data-no-action-icon aria-label="Cerrar"><i data-lucide="x"></i></button></header><label>Nombre de lista <input name="lista" value="Predeterminada" required maxlength="80"></label><label class="pm-dropzone">Arrastra el Excel aquí o selecciónalo<input name="archivo" type="file" accept=".xlsx" required></label><a id="pm-template" data-no-action-icon><i data-lucide="download"></i>Descargar plantilla vacía</a><button type="submit" data-no-action-icon><i data-lucide="search"></i>Validar y previsualizar</button><div id="pm-import-preview"></div><footer><button type="button" data-pm="apply-import" data-no-action-icon disabled><i data-lucide="save"></i>Confirmar e importar</button></footer></form></dialog>
+  <dialog id="pm-new-list"><form id="pm-new-list-form"><header><strong>Nueva lista</strong><button type="button" data-pm="cancel" data-no-action-icon aria-label="Cerrar"><i data-lucide="x"></i></button></header><label>Nombre de la lista<input name="nombre" required maxlength="80" placeholder="Ej. Postres"></label><footer><button type="submit" data-no-action-icon><i data-lucide="book"></i>Crear lista</button></footer></form></dialog>
+  <dialog id="pm-extend"><form id="pm-extend-form"><header><strong>Extender plazo</strong><button type="button" data-pm="cancel" data-no-action-icon aria-label="Cerrar"><i data-lucide="x"></i></button></header><label>Hora de corte <input name="corte" type="time" aria-label="Hora de corte"></label><label>Horas adicionales <input name="horas" type="number" min="0.25" max="24" step="0.25" required value="1"></label><footer><button type="submit" data-no-action-icon><i data-lucide="save"></i>Guardar extensión</button></footer></form></dialog>
+  <dialog id="pm-increments"><form id="pm-increments-form"><header><strong>Incrementos de Stock Par de esta sede</strong><button type="button" data-pm="cancel" data-no-action-icon aria-label="Cerrar"><i data-lucide="x"></i></button></header><label>Feriado <input name="feriado" type="number" min="0" step="any" required></label><label>Rush <input name="rush" type="number" min="0" step="any" required></label><label>Domingo especial <input name="domingo" type="number" min="0" step="any" required></label><footer><button type="submit" data-no-action-icon><i data-lucide="save"></i>Guardar</button></footer></form></dialog>
+  <dialog id="pm-relay"><form id="pm-relay-form"><header><strong>Relevo D&#237;a &#8594; Noche &#183; 3:30&#8211;4:00 PM</strong><button type="button" data-pm="cancel" data-no-action-icon aria-label="Cerrar"><i data-lucide="x"></i></button></header><p>Solo insumos compartidos entre despachos de 8:30 AM y 4:30 PM.</p><div id="pm-relay-rows"></div><footer><button type="submit" data-no-action-icon><i data-lucide="save"></i>Guardar relevo</button></footer></form></dialog>
+  <div id="pm-toasts" role="status" aria-live="polite"></div>
+</section>
+<script defer src="{{ url_for('static', filename='js/pedido-maestro.js', v='20261231-relevo-2') }}&amp;ui=20261231-relevo-2"></script>

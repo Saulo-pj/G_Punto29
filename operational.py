@@ -5,7 +5,7 @@ import json
 from flask import abort, g, jsonify, render_template, request, session, Response
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
-from database import db, Rol, Usuario, Sede, Area, Subarea, AreaSede, AreaSedeRol, PermisoRol, OperacionLocal, EventoSistema, ArqueoCamaraVinculo
+from database import db, Rol, Usuario, Sede, Area, Subarea, AreaSede, AreaSedeRol, SubareaSede, PermisoRol, OperacionLocal, EventoSistema, ArqueoCamaraVinculo
 
 def begin_local_operation():
     # SQLite legacy transaction mode otherwise commits an outermost SAVEPOINT.
@@ -34,7 +34,7 @@ def reserve_client_operation(client_uuid, payload):
     return prior, True
 
 
-MODULES = ('dashboard', 'inventario', 'movimientos', 'pedidos', 'checklist', 'arqueo', 'mermas', 'incidencias', 'cupones', 'horarios', 'ajustes')
+MODULES = ('dashboard', 'productos', 'inventario', 'movimientos', 'pedidos', 'checklist', 'arqueo', 'mermas', 'incidencias', 'cupones', 'horarios', 'ajustes')
 
 
 def is_warehouse(sede):
@@ -184,7 +184,9 @@ def register_operations(app, csrf_token):
                     error = 'La subárea ya existe en esa área.'
                 else:
                     db.session.add(Subarea(id_area=area.id_area, nombre_subarea=subarea_name,
-                                           nombre_normalizado=subarea_key, activo=True))
+                                           nombre_normalizado=subarea_key,
+                                           tipo_subarea=request.form.get('tipo_subarea', 'ambos').strip() or 'ambos',
+                                           activo=True))
             elif action == 'area_update':
                 area = db.session.get(Area, request.form.get('id_area', type=int))
                 display = request.form.get('nombre', '').strip()
@@ -206,6 +208,8 @@ def register_operations(app, csrf_token):
                     subarea.nombre_subarea = display
                     subarea.nombre_normalizado = catalog_key(display)
                     subarea.id_area = area.id_area
+                    if 'tipo_subarea' in request.form and request.form.get('tipo_subarea') in {'fisica', 'puesto', 'ambos'}:
+                        subarea.tipo_subarea = request.form.get('tipo_subarea')
                     subarea.activo = request.form.get('activo', '1') == '1'
             elif action in {'area', 'area_roles'}:
                 sede = db.session.get(Sede, request.form.get('id_sede', type=int))
@@ -255,7 +259,15 @@ def register_operations(app, csrf_token):
                 abort(400)
             if not error:
                 db.session.commit()
-                from catalog_sync_service import ensure_role_catalog
+                from catalog_sync_service import (
+                    ensure_role_catalog,
+                    propagate_catalog_names,
+                    sync_subareas_sede_to_agenda_assignments,
+                )
+                if action in {'area_update', 'subarea_update'}:
+                    propagate_catalog_names(db.session)
+                if action == 'area' and request.form.get('id_sede', type=int):
+                    sync_subareas_sede_to_agenda_assignments(db.session, request.form.get('id_sede', type=int))
                 ensure_role_catalog(db.session)
                 db.session.commit()
         roles = Rol.query.order_by(Rol.nombre_rol).all()
@@ -263,8 +275,9 @@ def register_operations(app, csrf_token):
         selected = db.session.get(Rol, selected_id) if selected_id else None
         if not selected:
             selected = next((r for r in roles if r.nombre_rol != 'admin_general'), roles[0])
-        scopes = db.session.query(AreaSede, Sede, Area).join(Sede, Sede.id_sede == AreaSede.id_sede).join(Area, Area.id_area == AreaSede.id_area).all()
+        scopes = db.session.query(AreaSede, Sede, Area).join(Sede, Sede.id_sede == AreaSede.id_sede).join(Area, Area.id_area == AreaSede.id_area).filter(Area.activo.is_(True)).all()
         assigned = {(r.id_sede, r.id_area, r.id_rol) for r in AreaSedeRol.query.all()}
+        subarea_links = {(r.id_sede, r.id_area, r.id_subarea) for r in SubareaSede.query.filter_by(activo=True).all()}
         sample = Usuario(id_rol=selected.id_rol)
         # Detached sample evaluates legacy defaults without adding a user to the role.
         from sqlalchemy.orm.attributes import set_committed_value
@@ -273,7 +286,8 @@ def register_operations(app, csrf_token):
         role_cargo_items = [serialize_role_cargo(role, db.session) for role in roles]
         return render_template('admin/permisos.html', roles=roles, role_cargo_items=role_cargo_items,
                                selected=selected, modules=MODULES, sample=sample,
-                               sedes=Sede.query.all(), areas=Area.query.order_by(Area.nombre_area).all(),
-                               subareas=Subarea.query.order_by(Subarea.nombre_subarea).all(),
-                               scopes=scopes, assigned=assigned, error=error,
-                               saved=request.method == 'POST' and not error)
+                               sedes=Sede.query.order_by(Sede.nombre_sede).all(),
+                               areas=Area.query.filter_by(activo=True).order_by(Area.nombre_area).all(),
+                               subareas=Subarea.query.filter_by(activo=True).order_by(Subarea.nombre_subarea).all(),
+                               scopes=scopes, assigned=assigned, subarea_links=subarea_links,
+                               error=error, saved=request.method == 'POST' and not error)
