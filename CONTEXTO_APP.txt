@@ -2351,3 +2351,17 @@ Modulo B ? scroll interno de la tabla y cabecera fija (local, 2027-01-02)
   Se anade `#pedido-maestro table { border-collapse:separate; border-spacing:0; }`
   para que el encabezado quede realmente fijo en `#pm-scroll`. Cache-buster de
   CSS subido a `20270102-sticky-scroll-2`.
+- Causa raiz de que la cabecera siguiera sin quedar fija (2027-01-02):
+  `static/css/style.css` trae una regla global `table { border-collapse:separate;
+  border-spacing:0; overflow:hidden; border-radius:12px; background:#FFFFFF; }`.
+  Ese `overflow:hidden` sobre el propio `<table>` lo convierte en el
+  scroll-container mas cercano del `<th>`, asi que `position:sticky; top:0` se
+  anclaba al viewport interno de la tabla (que no scrollea) y la cabecera se iba
+  con el scroll. No era problema de cache ni de Safari.
+  Solucion: `#pedido-maestro table { border-collapse:separate; border-spacing:0;
+  overflow:visible; }` — el scrollport vuelve a ser `.pm-scroll` y la cabecera
+  queda fija en todos los navegadores. La regla global sigue intacta para el
+  resto de modulos. Cache-buster de CSS subido a `20270102-sticky-scroll-3`.
+  Verificado con Chrome headless cargando `style.css` + `design-system.css` +
+  `pedido-maestro.css` reales: sin `overflow:visible` la cabecera desaparece al
+  hacer scroll; con el override permanece fija.

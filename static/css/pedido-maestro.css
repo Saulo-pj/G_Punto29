@@ -484,8 +484,12 @@
 #pedido-maestro .pm-scroll { overflow-x:auto; overflow-y:auto; max-height:calc(100vh - 280px); min-height:240px; }
 #pedido-maestro .pm-layout>main { overflow:visible; }
 /* Encabezado fijo: fondo oscuro sólido y z-index por encima de las filas, por debajo de la barra. */
-/* WebKit/Safari (PWA iOS) ignora position:sticky en th con border-collapse:collapse; se separan
-   los bordes (con border-spacing 0) para que la cabecera quede realmente fija en todos los motores. */
-#pedido-maestro table { border-collapse:separate; border-spacing:0; }
+/* Causa raíz del fallo: la regla global `table { overflow:hidden }` (static/css/style.css) convierte
+   al propio <table> en el scroll-container más cercano del <th>, así que position:sticky se anclaba
+   al viewport interno de la tabla (que no scrollea) y la cabecera se iba con el scroll.
+   Con overflow:visible, el scrollport pasa a ser .pm-scroll y la cabecera queda fija de verdad.
+   WebKit/Safari (PWA iOS) además ignora position:sticky en th con border-collapse:collapse; se
+   separan los bordes (con border-spacing 0) para que funcione en todos los motores. */
+#pedido-maestro table { border-collapse:separate; border-spacing:0; overflow:visible; }
 #pedido-maestro thead th { position:sticky; top:0; z-index:10; background:#232320 !important; }
 #pedido-maestro .pm-preview-scroll th { z-index:10; }
