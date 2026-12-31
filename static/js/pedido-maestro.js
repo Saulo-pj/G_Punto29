@@ -287,7 +287,8 @@
     const content=entries.map(([area,amount])=>`<span class="${expanded?'pm-destination-chip':'pm-destination-icon'}" title="${esc(area)} [${amount}]">${icon(icons[area]||'layers')}${expanded?`<span>${esc(area)} <b>[${amount}]</b></span>`:''}</span>`).join('');
     return `<button type="button" class="pm-destinations ${expanded?'expanded':''}" data-expand-product="${esc(line.producto)}" data-no-action-icon aria-expanded="${expanded}" aria-label="${expanded?'Colapsar':'Desglosar'} destinos de ${esc(line.nombre)}">${content}</button>`;
   }
-  // Un ticket por cada área habilitada, con una fila compacta por insumo.
+  // Un ticket por cada área habilitada, con una fila compacta por insumo y el mismo
+  // agrupado por Categoría que en pantalla (mismo orden: byCategoryName).
   const printSheet = document.createElement('div');
   printSheet.id = 'pm-print-sheet';
   printSheet.setAttribute('aria-hidden', 'true');
@@ -297,8 +298,19 @@
     const fecha = String(order.entrega || '').split('-').reverse().join('/');
     const turno = order.turno === 'dia' ? 'D\u00cdA' : 'NOCHE';
     printSheet.innerHTML = enabledAreas().map(area => {
-      const lines = grouped().filter(line => line.area === area).sort((a,b) => (a.nombre || '').localeCompare(b.nombre || '', 'es', {sensitivity:'base'}) || (a.producto || '').localeCompare(b.producto || ''));
-      const items = lines.map(l => `<li><span class="pm-t-name" title="${esc(l.nombre)}"><b>${esc(l.nombre)}</b></span><span class="pm-t-par">${esc(numFmt(parValue(l)))}</span><span class="pm-t-blank" aria-label="Stock Actual"></span></li>`).join('');
+      // Idéntico orden al de la tabla: agrupado por Categoría y A–Z por insumo.
+      const lines = grouped().filter(line => line.area === area).sort(byCategoryName);
+      let category;
+      const items = lines.map(l => {
+        const categoria = l.categoria || SIN_CATEGORIA;
+        let head = '';
+        if (categoria !== category) {
+          category = categoria;
+          const count = lines.filter(x => (x.categoria || SIN_CATEGORIA) === categoria).length;
+          head = `<li class="pm-t-cat"><b>${esc(categoria)}</b><span>${count} ${count === 1 ? '\u00edtem' : '\u00edtems'}</span></li>`;
+        }
+        return `${head}<li><span class="pm-t-name" title="${esc(l.nombre)}"><b>${esc(l.nombre)}</b></span><span class="pm-t-par">${esc(numFmt(parValue(l)))}</span><span class="pm-t-blank" aria-label="Stock Actual"></span></li>`;
+      }).join('');
       return `<section class="pm-ticket"><header class="pm-t-head"><b>CHECKLIST STOCK &middot; ${esc(area)}</b><small>${esc(order.sede_nombre || '')} &middot; Turno ${turno} &middot; ${esc(fecha)}</small></header><ul class="pm-t-items">${items}</ul><div class="pm-t-cut">- - - - - - - - - - - - - - - -</div></section>`;
     }).join('');
     if (!enabledAreas().length) return;

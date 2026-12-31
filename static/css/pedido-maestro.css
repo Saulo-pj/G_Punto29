@@ -465,6 +465,10 @@
 #pm-print-sheet .pm-t-head small { display:block; font-size:9px; font-weight:700; }
 #pm-print-sheet .pm-t-items { list-style:none; margin:0; padding:0; }
 #pm-print-sheet .pm-t-items li { display:flex; align-items:baseline; gap:3px; padding:2px 0; border-bottom:1px dotted #000; font-size:10px; font-weight:700; white-space:nowrap; }
+/* Separador de Categoría impreso: mismo agrupado que la tabla en pantalla. */
+#pm-print-sheet .pm-t-items li.pm-t-cat { justify-content:space-between; margin:1.5mm 0 0.5mm; padding:1px 0; border-top:1px solid #000; border-bottom:1px solid #000; background:#ededed; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.3px; }
+#pm-print-sheet .pm-t-items li.pm-t-cat:first-child { margin-top:0; }
+#pm-print-sheet .pm-t-items li.pm-t-cat span { font-size:9px; font-weight:700; text-transform:none; }
 #pm-print-sheet .pm-t-name { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #pm-print-sheet .pm-t-par { flex:0 0 auto; min-width:8mm; text-align:right; font-size:12px; font-weight:700; }
 #pm-print-sheet .pm-t-blank { flex:0 0 auto; width:17mm; height:3mm; border-bottom:1px solid #000; }

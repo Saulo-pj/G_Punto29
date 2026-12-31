@@ -2365,3 +2365,14 @@ Modulo B ? scroll interno de la tabla y cabecera fija (local, 2027-01-02)
   Verificado con Chrome headless cargando `style.css` + `design-system.css` +
   `pedido-maestro.css` reales: sin `overflow:visible` la cabecera desaparece al
   hacer scroll; con el override permanece fija.
+- Imprimir lista (M?dulo B, 2027-01-02): el ticket termico 80mm del boton
+  "Imprimir lista" (funcion `printList()` en `static/js/pedido-maestro.js`)
+  ordenaba los insumos alfabeticamente y sin categorias, asi que no coincidia
+  con la tabla en pantalla.
+  Ahora usa el mismo orden que el sistema: `sort(byCategoryName)` (agrupado por
+  Categoria y A-Z por insumo) e inserta un separador de Categoria antes del
+  primer insumo de cada grupo, con el mismo texto de la tabla
+  (nombre de Categoria + "N items"). Estilo en
+  `#pm-print-sheet .pm-t-items li.pm-t-cat` (`static/css/pedido-maestro.css`).
+  Sigue siendo un ticket por area habilitada. Cache-buster de JS subido a
+  `20270102-thermal-3`.
