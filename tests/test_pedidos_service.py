@@ -74,6 +74,18 @@ class PedidosServiceTests(unittest.TestCase):
             self.assertEqual((result['jornada'],result['entrega']),(jornada,entrega))
         self.assertEqual(s.getFechaOperativa(datetime(2026,12,30,7,tzinfo=timezone.utc))['jornada'],date(2026,12,30))
 
+    def test_default_delivery_date_splits_checklist_and_warehouse(self):
+        # Reloj real fijo en Lima (2026-10-15 12:00): la Sede prepara la entrega de mañana.
+        checklist = self.client('admin_sala').get('/api/pedido-maestro?vista=checklist').get_json()
+        self.assertEqual(checklist['entrega_default'], '2026-10-16')
+        # Almacén / Producción abre con la entrega del mismo día real de Lima (hoy).
+        warehouse = self.client('admin_almacen').get('/api/pedido-maestro?vista=almacen').get_json()
+        self.assertEqual(warehouse['entrega_default'], '2026-10-15')
+        # El selector de fecha sigue siendo editable sin alterar el valor por defecto de la vista.
+        manual = self.client('admin_sala').get('/api/pedido-maestro?vista=checklist&entrega=2026-10-20').get_json()
+        self.assertEqual(manual['entrega_default'], '2026-10-16')
+        self.assertEqual(manual['fechas']['entrega'], '2026-10-16')
+
     def test_cutoffs_exact_and_late(self):
         d=date(2026,10,15)
         self.assertFalse(s.fuera_de_corte(d,'dia',datetime(2026,10,15,17,30)))
@@ -176,9 +188,9 @@ class PedidosServiceTests(unittest.TestCase):
         self.assertIn('Bar', data['areas'])
         self.assertIn('Salón', data['areas'])
         response = self.post('admin_sala', {'action':'agregar', 'pedido':order.id,
-            self.assertEqual(s.requested(line)-line.final,-2)
+                                           'revision':order.revision, 'producto':'P2',
                                            'area':'Barra', 'subarea':'Barra', 'fija':True})
-            self.assertEqual(s.requested(line)-line.final,2)
+        self.assertEqual(response.status_code, 200, response.data)
         self.assertIn('Sede 20', s.missing_inventory_message(2, 'PROD0216'))
         self.assertIn('InventarioSede', s.missing_inventory_message(2, 'PROD0216'))
         order20 = s.create_order(self.user('admin_general'), 2, 'dia')
@@ -214,8 +226,15 @@ class PedidosServiceTests(unittest.TestCase):
         db.session.commit()
         client = self.client('admin_sala')
         url = '/api/pedido-maestro?vista=checklist'
-            for value in ['Guía #','Destino:','Casilla para marcar','Preparó:','Recibió:']:
-                self.assertIn(value,html)
+        self.assertEqual(client.get(url).get_json()['turno_inicial'], 'noche')
+        response = client.post('/api/pedido-maestro', json={'action':'crear','sede':1,'turno':'noche'}, headers={'X-CSRFToken':'test'})
+        self.assertEqual(response.status_code, 200)
+        first = client.get(url).get_json()
+        second = client.get(url).get_json()
+        self.assertEqual(first['pedidos'][0]['turno'], 'noche')
+        self.assertEqual(first['pedidos'][0]['id'], second['pedidos'][0]['id'])
+        self.assertEqual(s.PedidoMaestro.query.count(), 1)
+        self.assertEqual(client.get(url + '&turno=dia').get_json()['turno_inicial'], 'noche')
 
     def test_stock_par_excel_preview_and_apply(self):
         order, line = self.order()
@@ -243,7 +262,11 @@ class PedidosServiceTests(unittest.TestCase):
         self.assertEqual(db.session.get(InventarioSede, (1, 'P1')).stock_actual, stock_before)
         self.assertGreaterEqual(line.sugerido, 0)
         bad, errors = s.validate_par_rows(order, [(2, {'id':'P1','area':line.area,'normal':float('inf'),'feriado':0,'rush':0,'domingo':0}),
-            for text in ['Guía #','Destino:','Casilla para marcar','Preparó:','Recibió:']: self.assertIn(text,r.get_data(as_text=True))
+                                                  (3, {'id':'P2','area':line.area,'normal':0,'feriado':0,'rush':0,'domingo':0})])
+        self.assertFalse(bad)
+        self.assertEqual(len(errors), 2)
+        order.estado = 'Pendiente'
+        db.session.commit()
         blocked = client.post('/api/pedido-maestro/stock-par/apply',
                               json={'pedido': order.id, 'revision': order.revision, 'filas': preview['validas']},
                               headers={'X-CSRFToken': 'test'})
@@ -315,7 +338,8 @@ class PedidosServiceTests(unittest.TestCase):
         self.assertEqual(closed.status_code,200)
         revision=closed.json['pedido']['revision']
         denied=self.post('admin_almacen',{'action':'reabrir_picking','pedido':order.id,'revision':revision})
-        self.assertEqual(line.sugerido,17)
+        self.assertEqual(denied.status_code,403)
+        reopened=self.post('admin_general',{'action':'reabrir_picking','pedido':order.id,'revision':revision})
         self.assertEqual(reopened.status_code,200)
         self.assertEqual(reopened.json['pedido']['estado'],'Reabierto')
         correction={'action':'picking','pedido':order.id,'revision':reopened.json['pedido']['revision'],'lineas':[{'id':line.id,'entregado':7,'picking':True}], 'cerrar':True}
