@@ -529,7 +529,9 @@
     if(action==='increments'){for(const key of ['feriado','rush','domingo'])$('#pm-increments-form').elements[key].value=state.incrementos[key];$('#pm-increments').showModal();return;}
     if(action==='crear'){run(()=>write('crear',{sede:Number($('#pm-sede').value),turno:$('#pm-turno').value}));return;}
     if(action==='import'){$('#pm-template').href='/pedido-maestro/plantilla.xlsx?sede='+state.sede;$('#pm-import').showModal();return;}
-    if(action==='import-par'){if(!order||order.estado!=='Borrador'||state.ventana?.key==='bloqueado'){toast('Abre una lista editable para importar Stock par.',true);return;}$('#pm-import-par-form').reset();$('#pm-import-par-preview').replaceChildren();$('#pm-import-par [data-pm=apply-par]').disabled=true;$('#pm-import-par').showModal();return;}
+    // Importar Stock par: el Administrador General puede abrirlo siempre, incluso con la
+    // lista ya enviada o la ventana bloqueada. Para el resto de roles se exige lista editable.
+    if(action==='import-par'){if(!order||(state.role!=='admin_general'&&(order.estado!=='Borrador'||state.ventana?.key==='bloqueado'))){toast('Abre una lista editable para importar Stock par.',true);return;}$('#pm-import-par-form').reset();$('#pm-import-par-preview').replaceChildren();$('#pm-import-par [data-pm=apply-par]').disabled=true;$('#pm-import-par').showModal();return;}
     if(!order)return;
     if(action==='edit'){setEditMode(!editMode);return;}
     if(action==='print'){printList();return;}

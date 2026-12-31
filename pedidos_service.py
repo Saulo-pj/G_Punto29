@@ -1205,6 +1205,11 @@ def assert_par_importable(user, order):
     assert_site(user, order.sede)
     if user.rol_nombre not in EDITORS:
         abort(403)
+    # El Administrador General conserva la importación de Stock Par aunque la lista
+    # ya haya sido enviada o la ventana esté en prórroga/bloqueada. El resto de roles
+    # (Administrador de Sede / Producción) sí queda bloqueado.
+    if user.rol_nombre == 'admin_general':
+        return
     if order.estado != 'Borrador' or ventana_pedido(order.sede, order.jornada, order.turno)['key'] == 'bloqueado':
         abort(409, 'La lista ya fue enviada o bloqueada.')
 

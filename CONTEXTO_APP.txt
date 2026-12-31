@@ -2376,3 +2376,24 @@ Modulo B ? scroll interno de la tabla y cabecera fija (local, 2027-01-02)
   `#pm-print-sheet .pm-t-items li.pm-t-cat` (`static/css/pedido-maestro.css`).
   Sigue siendo un ticket por area habilitada. Cache-buster de JS subido a
   `20270102-thermal-3`.
+- Importar Stock par con admin_general (Modulo B, 2027-01-02): el boton
+  Importar > Stock par quedaba bloqueado con el toast "Abre una lista editable
+  para importar Stock par." en cuanto la lista ya habia sido enviada o la
+  ventana estaba bloqueada, incluso para el Administrador General.
+  Ahora el Administrador General SIEMPRE puede abrir el flujo de Stock par y
+  editar filas/lista; el bloqueo y ese mensaje aplican solo a los demas roles
+  (Administrador de Sede / Produccion).
+  - Frontend: `static/js/pedido-maestro.js`, accion `import-par`, exime a
+    `state.role === 'admin_general'` de exigir estado Borrador y ventana abierta.
+  - Backend: `pedidos_service.assert_par_importable()` retorna temprano para
+    `admin_general`; `pedidos_module.maestro_par_preview` y `maestro_par_apply`
+    heredan esa regla. En la importacion de lista de productos
+    (`/api/pedido-maestro/importar-excel`) el chequeo de estado tambien se omite
+    para `admin_general`.
+  - `apply_par_rows()` ya recalcula en tiempo real STOCK PAR (DIA), PERFIL,
+    OBJETIVO, SUGERIDO AUTO y PEDIDO FINAL de la linea ademas de persistir
+    PedidoPar, asi que /checklist y /pedidos reflejan el cambio tras el reload.
+  - Prueba nueva `test_admin_general_imports_par_on_sent_list` en
+    `tests/test_pedidos_service.py`: sobre una lista enviada, admin_sala recibe
+    409 en preview y apply, y admin_general aplica y recalcula par/sugerido.
+  Cache-buster de JS subido a `20270102-par-admin-4`.

@@ -248,7 +248,9 @@ def register_pedidos(app):
             service.assert_site(current_user, site)
             order_id = request.form.get('pedido', type=int)
             order = db.session.get(service.PedidoMaestro, order_id) if order_id else None
-            if order and (order.sede != site or order.estado != 'Borrador'):
+            # El Administrador General puede importar sobre una lista ya emitida; el resto
+            # de roles solo mientras la lista siga en Borrador.
+            if order and (order.sede != site or (order.estado != 'Borrador' and current_user.rol_nombre != 'admin_general')):
                 raise ValueError('La sede o la lista abierta no coinciden.')
             # La importación entre sedes valida cada producto contra el INVENTARIO de la
             # sede destino (no solo contra el catálogo global de Productos).

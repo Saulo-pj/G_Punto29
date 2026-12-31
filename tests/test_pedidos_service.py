@@ -272,6 +272,35 @@ class PedidosServiceTests(unittest.TestCase):
                               headers={'X-CSRFToken': 'test'})
         self.assertEqual(blocked.status_code, 409)
 
+    def test_admin_general_imports_par_on_sent_list(self):
+        order, line = self.order()
+        order.estado = 'Pendiente'
+        db.session.commit()
+        filas = [{'fila': 2, 'id': line.producto, 'area': line.area, 'normal': 8, 'feriado': 9, 'rush': 10, 'domingo': 11}]
+        # Administrador de Sede: la lista ya fue enviada, así que previsualizar y aplicar quedan bloqueados.
+        sala = self.client('admin_sala')
+        self.assertEqual(sala.post('/api/pedido-maestro/stock-par/preview', data={'pedido': str(order.id)},
+                                   headers={'X-CSRFToken': 'test'}).status_code, 409)
+        self.assertEqual(sala.post('/api/pedido-maestro/stock-par/apply',
+                                   json={'pedido': order.id, 'revision': order.revision, 'filas': filas},
+                                   headers={'X-CSRFToken': 'test'}).status_code, 409)
+        # Administrador General: importa Stock par sobre la lista ya enviada y recalcula la fila.
+        response = self.client('admin_general').post('/api/pedido-maestro/stock-par/apply',
+                                                     json={'pedido': order.id, 'revision': order.revision, 'filas': filas},
+                                                     headers={'X-CSRFToken': 'test'})
+        self.assertEqual(response.status_code, 200)
+        db.session.expire_all()
+        line = db.session.get(s.PedidoMaestroLinea, line.id)
+        par = s.PedidoPar.query.filter_by(sede=1, turno='dia', producto='P1', area=line.area).one()
+        self.assertEqual((par.normal, par.feriado, par.rush, par.domingo), (8, 9, 10, 11))
+        self.assertEqual((line.normal, line.feriado, line.rush, line.domingo), (8, 9, 10, 11))
+        imported = dict(normal=8, feriado=9, rush=10, domingo=11)
+        kind, factor = s.profile(order.entrega, order.sede)
+        self.assertEqual((line.perfil, line.actual), (kind, 3))
+        self.assertEqual(s.par_perfil(line, order.entrega, order.sede), imported[kind])
+        self.assertEqual(line.sugerido, s.stock_sugerido(imported[kind], line.actual, factor))
+        self.assertEqual(line.objetivo, s.target_stock(imported[kind], factor))
+
     def test_one_master_and_inventory_only_no_duplicates(self):
         order,line=self.order()
         with self.assertRaises(Forbidden): s.create_order(self.user('cocinero'),1,'dia')
