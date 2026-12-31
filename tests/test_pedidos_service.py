@@ -176,9 +176,9 @@ class PedidosServiceTests(unittest.TestCase):
         with patch('pedidos_service.now_lima',return_value=datetime(2026,10,16,15,45,tzinfo=s.LIMA)):
             s.save_relay(night,self.user(),{'P1':5})
             self.assertEqual(s.requested(line),5)
-            self.assertEqual(s.requested(line)-line.final,-2)
+            self.assertEqual(s.requested(line)-line.pedido_preliminar,-2)
             s.save_relay(night,self.user(),{'P1':1})
-            self.assertEqual(s.requested(line)-line.final,2)
+            self.assertEqual(s.requested(line)-line.pedido_preliminar,2)
             with self.assertRaises(ValueError): s.save_relay(night,self.user(),{'P2':1})
 
     def test_picking_rolls_back_bad_batch_and_revisions(self):
@@ -315,7 +315,8 @@ class PedidosServiceTests(unittest.TestCase):
         s.emit(order,self.user());db.session.commit()
         data=s.serialize(order,self.user('admin_almacen'))
         self.assertEqual({x['area'] for x in data['lineas']},set(s.AREAS))
-        self.assertEqual(line.sugerido,17)
+        # Sugerido Auto = max(0, Stock Par del día (rush=15) − Stock Actual (3)) = 12.
+        self.assertEqual(line.sugerido,12)
         self.assertEqual(line.perfil,'rush')
 
     def test_manual_zero_profile_is_preserved(self):

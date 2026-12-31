@@ -777,7 +777,9 @@ def emit(order, user):
         ajuste = line.final - line.sugerido
         par = par_perfil(line, order.entrega, order.sede)
         line.objetivo, line.perfil = target_stock(par, factor), kind
-        line.sugerido = max(0, line.objetivo - line.actual)
+        # Sugerido Auto = max(0, Stock Par del día (por perfil) − Stock Actual).
+        # No se usa el objetivo escalado por el factor para no inflar el sugerido.
+        line.sugerido = stock_sugerido(par, line.actual)
         line.final = max(0, line.sugerido + ajuste)
     now = now_lima()
     order.enviado, order.emisor = now.replace(tzinfo=None), user.id_usuario
@@ -826,6 +828,8 @@ def save_relay(order, user, payload):
             # Trazabilidad aditiva: conserva el preliminar original y el stock real 3:30 PM.
             line.pedido_preliminar = line.final if line.pedido_preliminar is None else line.pedido_preliminar
             line.stock_relevo = stocks[product]
+            # El despacho solicitado es el Pedido Final: el Relevo ajusta ese mismo valor.
+            line.final = envio_ajustado(line.objetivo, used)
             line.hubo_relevo = True
             line.nota_relevo = 'Relevo 3:30 PM'
             line.relevo_en, line.relevo_por = now.replace(tzinfo=None), user.id_usuario
@@ -833,7 +837,13 @@ def save_relay(order, user, payload):
 
 
 def requested(line):
-    return envio_ajustado(line.objetivo, line.relevo) if line.relevo is not None else line.final
+    """Despacho solicitado en Almacen: SIEMPRE el Pedido Final vigente de la linea.
+
+    Ambas vistas (/checklist y /pedidos) leen este mismo campo, de modo que
+    cualquier edicion de Pedido Final (o el ajuste del Relevo) queda reflejada
+    de inmediato en el despacho solicitado.
+    """
+    return line.final
 
 
 def consolidated_dispatch(sede, delivery, turno=None):

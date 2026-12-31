@@ -442,3 +442,30 @@
     font-weight:700 !important;
     opacity:1 !important;
 }
+/* Mismo formato de encabezado de Categoría en /checklist y /pedidos: "Nombre · N ítems". */
+#pedido-maestro .pm-category-count::before {
+    content:"·";
+    margin:0 7px 0 2px;
+    color:#b08a3e;
+}
+
+/* Imprimir lista (/checklist): hoja A4 limpia, agrupada por Categoría y A–Z, con
+   casilla en blanco para anotar a mano el Stock Actual antes de cargarlo al sistema. */
+#pm-print-sheet { display:none; color:#111; background:#fff; font-family:system-ui,'Segoe UI',Arial,sans-serif; }
+#pm-print-sheet .pm-sheet-head h1 { margin:0 0 2px; font-size:17px; }
+#pm-print-sheet .pm-sheet-head p { margin:0 0 10px; font-size:12px; color:#555; }
+#pm-print-sheet .pm-sheet-table { width:100%; border-collapse:collapse; }
+#pm-print-sheet .pm-sheet-table th,
+#pm-print-sheet .pm-sheet-table td { border:1px solid #999; padding:5px 7px; font-size:12px; text-align:left; vertical-align:middle; }
+#pm-print-sheet .pm-sheet-table thead th { background:#eee; font-size:11px; text-transform:uppercase; letter-spacing:.3px; }
+#pm-print-sheet .pm-sheet-table td small { display:block; color:#666; font-size:10px; }
+#pm-print-sheet .pm-sheet-table td.num { text-align:right; }
+#pm-print-sheet .pm-sheet-category th { background:#f0eadd; font-weight:700; letter-spacing:.2px; }
+#pm-print-sheet .pm-sheet-blank { min-width:95px; height:22px; }
+@media print {
+    @page { size:A4; margin:12mm; }
+    body.pm-print-mode > *:not(#pm-print-sheet) { display:none !important; }
+    body.pm-print-mode #pm-print-sheet { display:block !important; }
+    #pm-print-sheet .pm-sheet-table thead { display:table-header-group; }
+    #pm-print-sheet .pm-sheet-table tr { break-inside:avoid; }
+}

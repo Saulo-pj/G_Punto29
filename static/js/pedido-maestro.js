@@ -32,11 +32,16 @@
   const parValue = l => Number(l?.[parField()] ?? l?.normal ?? 0);
   const sugeridoValue = (par, actual) => Math.max(0, Number(par) - Number(actual||0));
   const diffClass = d => d>0 ? 'diff-pos' : d<0 ? 'diff-neg' : 'diff-zero';
+  const SIN_CATEGORIA = 'Sin categoría';
+  // Orden único para /checklist y /pedidos: agrupado por Categoría y A–Z por insumo.
+  const byCategoryName = (a, b) => (a.categoria || SIN_CATEGORIA).localeCompare(b.categoria || SIN_CATEGORIA) || (a.nombre || '').localeCompare(b.nombre || '');
+  // Trazabilidad exacta del cambio manual frente al Sugerido Auto.
   function traceCell(final, sugerido) {
-    const delta=(Number(final)||0)-(Number(sugerido)||0);
-    const cls=delta===0?'trace-normal':delta>0?'trace-up':'trace-down';
-    const text=delta===0?'Automático':(delta>0?'+':'')+delta+' manual';
-    return `<span class="pm-badge ${cls}" data-trace>${esc(text)}</span>`;
+    const f = Number(final) || 0, s = Number(sugerido) || 0, delta = f - s;
+    if (delta === 0) return `<span class="pm-badge trace-normal" data-trace>Automático</span>`;
+    const cls = delta > 0 ? 'trace-up' : 'trace-down';
+    const text = `Editado: ${numFmt(s)} &#8594; ${numFmt(f)} (${delta > 0 ? '+' : ''}${numFmt(delta)})`;
+    return `<span class="pm-badge ${cls}" data-trace>${text}</span>`;
   }
   const numFmt = v => { const n = Number(v); if (!Number.isFinite(n)) return ''; return Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000); };
   // Etiquetas de relevo: "Relevo · Antes: X" (ajuste Día→Noche) y "Dejó Noche: X" (arrastre al cierre).
@@ -271,13 +276,44 @@
     const content=entries.map(([area,amount])=>`<span class="${expanded?'pm-destination-chip':'pm-destination-icon'}" title="${esc(area)} [${amount}]">${icon(icons[area]||'layers')}${expanded?`<span>${esc(area)} <b>[${amount}]</b></span>`:''}</span>`).join('');
     return `<button type="button" class="pm-destinations ${expanded?'expanded':''}" data-expand-product="${esc(line.producto)}" data-no-action-icon aria-expanded="${expanded}" aria-label="${expanded?'Colapsar':'Desglosar'} destinos de ${esc(line.nombre)}">${content}</button>`;
   }
+  // Hoja A4 de "Imprimir lista" (solo Checklist): fila por insumo con casilla en
+  // blanco para anotar a mano el Stock Actual antes de cargarlo al sistema.
+  const printSheet = document.createElement('div');
+  printSheet.id = 'pm-print-sheet';
+  printSheet.setAttribute('aria-hidden', 'true');
+  document.body.append(printSheet);
+  function printList() {
+    if (warehouse || !order) return;
+    const perfil = state?.perfil || order.perfil_entrega || 'normal';
+    const label = {normal:'Día normal',feriado:'Feriado nacional',rush:'Alta demanda / Rush',domingo:'Domingo especial'}[perfil] || 'Día normal';
+    const searchTerm = $('#pm-search').value.trim();
+    const rows = grouped().filter(l => searchTerm ? fuzzy(l.producto + ' ' + l.nombre + ' ' + l.area, searchTerm) : (standardAreas.includes(activeList) ? l.area === activeList : l.lista === activeList)).sort(byCategoryName);
+    let category, html = '';
+    rows.forEach(l => {
+      const categoria = l.categoria || SIN_CATEGORIA;
+      if (categoria !== category) {
+        category = categoria;
+        const count = rows.filter(r => (r.categoria || SIN_CATEGORIA) === category).length;
+        html += `<tr class="pm-sheet-category"><th colspan="5">${esc(category)} &middot; ${count} ${count === 1 ? 'ítem' : 'ítems'}</th></tr>`;
+      }
+      html += `<tr><td>${esc(l.nombre)}<small>${esc(l.producto)}</small></td><td>${esc(l.area || '')}</td><td>${esc(l.unidad || '')}</td><td class="num">${esc(numFmt(parValue(l)))}</td><td class="pm-sheet-blank"></td></tr>`;
+    });
+    const fecha = String(order.entrega || '').split('-').reverse().join('/');
+    printSheet.innerHTML = `<header class="pm-sheet-head"><h1>Checklist &middot; ${esc(order.sede_nombre || '')}</h1><p>Entrega ${esc(fecha)} &middot; Turno ${order.turno === 'dia' ? 'Día' : 'Noche'} &middot; ${esc(label)}</p></header>` +
+      `<table class="pm-sheet-table"><thead><tr><th>Insumo / ID</th><th>Área</th><th>Unidad</th><th>Stock Par (Día)</th><th>Stock Actual</th></tr></thead><tbody>${html}</tbody></table>`;
+    document.body.classList.add('pm-print-mode');
+    const done = () => { document.body.classList.remove('pm-print-mode'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    window.print();
+    setTimeout(done, 1500);
+  }
   function render() {
     const editor = !warehouse, emit = ['admin_general','admin_sala'].includes(state.role);
     // Solo la lista en Borrador es editable; el Administrador General puede editar aunque ya esté confirmada.
     const canEditList = !warehouse && Boolean(order) && (order.estado === 'Borrador' || state.role === 'admin_general') && emit;
     if (!canEditList) editMode = false;
     syncEditMode(editMode, canEditList);
-    $$('[data-pm]').forEach(b => { const a=b.dataset.pm; if (a==='crear') b.hidden=!editor||Boolean(order); if(a==='emitir'||a==='relevo') b.hidden=!editor||!emit; if(['toggle','picking','cerrar'].includes(a)) b.hidden=!warehouse; if(a==='reabrir_picking')b.hidden=!warehouse||state.role!=='admin_general'||order?.estado!=='Despachado'; if(warehouse&&a==='toggle')b.innerHTML=icon('layers')+(breakdown?'Vista Consolidada':'Desglose por área'); if(a==='extend')b.hidden=state.role!=='admin_general'; if(a==='increments')b.hidden=warehouse||!emit; });
+    $$('[data-pm]').forEach(b => { const a=b.dataset.pm; if (a==='crear') b.hidden=!editor||Boolean(order); if(a==='emitir'||a==='relevo') b.hidden=!editor||!emit; if(['toggle','picking','cerrar'].includes(a)) b.hidden=!warehouse; if(a==='reabrir_picking')b.hidden=!warehouse||state.role!=='admin_general'||order?.estado!=='Despachado'; if(warehouse&&a==='toggle')b.innerHTML=icon('layers')+(breakdown?'Vista Consolidada':'Desglose por área'); if(a==='extend')b.hidden=state.role!=='admin_general'; if(a==='increments')b.hidden=warehouse||!emit; if(a==='print')b.hidden=warehouse||!emit||!order; });
     const shift=$('#pm-shift-badge'), isDay=(warehouse?order?.turno:$('#pm-turno').value)==='dia'; shift.hidden=true; shift.className='pm-shift-badge '+(isDay?'day':'night'); shift.innerHTML=icon(isDay?'sun':'moon')+'TURNO '+(isDay?'D\u00cdA':'NOCHE');
     const jn=$('#pm-jornada'); if(jn){ const jf=state.fechas||{}; jn.textContent=jf.madrugada?'Madrugada':'Jornada '+(jf.jornada||''); }
     $$('[data-pm]').forEach(b=>{const a=b.dataset.pm;if(a==='emitir')b.disabled=!order||order.estado!=='Borrador';if(a==='relevo')b.disabled=!order||order.turno!=='noche'||order.estado!=='Pendiente';if(['picking','cerrar'].includes(a))b.disabled=!order||!(order.estado==='Pendiente'||order.estado==='Reabierto'&&state.role==='admin_general');});
@@ -299,16 +335,19 @@
     const selectAll=$('.pm-select-all');selectAll.hidden=!warehouse||!dispatchable;
     const tableBar=$('#pm-table-bar'); if(tableBar)tableBar.hidden=!warehouse||!dispatchable;
     const searchTerm = $('#pm-search').value.trim();
-    const rows=grouped().filter(l=>warehouse?(searchTerm?fuzzy(l.producto+' '+l.nombre,searchTerm):true):(searchTerm?fuzzy(l.producto+' '+l.nombre+' '+l.area,searchTerm):(standardAreas.includes(activeList)?l.area===activeList:l.lista===activeList))).sort((a,b)=>warehouse?(a.categoria.localeCompare(b.categoria)||a.nombre.localeCompare(b.nombre)):((a.subarea||'').localeCompare(b.subarea||'')||a.categoria.localeCompare(b.categoria)||a.nombre.localeCompare(b.nombre)));
+    const rows=grouped().filter(l=>warehouse?(searchTerm?fuzzy(l.producto+' '+l.nombre,searchTerm):true):(searchTerm?fuzzy(l.producto+' '+l.nombre+' '+l.area,searchTerm):(standardAreas.includes(activeList)?l.area===activeList:l.lista===activeList))).sort(byCategoryName);
     const warehouseHead='<tr class="pm-category-head">'+['BOX','INSUMO / ID','ÁREA','STOCK SEDE','DESPACHO SOLICITADO','DESPACHADO REAL','DIF.'].map(t=>'<th>'+esc(t)+'</th>').join('')+'</tr>';
     let category;
     rows.forEach(l => {
-      if (warehouse&&l.categoria!==category) { category=l.categoria; const count=rows.filter(r=>r.categoria===category).length; body.insertAdjacentHTML('beforeend',`<tr class="pm-category"><td colspan="7"><span class="pm-category-name">${esc(category)}</span><span class="pm-category-count">${count} ${count===1?'ítem':'ítems'}</span></td></tr>`+warehouseHead); }
+      // /checklist y /pedidos comparten el mismo agrupado por Categoría con encabezado idéntico.
+      const categoria=l.categoria||SIN_CATEGORIA;
+      if (categoria!==category) { category=categoria; const count=rows.filter(r=>(r.categoria||SIN_CATEGORIA)===category).length; body.insertAdjacentHTML('beforeend',`<tr class="pm-category"><td colspan="${warehouse?7:8}"><span class="pm-category-name">${esc(category)}</span><span class="pm-category-count">${count} ${count===1?'ítem':'ítems'}</span></td></tr>`+(warehouse?warehouseHead:'')); }
       const tr=document.createElement('tr'); tr.dataset.id=l.id; tr.dataset.members=l.members.map(x=>x.id).join(','); if(warehouse&&l.picking)tr.classList.add('is-picked');
       const title=warehouse?`<strong>${esc(l.nombre)}</strong><small style="display:block;color:#666">${esc(l.producto)}</small>`:`<strong>${esc(l.nombre)}</strong><small style="display:block;color:#666">${esc(l.producto)} &middot; ${esc(l.unidad)} &middot; ${esc(l.members.map(x=>`${x.pedido} ${x.area}`).join(' / '))}</small>`;
       if(warehouse) { const diff=Number(l.entregado||0)-Number(l.pedido||0); tr.innerHTML=`<td><input type="checkbox" data-pick ${l.picking?'checked':''} ${dispatchable?'':'disabled'} aria-label="Picking ${esc(l.nombre)}"></td><td>${title}${refBadges(l)}</td><td class="pm-destination-cell">${destinationCell(l)}</td><td class="pm-stock-sede">${l.actual}</td><td class="pm-requested">${l.pedido}</td><td>${step(l.entregado,'entregado',l.id,!dispatchable)}</td><td data-diff class="${diffClass(diff)}"><span class="pm-diff">${diff>0?'+':''}${diff.toFixed(0)}</span></td>`; }
       else {
         const par=parValue(l), puedePar=editable&&editMode;
+        const sug=l.actual==null?null:sugeridoValue(par,l.actual);
         const areaValues=[...new Set((state.area_options||[]).map(x=>x.area))];const selectedArea=(state.area_options||[]).find(x=>x.subarea===l.subarea)?.area||'';const subValues=(state.area_options||[]).filter(x=>x.area===selectedArea);
         const areaCell=puedePar?`<div class="pm-config-cell"><select class="pm-area-select" data-field="parent-area" aria-label="Área ${esc(l.nombre)}" required><option value="">Elige área</option>${areaValues.map(a=>`<option value="${esc(a)}" ${a===selectedArea?'selected':''}>${esc(a)}</option>`).join('')}</select><select class="pm-subarea-select" data-field="subarea" aria-label="Subárea ${esc(l.nombre)}" required><option value="">Elige subárea</option>${subValues.map(x=>`<option value="${esc(x.subarea)}" ${x.subarea===l.subarea?'selected':''}>${esc(x.subarea)}</option>`).join('')}</select></div>`:esc(l.area);
         const parCell=puedePar?`<div class="pm-par-cell">${[['normal','Día normal','sun'],['feriado','Feriado nacional','calendar-flag'],['rush','Alta demanda / Rush','calendar-flame'],['domingo','Domingo especial','calendar-star']].map(([key,label,ico])=>`<label class="pm-profile-${key}" title="${label}">${icon(ico)}<input class="pm-par-input" type="number" min="0" step="any" inputmode="decimal" data-field="par-${key}" ${l['manual_'+key]?'data-manual="1"':''} aria-label="Stock Par ${label} ${esc(l.nombre)}" value="${Number(l[key]||0)}"></label>`).join('')}</div>`:par;
@@ -317,9 +356,9 @@
           `<td>${esc(l.unidad||'')}</td>`+
           `<td data-par-cell class="pm-par-col pm-par-col-${profile}">${parCell}</td>`+
           `<td><input class="pm-stock-input" type="number" min="0" step="any" inputmode="decimal" data-field="actual" aria-label="Stock Actual ${esc(l.nombre)}" value="${l.actual??''}" ${editable?'':'disabled'}></td>`+
-          `<td data-sugerido>${l.actual===null?'—':l.sugerido}</td>`+
+          `<td data-sugerido>${l.actual==null?'—':sugeridoValue(par,l.actual)}</td>`+
           `<td>${step(l.final??0,'final',l.id,!editable)}</td>`+
-          `<td>${traceCell(l.final,l.sugerido)}${refBadges(l)}</td>`;
+          `<td>${traceCell(l.final,sug??0)}${refBadges(l)}</td>`;
       }
       body.append(tr);
     });
@@ -461,6 +500,7 @@
     if(action==='import'){e.stopPropagation();$('#pm-template').href='/pedido-maestro/plantilla.xlsx?sede='+state.sede;$('#pm-import').showModal();return;}
     if(!order)return;
     if(action==='edit'){setEditMode(!editMode);return;}
+    if(action==='print'){printList();return;}
     if(action==='extend'){e.stopPropagation();$('#pm-extend').showModal();return;}
     if(action==='toggle'){breakdown=!breakdown;btn.innerHTML=icon('layers')+(breakdown?'Vista Consolidada':'Desglose por área');render();}
     if(action==='emitir')run(async()=>{await stockSaveQueue;if(order.lineas.some(l=>l.actual===null))throw new Error('Registra Stock Actual en todos los insumos antes de enviar.');await write('emitir');});

@@ -30,7 +30,8 @@ async function setup(warehouse=false, prepare=()=>{}) {
  assert.equal(d.querySelector('.pm-toolbar-bottom [data-pm=add]'),null);
  d.querySelector('[data-pm=edit]').click();
  assert.equal(d.querySelectorAll('#pm-rows .pm-config-cell select').length,4);
- assert.equal(d.querySelectorAll('#pm-rows tr:first-child .pm-par-input').length,4);
+ assert.equal(d.querySelectorAll('#pm-rows .pm-category').length,1);
+ assert.equal(d.querySelector('#pm-rows tr[data-id]').querySelectorAll('.pm-par-input').length,4);
  assert.ok(d.querySelector('#pm-rows .pm-profile-feriado svg[data-lucide="calendar-flag"]'));
  assert.ok(d.querySelector('#pm-rows .pm-profile-domingo svg[data-lucide="calendar-star"]'));
  const quickSearch=d.querySelector('#pm-search');quickSearch.value='P2';quickSearch.dispatchEvent(new w.Event('input',{bubbles:true}));

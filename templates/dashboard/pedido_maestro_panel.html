@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="{{ url_for('static', filename='css/pedido-maestro.css', v='20261231-legible-1') }}&amp;ui=20261231-legible-1">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pedido-maestro.css', v='20261231-modulo-b-1') }}&amp;ui=20261231-modulo-b-1">
 <section id="pedido-maestro" data-vista="{{ 'almacen' if request.endpoint == 'pedidos' else 'checklist' }}" aria-label="Pedido Maestro">
   <div id="pm-open-screen"><button type="button" data-pm="open-list" data-no-action-icon><i data-lucide="book"></i>Abrir lista</button></div>
   <div id="pm-workspace" hidden>
@@ -17,7 +17,7 @@
       <button type="button" data-pm="increments" data-no-action-icon title="Incrementos de Stock Par"><i data-lucide="settings"></i>Incrementos</button>
       <button type="button" data-pm="extend" data-no-action-icon hidden><i data-lucide="clock"></i>Extender plazo</button>
     </header>
-    <div class="pm-toolbar pm-toolbar-bottom"><div class="pm-searchbox"><input id="pm-search" type="search" placeholder="Buscar ID o insumo..." aria-label="Filtrar insumos"><div id="pm-search-results" class="pm-search-results" hidden></div></div><button type="button" data-pm="edit" id="pm-edit-toggle" data-no-action-icon aria-pressed="false" title="Editar la lista predeterminada"><i data-lucide="edit-3"></i>Editar lista</button><button type="button" data-pm="import" data-no-action-icon><i data-lucide="upload"></i>Importar lista</button><a id="pm-list-excel" data-no-action-icon><i data-lucide="download"></i>Exportar lista</a><a id="pm-stock-excel" data-no-action-icon><i data-lucide="table"></i>Exportar stock</a><button type="button" data-pm="emitir" data-no-action-icon><i data-lucide="send"></i>Enviar pedido</button></div>
+    <div class="pm-toolbar pm-toolbar-bottom"><div class="pm-searchbox"><input id="pm-search" type="search" placeholder="Buscar ID o insumo..." aria-label="Filtrar insumos"><div id="pm-search-results" class="pm-search-results" hidden></div></div><button type="button" data-pm="edit" id="pm-edit-toggle" data-no-action-icon aria-pressed="false" title="Editar la lista predeterminada"><i data-lucide="edit-3"></i>Editar lista</button><button type="button" data-pm="import" data-no-action-icon><i data-lucide="upload"></i>Importar lista</button><a id="pm-list-excel" data-no-action-icon><i data-lucide="download"></i>Exportar lista</a><a id="pm-stock-excel" data-no-action-icon><i data-lucide="table"></i>Exportar stock</a><button type="button" data-pm="print" data-no-action-icon hidden><i data-lucide="printer"></i>Imprimir lista</button><button type="button" data-pm="emitir" data-no-action-icon><i data-lucide="send"></i>Enviar pedido</button></div>
   </div>
   <div class="pm-banner" id="pm-banner" hidden></div>
   <div class="pm-edit-banner" id="pm-edit-banner" hidden role="status"><i data-lucide="pen-line"></i><span>Modo edición: ajusta Área, Subárea y Stock Par por perfil. Los cambios se guardan automáticamente.</span><button type="button" data-pm="edit" data-no-action-icon><i data-lucide="check"></i>Guardar y salir</button></div>
@@ -53,4 +53,4 @@
   <dialog id="pm-relay"><form id="pm-relay-form"><header><strong>Relevo D&#237;a &#8594; Noche &#183; 3:30&#8211;4:00 PM</strong><button type="button" data-pm="cancel" data-no-action-icon aria-label="Cerrar"><i data-lucide="x"></i></button></header><p>Solo insumos compartidos entre despachos de 8:30 AM y 4:30 PM.</p><div id="pm-relay-rows"></div><footer><button type="submit" data-no-action-icon><i data-lucide="save"></i>Guardar relevo</button></footer></form></dialog>
   <div id="pm-toasts" role="status" aria-live="polite"></div>
 </section>
-<script defer src="{{ url_for('static', filename='js/pedido-maestro.js', v='20261231-relevo-2') }}&amp;ui=20261231-relevo-2"></script>
+<script defer src="{{ url_for('static', filename='js/pedido-maestro.js', v='20261231-modulo-b-1') }}&amp;ui=20261231-modulo-b-1"></script>
