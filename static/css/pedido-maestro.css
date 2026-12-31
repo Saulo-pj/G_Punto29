@@ -456,28 +456,24 @@
     color:#b08a3e;
 }
 
-/* "Imprimir lista" (/checklist): tickets térmicos de 80mm (ancho útil 72mm), en
-   blanco y negro puro de alto contraste, sin fondos grises y con casilla en blanco
-   para anotar a mano el Stock Actual. Una sección por Categoría con línea de corte. */
-#pm-print-sheet { display:none; color:#000; background:#fff; font-family:Arial,Helvetica,sans-serif; }
-#pm-print-sheet .pm-ticket { break-inside:avoid; page-break-after:always; padding:0 0 3mm; }
-#pm-print-sheet .pm-ticket:last-child { page-break-after:auto; }
-#pm-print-sheet .pm-t-head { margin:0 0 1.5mm; padding:0 0 1.5mm; border-bottom:2px solid #000; }
-#pm-print-sheet .pm-t-head b { display:block; font-size:13px; font-weight:700; text-transform:uppercase; }
-#pm-print-sheet .pm-t-head small { display:block; font-size:10px; font-weight:700; }
+/* Tickets térmicos: 72mm útiles, una línea por insumo y corte por área. */
+#pm-print-sheet { display:none; width:72mm; max-width:72mm; color:#000; background:#fff; font-family:Arial,Helvetica,sans-serif; font-weight:700; }
+#pm-print-sheet .pm-ticket { page-break-after:always; break-after:page; padding:0 0 1mm; }
+#pm-print-sheet .pm-ticket:last-child { page-break-after:auto; break-after:auto; }
+#pm-print-sheet .pm-t-head { margin:0 0 1mm; padding:0 0 1mm; border-bottom:2px solid #000; }
+#pm-print-sheet .pm-t-head b { display:block; font-size:12px; font-weight:700; text-transform:uppercase; }
+#pm-print-sheet .pm-t-head small { display:block; font-size:9px; font-weight:700; }
 #pm-print-sheet .pm-t-items { list-style:none; margin:0; padding:0; }
-#pm-print-sheet .pm-t-items li { display:flex; align-items:baseline; gap:4px; padding:1.4mm 0; border-bottom:1px dotted #000; font-size:11px; font-weight:700; }
-#pm-print-sheet .pm-t-items li:last-child { border-bottom:0; }
-#pm-print-sheet .pm-t-name { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
-#pm-print-sheet .pm-t-area { font-size:9px; }
-#pm-print-sheet .pm-t-par { flex:0 0 auto; min-width:9mm; text-align:right; font-size:12px; font-weight:700; }
-#pm-print-sheet .pm-t-blank { flex:0 0 auto; width:22mm; height:4mm; border-bottom:1px solid #000; }
-#pm-print-sheet .pm-t-cut { margin-top:2mm; font-size:9px; letter-spacing:1px; text-align:center; }
+#pm-print-sheet .pm-t-items li { display:flex; align-items:baseline; gap:3px; padding:2px 0; border-bottom:1px dotted #000; font-size:10px; font-weight:700; white-space:nowrap; }
+#pm-print-sheet .pm-t-name { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#pm-print-sheet .pm-t-par { flex:0 0 auto; min-width:8mm; text-align:right; font-size:12px; font-weight:700; }
+#pm-print-sheet .pm-t-blank { flex:0 0 auto; width:17mm; height:3mm; border-bottom:1px solid #000; }
+#pm-print-sheet .pm-t-cut { margin-top:1mm; border-top:1px dotted #000; font-size:9px; letter-spacing:1px; text-align:center; }
 @media print {
     @page { size:80mm auto; margin:3mm; }
     body.pm-print-mode > *:not(#pm-print-sheet) { display:none !important; }
     body.pm-print-mode #pm-print-sheet { display:block !important; }
     #pm-print-sheet .pm-ticket { page-break-after:always; }
-    #pm-print-sheet .pm-ticket:last-child { page-break-after:auto; }
+    #pm-print-sheet .pm-ticket:last-child { page-break-after:auto; break-after:auto; }
     #pm-print-sheet .pm-t-items li { break-inside:avoid; }
 }

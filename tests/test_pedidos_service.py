@@ -124,6 +124,81 @@ class PedidosServiceTests(unittest.TestCase):
         db.session.flush()
         self.assertEqual(s.enabled_areas(1),list(s.AREAS))
         self.assertEqual(s.enabled_areas(2),[])
+
+    def test_barra_salon_aliases_inventory_and_idempotent_repair(self):
+        sala = Area(id_area=12, nombre_area='Sala / Salón', nombre_normalizado='sala_salon', activo=True)
+        db.session.add(sala)
+        db.session.flush()
+        barra = Subarea(id_subarea=12, id_area=12, nombre_subarea='Barra', nombre_normalizado='barra', activo=True, tipo_subarea='fisica')
+        salon = Subarea(id_subarea=13, id_area=12, nombre_subarea='Salón', nombre_normalizado='salon', activo=True, tipo_subarea='fisica')
+        duplicate = Subarea(id_subarea=14, id_area=1, nombre_subarea='Salón', nombre_normalizado='salon_cocina', activo=False, tipo_subarea='fisica')
+        db.session.add_all([barra, salon, duplicate])
+        db.session.flush()
+        db.session.add(SubareaSede(id_sede=1, id_area=1, id_subarea=14, activo=True))
+        db.session.add_all([Producto(id_producto='PROD0216', nombre_producto='LIMÓN BAR', area='Sala', subarea='Barra', unidad='kg'),
+                            Producto(id_producto='P4', nombre_producto='Insumo Salón', area='Sala', subarea='Salón', unidad='kg'),
+                            Producto(id_producto='P5', nombre_producto='Insumo Cocina', area='Cocina', subarea='Salón', unidad='kg')])
+        db.session.flush()
+        for index in range(61):
+            pid = f'A{index:03d}'
+            db.session.add(Producto(id_producto=pid, nombre_producto=pid))
+            db.session.add(InventarioSede(id_sede=1, id_producto=pid))
+        db.session.add_all([InventarioSede(id_sede=1, id_producto='PROD0216', area='sala', subarea='bar'),
+                            InventarioSede(id_sede=1, id_producto='P4', area='Sala', subarea='SALON'),
+                            InventarioSede(id_sede=1, id_producto='P5', area='Cocina', subarea='Salón'),
+                            InventarioSede(id_sede=2, id_producto='P4', area='sala / salon', subarea='salon')])
+        db.session.flush()
+        first = s.sanear_vinculos_bar_salon()
+        db.session.flush()
+        self.assertEqual(first['vinculos'], 6)
+        agenda = json.loads(db.session.get(AgendaPersistencia, 1).datos_json)
+        for site_id in (1, 2):
+            assignments = [row for row in agenda['asignacionesCatalogo'] if row['sedeId'] == site_id]
+            self.assertTrue(assignments)
+            self.assertTrue(all({barra.id_subarea, salon.id_subarea} <= set(row['subareaIds']) for row in assignments))
+        self.assertEqual(s.sanear_vinculos_bar_salon()['vinculos'], 0)
+        self.assertEqual(s.sanear_vinculos_bar_salon()['inventarios'], 0)
+        self.assertEqual(s.sanear_vinculos_bar_salon()['asignaciones'], 0)
+        self.assertEqual(self.client('admin_sala').post('/api/pedido-maestro/sanear-vinculos-bar-salon',
+                         headers={'X-CSRFToken':'test'}).status_code, 403)
+        self.assertEqual(self.client('admin_general').post('/api/pedido-maestro/sanear-vinculos-bar-salon',
+                         headers={'X-CSRFToken':'test'}).get_json()['vinculos'], 0)
+        options = s.site_area_options(1)
+        self.assertIn({'area':'Sala / Salón','subarea':'Barra','tab':'Bar'}, options)
+        self.assertIn({'area':'Sala / Salón','subarea':'Salón','tab':'Salón'}, options)
+        self.assertNotIn({'area':'Cocina','subarea':'Salón','tab':'Salón'}, options)
+        self.assertIn('Bar', s.enabled_areas(1))
+        self.assertIn('Salón', s.enabled_areas(1))
+        self.assertEqual(s.resolve_destination(1, 'bar', 'BARRA'), ('Bar', 'Barra'))
+        self.assertEqual(s.resolve_destination(1, 'Sala / Salón', 'SALON'), ('Salón', 'Salón'))
+        order = s.create_order(self.user(), 1, 'dia')
+        s.add_line(order, self.user(), {'producto':'prod0216','area':'Bar','subarea':'bar','fija':True})
+        s.add_line(order, self.user(), {'producto':'P4','area':'Salón','subarea':'SALON','fija':True})
+        db.session.commit()
+        self.assertEqual({line.area for line in s.lines(order)}, {'Bar', 'Salón'})
+        self.assertEqual(db.session.get(InventarioSede, (1, 'PROD0216')).id_subarea_sede, barra.id_subarea)
+        self.assertEqual(db.session.get(InventarioSede, (1, 'PROD0216')).stock_actual, 0)
+        self.assertEqual(db.session.get(InventarioSede, (1, 'P4')).id_subarea_sede, salon.id_subarea)
+        self.assertEqual(db.session.get(InventarioSede, (2, 'P4')).id_subarea_sede, salon.id_subarea)
+        self.assertIsNone(db.session.get(InventarioSede, (1, 'P5')).id_subarea_sede)
+        self.assertEqual(s.inventory_product_for_site(2, 'p4'), 'P4')
+        self.assertEqual(s.search_inventory(1, 'prod0216')[0]['id'], 'PROD0216')
+        self.assertNotIn('PROD0216', {row['id'] for row in s.search_inventory(1, '')})
+        data = self.client('admin_sala').get('/api/pedido-maestro?vista=checklist').get_json()
+        self.assertIn('Bar', data['areas'])
+        self.assertIn('Salón', data['areas'])
+        response = self.post('admin_sala', {'action':'agregar', 'pedido':order.id,
+                                           'revision':order.revision, 'producto':'P2',
+                                           'area':'Barra', 'subarea':'Barra', 'fija':True})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn('Sede 20', s.missing_inventory_message(2, 'PROD0216'))
+        self.assertIn('InventarioSede', s.missing_inventory_message(2, 'PROD0216'))
+        order20 = s.create_order(self.user('admin_general'), 2, 'dia')
+        with self.assertRaisesRegex(ValueError, 'InventarioSede de Sede 20'):
+            s.add_line(order20, self.user('admin_general'), {'producto':'PROD0216', 'area':'Bar', 'subarea':'Barra'})
+        missing = self.client('admin_general').get('/api/pedido-maestro/inventario?sede=2&q=prod0216').get_json()
+        self.assertEqual(missing['productos'], [])
+        self.assertIn('Sede 20', missing['message'])
     def test_stock_required_and_finite(self):
         for value in [None,'',-1,'nan','inf',True]:
             with self.assertRaises(ValueError): s.stock_sugerido(10,value)

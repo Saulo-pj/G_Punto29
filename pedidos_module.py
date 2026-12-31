@@ -10,6 +10,14 @@ import pedidos_service as service
 
 
 def register_pedidos(app):
+    @app.cli.command('sanear-pedido-maestro-bar-salon')
+    def sanear_pedido_maestro_bar_salon():
+        """Railway: flask sanear-pedido-maestro-bar-salon."""
+        import click
+        result = service.sanear_vinculos_bar_salon()
+        db.session.commit()
+        click.echo(result)
+
     @app.before_request
     def pedidos_rbac():
         if not request.path.startswith(('/checklist', '/api/checklist', '/pedidos', '/productos', '/api/productos', '/admin/ajustes', '/admin/permisos', '/api/admin/sede-subareas', '/api/pedido-maestro')):
@@ -90,7 +98,21 @@ def register_pedidos(app):
             abort(403)
         site = request.args.get('sede', type=int) or current_user.id_sede
         service.assert_site(current_user, site)
-        return jsonify(productos=service.search_inventory(site, request.args.get('q', '')[:100]))
+        query = request.args.get('q', '')[:100]
+        products = service.search_inventory(site, query)
+        message = service.missing_inventory_message(site, query) if query and not products and any(
+            service.normalize(row.id_producto) == service.normalize(query) for row in Producto.query.all()) else None
+        return jsonify(productos=products, message=message)
+
+    @app.post('/api/pedido-maestro/sanear-vinculos-bar-salon')
+    @login_required
+    def maestro_sanear_vinculos_bar_salon():
+        """Ejecución manual idempotente para Sede 17 y Sede 20 en Railway."""
+        if current_user.rol_nombre != 'admin_general':
+            abort(403)
+        result = service.sanear_vinculos_bar_salon()
+        db.session.commit()
+        return jsonify(result)
 
     @app.post('/api/pedido-maestro/listas')
     @login_required
@@ -356,10 +378,15 @@ def register_pedidos(app):
         if not order:
             abort(404)
         service.assert_site(current_user, order.sede, warehouse=current_user.rol_nombre in service.WAREHOUSE)
+        modo = request.args.get('modo', 'picking')
+        if modo not in {'picking', 'entrega'}:
+            abort(400)
         data = service.serialize(order, current_user)
         categories = {}
-        for line in data['lineas']:
+        for line in sorted(data['lineas'], key=lambda row: (service.normalize(row['categoria']),
+                                                          service.normalize(row['nombre']), row['producto'])):
             categories.setdefault(line['categoria'], []).append(line)
         return render_template('dashboard/pedido_maestro_guia.html', pedido=data,
-                               categories=categories, formato='80mm' if request.args.get('formato') == '80mm' else 'A4')
+                               categories=categories, modo=modo,
+                               formato='80mm' if request.args.get('formato') == '80mm' else 'A4')
 

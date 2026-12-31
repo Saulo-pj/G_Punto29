@@ -190,7 +190,7 @@
       const res=await fetch('/api/pedido-maestro/inventario?'+params,{credentials:'same-origin'});
       const data=await res.json(); if(!res.ok) throw new Error(data.message||'No se pudo buscar en el inventario.');
       if(version!==searchGeneration||query!==$('#pm-search').value.trim())return;
-      panel.innerHTML=(data.productos||[]).map(product=>{const exists=order?.lineas.some(line=>line.producto===product.id),canAdd=order?.estado==='Borrador'&&editMode;return `<button type="button" data-no-action-icon data-add-product="${esc(product.id)}" ${exists||!canAdd?'disabled':''}><strong>${esc(product.id)}</strong><span>${esc(product.nombre)}</span>${exists?'<small>Ya está en esta lista</small>':''}</button>`;}).join('')||'<p>No se encontraron productos en el inventario de esta sede.</p>';
+      panel.innerHTML=(data.productos||[]).map(product=>{const exists=order?.lineas.some(line=>line.producto===product.id),canAdd=order?.estado==='Borrador'&&editMode;return `<button type="button" data-no-action-icon data-add-product="${esc(product.id)}" ${exists||!canAdd?'disabled':''}><strong>${esc(product.id)}</strong><span>${esc(product.nombre)}</span>${exists?'<small>Ya está en esta lista</small>':''}</button>`;}).join('')||`<p>${esc(data.message||'No se encontraron productos en el inventario de esta sede.')}</p>`;
       panel.hidden=false;
     } catch(error) { if(version===searchGeneration){panel.innerHTML=`<p>${esc(error.message)}</p>`;panel.hidden=false;} }
   }
@@ -287,33 +287,25 @@
     const content=entries.map(([area,amount])=>`<span class="${expanded?'pm-destination-chip':'pm-destination-icon'}" title="${esc(area)} [${amount}]">${icon(icons[area]||'layers')}${expanded?`<span>${esc(area)} <b>[${amount}]</b></span>`:''}</span>`).join('');
     return `<button type="button" class="pm-destinations ${expanded?'expanded':''}" data-expand-product="${esc(line.producto)}" data-no-action-icon aria-expanded="${expanded}" aria-label="${expanded?'Colapsar':'Desglosar'} destinos de ${esc(line.nombre)}">${content}</button>`;
   }
-  // Área corta para tickets térmicos: Cocina Caliente/ Fría / Bar / Salón.
-  const AREA_SHORT = {'Cocina Caliente':'CC','Cocina Fr\u00eda':'CF','Bar':'BAR','Sal\u00f3n':'SAL'};
-  const shortArea = a => AREA_SHORT[a] || String(a || '').slice(0, 3).toUpperCase();
-  // "Imprimir lista" (/checklist): tickets térmicos de 80mm, uno por Categoría, en
-  // blanco y negro puro de alto contraste, con casilla en blanco para escribir el Stock Actual.
+  // Un ticket por cada área habilitada, con una fila compacta por insumo.
   const printSheet = document.createElement('div');
   printSheet.id = 'pm-print-sheet';
   printSheet.setAttribute('aria-hidden', 'true');
   document.body.append(printSheet);
-  const printRows = () => grouped().filter(l => standardAreas.includes(activeList) ? l.area === activeList : l.lista === activeList).sort(byCategoryName);
-  function printList(categoria) {
+  function printList() {
     if (warehouse || !order) return;
     const fecha = String(order.entrega || '').split('-').reverse().join('/');
     const turno = order.turno === 'dia' ? 'D\u00cdA' : 'NOCHE';
-    const groups = new Map();
-    printRows().forEach(l => { const key = l.categoria || SIN_CATEGORIA; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(l); });
-    const titles = [...groups.keys()].sort((a, b) => a.localeCompare(b)).filter(c => !categoria || c === categoria);
-    if (!titles.length) return;
-    printSheet.innerHTML = titles.map(titulo => {
-      const items = groups.get(titulo).map(l => `<li><span class="pm-t-name"><b>${esc(l.nombre)}</b> <span class="pm-t-area">(${esc(shortArea(l.area))})</span></span><span class="pm-t-par">${esc(numFmt(parValue(l)))}</span><span class="pm-t-blank"></span></li>`).join('');
-      return `<section class="pm-ticket"><header class="pm-t-head"><b>CHECKLIST STOCK &middot; ${esc(titulo)}</b><small>${esc(order.sede_nombre || '')} &middot; Turno ${turno} &middot; ${esc(fecha)}</small></header><ul class="pm-t-items">${items}</ul><div class="pm-t-cut">- - - - - - - - - - - - - - - -</div></section>`;
+    printSheet.innerHTML = enabledAreas().map(area => {
+      const lines = grouped().filter(line => line.area === area).sort((a,b) => (a.nombre || '').localeCompare(b.nombre || '', 'es', {sensitivity:'base'}) || (a.producto || '').localeCompare(b.producto || ''));
+      const items = lines.map(l => `<li><span class="pm-t-name" title="${esc(l.nombre)}"><b>${esc(l.nombre)}</b></span><span class="pm-t-par">${esc(numFmt(parValue(l)))}</span><span class="pm-t-blank" aria-label="Stock Actual"></span></li>`).join('');
+      return `<section class="pm-ticket"><header class="pm-t-head"><b>CHECKLIST STOCK &middot; ${esc(area)}</b><small>${esc(order.sede_nombre || '')} &middot; Turno ${turno} &middot; ${esc(fecha)}</small></header><ul class="pm-t-items">${items}</ul><div class="pm-t-cut">- - - - - - - - - - - - - - - -</div></section>`;
     }).join('');
+    if (!enabledAreas().length) return;
     document.body.classList.add('pm-print-mode');
     const done = () => { document.body.classList.remove('pm-print-mode'); window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
     window.print();
-    setTimeout(done, 1500);
   }
   // Relevo Día → Noche (/checklist): ticket térmico 80mm con una línea por insumo compartido:
   // [Nombre en negrita] | [Obj. Noche] | [casilla en blanco para el Stock Real 3:30 PM].
@@ -324,13 +316,12 @@
     const items = [...groups.values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
     if (!items.length) return;
     const fecha = String(order.entrega || '').split('-').reverse().join('/');
-    const rows = items.map(i => `<li><span class="pm-t-name"><b>${esc(i.nombre)}</b></span><span class="pm-t-par">${esc(numFmt(i.objetivo))}</span><span class="pm-t-blank"></span></li>`).join('');
+    const rows = items.map(i => `<li><span class="pm-t-name" title="${esc(i.nombre)}"><b>${esc(i.nombre)}</b></span><span class="pm-t-par">${esc(numFmt(i.objetivo))}</span><span class="pm-t-blank" aria-label="Stock Real 3:30 PM"></span></li>`).join('');
     printSheet.innerHTML = `<section class="pm-ticket"><header class="pm-t-head"><b>RELEVO D\u00cdA \u2192 NOCHE \u00b7 3:30 PM</b><small>${esc(order.sede_nombre || '')} \u00b7 ${esc(fecha)} \u00b7 Obj. Noche | Stock Real</small></header><ul class="pm-t-items">${rows}</ul><div class="pm-t-cut">- - - - - - - - - - - - - - - -</div></section>`;
     document.body.classList.add('pm-print-mode');
     const done = () => { document.body.classList.remove('pm-print-mode'); window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
     window.print();
-    setTimeout(done, 1500);
   }
   function render() {
     const editor = !warehouse, emit = ['admin_general','admin_sala'].includes(state.role);
@@ -529,7 +520,7 @@
     if(action==='import-par'){if(!order||order.estado!=='Borrador'||state.ventana?.key==='bloqueado'){toast('Abre una lista editable para importar Stock par.',true);return;}$('#pm-import-par-form').reset();$('#pm-import-par-preview').replaceChildren();$('#pm-import-par [data-pm=apply-par]').disabled=true;$('#pm-import-par').showModal();return;}
     if(!order)return;
     if(action==='edit'){setEditMode(!editMode);return;}
-    if(action==='print'){const cats=[...new Set(printRows().map(l=>l.categoria||SIN_CATEGORIA))].sort((a,b)=>a.localeCompare(b));$('#pm-print-category').innerHTML='<option value="">Todas las categorías</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');$('#pm-print-list').showModal();$('#pm-print-category').focus();return;}
+    if(action==='print'){printList();return;}
     if(action==='print-relay'){printRelay();return;}
     if(action==='extend'){e.stopPropagation();$('#pm-extend').showModal();return;}
     if(action==='toggle'){breakdown=!breakdown;btn.innerHTML=icon('layers')+(breakdown?'Vista Consolidada':'Desglose por área');render();}
@@ -566,7 +557,6 @@
   $('#pm-extend-form').onsubmit=e=>{e.preventDefault();run(async()=>{const form=new FormData(e.currentTarget);const res=await fetch('/api/pedido-maestro/prorroga',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':window.CSRF_TOKEN||''},body:JSON.stringify({sede:state.sede,jornada:order?.jornada||state.fechas.jornada,turno:$('#pm-turno').value,horas:form.get('horas'),corte:form.get('corte')||null})});const data=await res.json();if(!res.ok)throw Error(data.message);await load();$('#pm-extend').close();toast('Plazo extendido');});};
   $('#pm-increments-form').onsubmit=e=>{e.preventDefault();run(async()=>{const form=new FormData(e.currentTarget);const incrementos=Object.fromEntries(['feriado','rush','domingo'].map(k=>[k,Number(form.get(k))]));const res=await fetch('/api/admin/sede-subareas',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':window.CSRF_TOKEN||''},body:JSON.stringify({id_sede:state.sede,incrementos})});const data=await res.json();if(!res.ok)throw Error(data.message);state.incrementos=data.incrementos;$('#pm-increments').close();toast('Incrementos guardados');});};
   $('#pm-relay-form').onsubmit=e=>{e.preventDefault();run(async()=>{const stocks={};$$('#pm-relay-rows input').forEach(el=>stocks[el.dataset.product]=el.value);await write('relevo',{stocks});$('#pm-relay').close();});};
-  $('#pm-print-list-form').onsubmit=e=>{e.preventDefault();const categoria=new FormData(e.currentTarget).get('categoria')||'';$('#pm-print-list').close();printList(categoria);};
   $('#pm-search').oninput=()=>{render();clearTimeout(searchTimer);searchTimer=setTimeout(searchInventory,160);};
   $('#pm-search').onkeydown=e=>{if(e.key==='Enter'&&!$('#pm-search-results').hidden){e.preventDefault();$('#pm-search-results').querySelector('button:not(:disabled)')?.click();}};
   $('#pm-sede').onchange=()=>{selectedId=null;run(ensureCurrentOrder);};$('#pm-fecha').onchange=()=>{selectedId=null;run(ensureCurrentOrder);};

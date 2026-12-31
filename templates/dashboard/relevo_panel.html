@@ -2,6 +2,24 @@
 {% block title %}Relevo Día → Noche{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/relevo.css', v='20261231-legible-1') }}&ui=20261231-legible-1">
+<style>
+  #rv-print-sheet { display:none; width:72mm; max-width:72mm; color:#000; background:#fff; font:700 10px/1.2 Arial,Helvetica,sans-serif; }
+  #rv-print-sheet header { border-bottom:2px solid #000; margin-bottom:2mm; padding-bottom:1mm; }
+  #rv-print-sheet header b { display:block; font-size:12px; }
+  #rv-print-sheet header small { display:block; font-size:9px; }
+  #rv-print-sheet ul { list-style:none; margin:0; padding:0; }
+  #rv-print-sheet li { display:flex; align-items:baseline; gap:3px; padding:2px 0; border-bottom:1px dotted #000; white-space:nowrap; }
+  #rv-print-sheet .rv-ticket-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  #rv-print-sheet .rv-ticket-obj { flex:none; width:9mm; text-align:right; font-size:12px; }
+  #rv-print-sheet .rv-ticket-blank { flex:none; width:18mm; height:3mm; border-bottom:1px solid #000; }
+  @media print {
+    @page { size:80mm auto; margin:4mm; }
+    body > *:not(#rv-print-sheet) { display:none !important; }
+    body * { visibility:hidden !important; }
+    #rv-print-sheet, #rv-print-sheet * { visibility:visible !important; }
+    #rv-print-sheet { display:block !important; position:absolute; top:0; left:0; }
+  }
+</style>
 {% endblock %}
 {% block content %}
 <section id="relevo-module" data-sede="{{ target_sede }}" data-entrega="{{ target_entrega }}" aria-label="Relevo Día a Noche">
@@ -25,6 +43,7 @@
       <button type="button" id="rv-refresh" class="rv-btn rv-btn-ghost" title="Actualizar">
         <svg class="ui-icon" aria-hidden="true"><use href="#p29-icon-refresh"></use></svg>Actualizar
       </button>
+      <button type="button" id="rv-print" class="rv-btn rv-btn-ghost" title="Imprimir Relevo (80mm)" disabled>Imprimir Relevo (80mm)</button>
     </div>
   </header>
 
@@ -60,5 +79,5 @@
   </footer>
   <p id="rv-status" class="rv-status" role="status" aria-live="polite"></p>
 </section>
-<script defer src="{{ url_for('static', filename='js/relevo.js', v='20261231-relevo-1') }}&ui=20261231-relevo-1"></script>
+<script defer src="{{ url_for('static', filename='js/relevo.js', v='20270102-relevo-print-1') }}&ui=20270102-relevo-print-1"></script>
 {% endblock %}

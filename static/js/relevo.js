@@ -12,6 +12,10 @@
   const summaryEl = $('#rv-summary');
   const perfilEl = $('#rv-perfil');
   const windowEl = $('#rv-window');
+  const printBtn = $('#rv-print');
+  const printSheet = document.createElement('section');
+  printSheet.id = 'rv-print-sheet';
+  document.body.append(printSheet);
   const csrf = () => window.CSRF_TOKEN || document.querySelector('meta[name="csrf-token"]')?.content || '';
   let panel = null;
 
@@ -40,6 +44,7 @@
 
   function render() {
     if (!panel) return;
+    printBtn.disabled = Boolean(panel.sin_pedido) || !(panel.areas || []).some(area => area.filas.length);
     perfilEl.textContent = panel.perfil_label || 'Normal';
     perfilEl.dataset.perfil = panel.perfil || 'normal';
     windowEl.textContent = panel.window?.etiqueta || '';
@@ -75,6 +80,14 @@
 
     rowsBox.querySelectorAll('tr.rv-row').forEach(recalc);
     syncSummary();
+  }
+
+  function printRelay() {
+    if (!panel || printBtn.disabled) return;
+    const site = sedeSelect.selectedOptions[0]?.textContent || '';
+    const items = (panel.areas || []).flatMap(area => area.filas).sort((a,b) => a.nombre.localeCompare(b.nombre, 'es', {sensitivity:'base'}));
+    printSheet.innerHTML = `<header><b>RELEVO DÍA → NOCHE · 3:30 PM</b><small>${esc(site)} · ${esc(dateInput.value)} · Obj. Noche | Stock Real 3:30 PM</small></header><ul>${items.map(item => `<li><span class="rv-ticket-name" title="${esc(item.nombre)}"><b>${esc(item.nombre)}</b></span><span class="rv-ticket-obj">${fmt(item.objetivo)}</span><span class="rv-ticket-blank" aria-label="Stock Real 3:30 PM"></span></li>`).join('')}</ul>`;
+    window.print();
   }
 
   function recalc(tr) {
@@ -183,6 +196,7 @@
   sedeSelect?.addEventListener('change', load);
   dateInput?.addEventListener('change', load);
   $('#rv-refresh')?.addEventListener('click', load);
+  printBtn?.addEventListener('click', printRelay);
   saveBtn?.addEventListener('click', save);
 
   load().then(() => { rowsBox.querySelector('[data-stock]')?.focus(); });

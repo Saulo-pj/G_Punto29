@@ -203,7 +203,7 @@ def enabled_areas(sede):
     for link in SubareaSede.query.filter_by(id_sede=sede, activo=True).all():
         area, child = db.session.get(Area, link.id_area), db.session.get(Subarea, link.id_subarea)
         if area and area.activo and child and child.activo and child.id_area == area.id_area and child.tipo_subarea in {'fisica', 'ambos'}:
-            mapped = CHECKLIST_SUBAREA_ALIASES.get(normalize(child.nombre_subarea))
+            mapped = checklist_tab(area.nombre_area, child.nombre_subarea)
             if mapped:
                 names.add(mapped)
     return [area for area in AREAS if area in names]
@@ -219,17 +219,50 @@ CHECKLIST_SUBAREA_ALIASES = {
 }
 
 
+def checklist_tab(parent, child):
+    """Identifica la pestaña usando también el área padre; evita duplicados de Cocina."""
+    parent_key, child_key = normalize(parent), normalize(child)
+    tab = CHECKLIST_SUBAREA_ALIASES.get(child_key)
+    if tab in AREAS[:2] and parent_key in {'COCINA', 'COCINA CALIENTE', 'COCINA FRIA'}:
+        return tab
+    if tab == AREAS[2] and parent_key in {'BAR', 'BARRA', 'SALA', 'SALON', 'SALA SALON'}:
+        return tab
+    if tab == AREAS[3] and parent_key in {'SALA', 'SALON', 'SALA SALON'}:
+        return tab
+    return None
+
+
+def checklist_alias(value):
+    key = normalize(value or '')
+    if key in {'BAR', 'BARRA'}:
+        return 'BAR'
+    if key in {'SALA', 'SALON', 'SALA SALON'}:
+        return 'SALON'
+    return key
+
+
+def destination_area_matches(value, option):
+    key = normalize(value or '')
+    if key in {'BAR', 'BARRA', 'SALON'}:
+        return checklist_alias(key) == checklist_alias(option['tab'])
+    return checklist_alias(key) in {checklist_alias(option['tab']), checklist_alias(option['area'])}
+
+
 def site_area_options(sede):
     links = SubareaSede.query.filter_by(id_sede=sede, activo=True).all()
     result = []
+    enabled = set(enabled_areas(sede))
     for link in links:
         area, sub = db.session.get(Area, link.id_area), db.session.get(Subarea, link.id_subarea)
-        if not area or not sub or not area.activo or not sub.activo or sub.id_area != area.id_area:
+        if not area or not sub or not area.activo or not sub.activo or sub.id_area != area.id_area or sub.tipo_subarea not in {'fisica', 'ambos'}:
             continue
-        label = CHECKLIST_SUBAREA_ALIASES.get(normalize(sub.nombre_subarea))
-        if not label or label not in enabled_areas(sede):
+        label = checklist_tab(area.nombre_area, sub.nombre_subarea)
+        if not label or label not in enabled:
             continue
         result.append({'area': area.nombre_area, 'subarea': sub.nombre_subarea, 'tab': label})
+    canonical = {row['tab'] for row in result if normalize(row['area']) == 'SALA SALON'}
+    result = [row for row in result if row['tab'] not in AREAS[2:]
+              or row['tab'] not in canonical or normalize(row['area']) == 'SALA SALON']
     return result
 
 
@@ -240,8 +273,8 @@ def configured_destination(sede, area, subarea):
 def resolve_destination(sede, area, subarea):
     area_key, sub_key = normalize(area or ''), normalize(subarea or '')
     matches = [x for x in site_area_options(sede)
-               if area_key in {normalize(x['tab']), normalize(x['area'])}
-               and (not sub_key or sub_key == normalize(x['subarea']))]
+               if destination_area_matches(area_key, x)
+               and (not sub_key or checklist_alias(sub_key) == checklist_alias(x['subarea']))]
     if len(matches) != 1:
         raise ValueError('Elige un área y una subárea vinculadas a esta sede.')
     return matches[0]['tab'], matches[0]['subarea']
@@ -396,7 +429,7 @@ def par_perfil(line, entrega, sede):
 
 
 def normalize(value):
-    return ' '.join(unicodedata.normalize('NFKD', str(value).replace('_', ' ').replace('-', ' ')).encode('ascii', 'ignore').decode().upper().split())
+    return ' '.join(unicodedata.normalize('NFKD', str(value).replace('_', ' ').replace('-', ' ').replace('/', ' ')).encode('ascii', 'ignore').decode().upper().split())
 
 
 def canonical_products():
@@ -508,6 +541,115 @@ def search_inventory(sede, query):
         if len(result) >= 60:
             break
     return result
+
+
+def inventory_product_for_site(sede, product_id):
+    """Consulta la asignación real, sin el límite visual de la búsqueda rápida."""
+    product_id = str(product_id or '').strip()
+    direct = db.session.get(InventarioSede, (sede, product_id))
+    if direct:
+        return direct.id_producto
+    key = normalize(product_id)
+    return next((row.id_producto for row in InventarioSede.query.filter_by(id_sede=sede).all()
+                 if normalize(row.id_producto) == key), None)
+
+
+def missing_inventory_message(sede, product_id):
+    site = db.session.get(Sede, sede)
+    site_name = site.nombre_sede if site else f'Sede {sede}'
+    known = db.session.get(Producto, product_id) or next(
+        (row for row in Producto.query.all() if normalize(row.id_producto) == normalize(product_id)), None)
+    if known:
+        return f'{known.id_producto} - {known.nombre_producto} existe en Productos, pero falta cargarlo en InventarioSede de {site_name}.'
+    return f'El producto {product_id} no existe en Productos ni en el inventario de {site_name}.'
+
+
+def sanear_vinculos_bar_salon():
+    """Sanea solo vínculos de Sala de Sede 17/20; se puede ejecutar repetidamente."""
+    from database import Turno
+    parents = sorted((a for a in Area.query.filter_by(activo=True).all()
+                      if normalize(a.nombre_area) in {'SALA', 'SALON', 'SALA SALON'}),
+                     key=lambda a: (normalize(a.nombre_area) != 'SALA SALON', normalize(a.nombre_area) != 'SALA'))
+    options = {}
+    for parent in parents:
+        for sub in Subarea.query.filter_by(id_area=parent.id_area, activo=True).all():
+            tab = checklist_tab(parent.nombre_area, sub.nombre_subarea)
+            if tab in AREAS[2:] and sub.tipo_subarea in {'fisica', 'ambos'}:
+                options.setdefault(tab, (parent, sub))
+    sites = [site for site in Sede.query.all()
+             if normalize(site.nombre_sede) in {'SEDE 17', 'SEDE 20'}]
+    changed = {'sedes': [], 'vinculos': 0, 'inventarios': 0, 'asignaciones': 0}
+    agenda = db.session.get(AgendaPersistencia, 1)
+    data = json.loads(agenda.datos_json or '{}') if agenda else {}
+    assignments = data.get('asignacionesCatalogo')
+    if not isinstance(assignments, list):
+        assignments = []
+    for site in sites:
+        sid = site.id_sede
+        changed['sedes'].append(site.nombre_sede)
+        for parent, sub in options.values():
+            if not db.session.get(AreaSede, (sid, parent.id_area)):
+                db.session.add(AreaSede(id_sede=sid, id_area=parent.id_area))
+                changed['vinculos'] += 1
+            link = db.session.get(SubareaSede, (sid, parent.id_area, sub.id_subarea))
+            if not link:
+                db.session.add(SubareaSede(id_sede=sid, id_area=parent.id_area,
+                                            id_subarea=sub.id_subarea, activo=True))
+                changed['vinculos'] += 1
+            elif not link.activo:
+                link.activo = True
+                changed['vinculos'] += 1
+        db.session.flush()
+        for inv, product in db.session.query(InventarioSede, Producto).join(
+                Producto, Producto.id_producto == InventarioSede.id_producto).filter(InventarioSede.id_sede == sid).all():
+            if normalize(inv.area or product.area or '').startswith('COCINA'):
+                continue
+            source = inv.subarea or product.subarea or inv.area or product.area
+            tab = CHECKLIST_SUBAREA_ALIASES.get(normalize(source))
+            if tab not in options or tab not in AREAS[2:]:
+                continue
+            parent, sub = options[tab]
+            desired = (parent.nombre_area, sub.nombre_subarea, parent.id_area, sub.id_subarea)
+            current = (inv.area, inv.subarea, inv.id_area_sede, inv.id_subarea_sede)
+            if current != desired:
+                inv.area, inv.subarea, inv.id_area_sede, inv.id_subarea_sede = desired
+                changed['inventarios'] += 1
+        area_ids = {link.id_area for link in AreaSede.query.filter_by(id_sede=sid).all()}
+        sub_ids = {link.id_subarea for link in SubareaSede.query.filter_by(id_sede=sid, activo=True).all()
+                   if db.session.get(Subarea, link.id_subarea).activo}
+        rows = [a for a in assignments if isinstance(a, dict) and str(a.get('sedeId')) == str(sid)]
+        if not rows:
+            for turno in Turno.query.all():
+                if turno.id_turno == 'NA':
+                    continue
+                row = {'id': f'asig_pedido_maestro_{sid}_{turno.id_turno}', 'sedeId': sid,
+                       'turnoId': turno.id_turno, 'areaIds': [], 'subareaIds': [], 'puestos': []}
+                assignments.append(row)
+                rows.append(row)
+        for assignment in rows:
+            old_areas = {int(x) for x in (assignment.get('areaIds') or []) if str(x).isdigit()}
+            old_subs = {int(x) for x in (assignment.get('subareaIds') or []) if str(x).isdigit()}
+            new_areas = sorted(old_areas | area_ids)
+            new_subs = sorted(old_subs | sub_ids)
+            if assignment.get('areaIds') != new_areas or assignment.get('subareaIds') != new_subs:
+                assignment['areaIds'], assignment['subareaIds'] = new_areas, new_subs
+                changed['asignaciones'] += 1
+            puestos = assignment.get('puestos') if isinstance(assignment.get('puestos'), list) else []
+            known = {str(p.get('subareaId')) for p in puestos if isinstance(p, dict)}
+            for sub_id in new_subs:
+                if str(sub_id) not in known:
+                    puestos.append({'subareaId': sub_id, 'prioridad': len(puestos) + 1,
+                                    'minimoNormal': 0, 'minimoRush': 1})
+                    changed['asignaciones'] += 1
+            assignment['puestos'] = puestos
+    if changed['asignaciones']:
+        data['asignacionesCatalogo'] = assignments
+        encoded = json.dumps(data, ensure_ascii=False)
+        if agenda:
+            agenda.datos_json = encoded
+        else:
+            db.session.add(AgendaPersistencia(id_agenda=1, datos_json=encoded))
+    return changed
 
 
 def custom_lists(sede):
@@ -659,9 +801,10 @@ def add_line(order, user, payload):
     subarea = str(payload.get('subarea') or '').strip()[:80]
     area, subarea = resolve_destination(order.sede, area, subarea)
     lista = str(payload.get('lista') or '').strip()[:80]
-    product = str(payload.get('producto', ''))
-    if product not in {x['id'] for x in search_inventory(order.sede, '')}:
-        raise ValueError('El producto no pertenece al inventario de esta sede.')
+    requested_product = str(payload.get('producto', '')).strip()
+    product = inventory_product_for_site(order.sede, requested_product)
+    if not product:
+        raise ValueError(missing_inventory_message(order.sede, requested_product))
     if any(x.producto == product for x in lines(order)):
         raise ValueError('El producto ya estÃ¡ en el pedido.')
     values = {k: number(payload.get(k, 0)) for k in ('normal', 'sabado', 'feriado', 'rush', 'domingo')}
