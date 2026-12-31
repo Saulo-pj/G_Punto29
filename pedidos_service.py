@@ -121,6 +121,24 @@ def getFechaOperativa(now=None):
     return {'jornada': jornada, 'entrega': jornada + timedelta(days=1), 'madrugada': madrugada}
 
 
+def fecha_entrega_default(warehouse=False):
+    """Fecha de entrega por defecto según la vista.
+
+    /pedidos (Almacén / Producción) trabaja con la entrega del mismo día real de Lima;
+    /checklist (Sede) prepara con calma la entrega del día siguiente.
+    """
+    if warehouse:
+        return now_lima().date()
+    return getFechaOperativa()['entrega']
+
+
+def turno_inicial(user):
+    """Turno asignado al usuario, sin limitar el selector de la interfaz."""
+    turno = (user.turno_nombre or '').lower() if user.id_turno else ''
+    codigo = (user.id_turno or '').lower()
+    return 'noche' if 'noche' in turno or codigo in {'n', 'noche'} else 'dia'
+
+
 
 def fuera_de_corte(jornada, turno, now=None):
     now = now or now_lima()
@@ -1034,6 +1052,105 @@ def build_stock_excel(sede):
     wb.save(stream)
     stream.seek(0)
     return stream
+
+
+PAR_COLUMNS = ('Par Normal', 'Par Feriado', 'Par Rush', 'Par Domingo')
+PAR_FIELDS = ('normal', 'feriado', 'rush', 'domingo')
+
+
+def assert_par_importable(user, order):
+    assert_site(user, order.sede)
+    if user.rol_nombre not in EDITORS:
+        abort(403)
+    if order.estado != 'Borrador' or ventana_pedido(order.sede, order.jornada, order.turno)['key'] == 'bloqueado':
+        abort(409, 'La lista ya fue enviada o bloqueada.')
+
+
+def build_par_excel(order):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Border, Side
+    from openpyxl.utils import get_column_letter
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'STOCK_PAR'
+    ws.append(['ID', 'Insumo', 'Categoría', 'Área', 'Unidad', *PAR_COLUMNS])
+    for line in sorted(lines(order), key=lambda row: ((db.session.get(Producto, row.producto).nombre_producto or '').casefold(), row.producto, row.area)):
+        product = db.session.get(Producto, line.producto)
+        par = PedidoPar.query.filter_by(sede=order.sede, turno=order.turno, producto=line.producto, area=line.area).first()
+        source = par or line
+        ws.append([line.producto, product.nombre_producto if product else line.producto,
+                   product.id_area if product else '', line.area, product.unidad if product else '',
+                   *(getattr(source, field) for field in PAR_FIELDS)])
+    ws.freeze_panes = 'A2'
+    ws.auto_filter.ref = ws.dimensions
+    for cell in ws[1]:
+        cell.fill = PatternFill('solid', fgColor='333333')
+        cell.font = Font(color='E5C77F', bold=True)
+        cell.border = Border(bottom=Side(style='thin', color='E5C77F'))
+    for row in ws.iter_rows(min_row=2, min_col=6, max_col=9):
+        for cell in row:
+            cell.fill = PatternFill('solid', fgColor='FFF3D6')
+    for column in ws.columns:
+        ws.column_dimensions[get_column_letter(column[0].column)].width = max(len(str(cell.value or '')) for cell in column) + 4
+    stream = BytesIO()
+    wb.save(stream)
+    stream.seek(0)
+    return stream
+
+
+def validate_par_rows(order, rows):
+    import math
+    allowed = {(line.producto, line.area): line for line in lines(order)}
+    valid, errors, seen = [], [], set()
+    for number_row, row in rows:
+        product = str(row.get('id') or '').strip()
+        area = str(row.get('area') or '').strip()
+        key = product, area
+        try:
+            if key not in allowed:
+                raise ValueError('El ID y área no pertenecen a esta lista.')
+            if key in seen:
+                raise ValueError('ID y área duplicados.')
+            values = {}
+            for field in PAR_FIELDS:
+                raw = row.get(field)
+                if isinstance(raw, bool) or raw is None or str(raw).strip() == '':
+                    raise ValueError('Los cuatro valores de Par deben ser numéricos y mayores o iguales a cero.')
+                value = float(raw)
+                if not math.isfinite(value) or value < 0:
+                    raise ValueError('Los cuatro valores de Par deben ser finitos y mayores o iguales a cero.')
+                values[field] = value
+            seen.add(key)
+            valid.append({'fila': number_row, 'id': product, 'area': area,
+                          'nombre': db.session.get(Producto, product).nombre_producto, **values})
+        except (ValueError, TypeError) as exc:
+            errors.append({'fila': number_row, 'id': product, 'area': area, 'mensaje': str(exc)})
+    return valid, errors
+
+
+def apply_par_rows(order, rows):
+    valid, errors = validate_par_rows(order, [(i + 2, row) for i, row in enumerate(rows)])
+    if errors or not valid:
+        raise ValueError('Hay filas inválidas o no hay valores para importar.')
+    by_key = {(line.producto, line.area): line for line in lines(order)}
+    for row in valid:
+        key = row['id'], row['area']
+        line = by_key[key]
+        par = PedidoPar.query.filter_by(sede=order.sede, turno=order.turno, producto=key[0], area=key[1]).first()
+        if not par:
+            par = PedidoPar(sede=order.sede, turno=order.turno, producto=key[0], area=key[1], subarea=line.subarea, lista=line.lista)
+            db.session.add(par)
+        for field in PAR_FIELDS:
+            setattr(par, field, row[field])
+            setattr(line, field, row[field])
+        if line.actual is not None:
+            kind, factor = profile(order.entrega, order.sede)
+            previous = line.final - line.sugerido
+            current = par_perfil(line, order.entrega, order.sede)
+            line.objetivo, line.perfil = target_stock(current, factor), kind
+            line.sugerido = stock_sugerido(current, line.actual, factor)
+            line.final = max(0, line.sugerido + previous)
+    order.revision += 1
 def ensure_pedidos_schema():
     """Crea el dominio nuevo y aplica migraciones aditivas idempotentes."""
     for model in (PedidoMaestro, PedidoMaestroLinea, PedidoPar, PedidoProrroga, PedidoMaestroLista):

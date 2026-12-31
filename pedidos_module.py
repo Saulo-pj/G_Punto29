@@ -53,9 +53,10 @@ def register_pedidos(app):
         if sede:
             service.assert_site(current_user, sede, warehouse=warehouse)
         fechas = service.getFechaOperativa()
+        entrega_default = service.fecha_entrega_default(warehouse)
         day = request.args.get('entrega')
         try:
-            delivery = date.fromisoformat(day) if day else fechas['entrega']
+            delivery = date.fromisoformat(day) if day else entrega_default
         except ValueError:
             return jsonify(message='Fecha invÃ¡lida.'), 400
         query = service.PedidoMaestro.query.filter_by(entrega=delivery)
@@ -64,17 +65,20 @@ def register_pedidos(app):
         else:
             query = query.filter(service.PedidoMaestro.estado != 'Borrador')
         orders = query.order_by(service.PedidoMaestro.tardio, service.PedidoMaestro.enviado, service.PedidoMaestro.id).all()
-        active_order = next((o for o in orders if o.turno == request.args.get('turno', 'dia')), None)
+        turno = request.args.get('turno') or service.turno_inicial(current_user)
+        active_order = next((o for o in orders if o.turno == turno), None)
         jornada = active_order.jornada if active_order else delivery - timedelta(days=1)
         return jsonify(sedes=[{'id': s.id_sede, 'nombre': s.nombre_sede} for s in sites], sede=sede,
                        fechas={**fechas, 'jornada': fechas['jornada'].isoformat(), 'entrega': fechas['entrega'].isoformat()},
+                       entrega_default=entrega_default.isoformat(),
+                       turno_inicial=service.turno_inicial(current_user),
                        perfil=service.profile(delivery, sede)[0] if sede else 'normal',
                        entrega_eventos=service.delivery_event(delivery, sede) if sede else [],
                        areas=service.enabled_areas(sede) if sede and not warehouse else [],
                        area_options=service.site_area_options(sede) if sede and not warehouse else [],
                        incrementos=service.site_increments(sede) if sede and not warehouse else {},
                        listas_personalizadas=service.custom_lists(sede) if sede and not warehouse else [],
-                       ventana=service.ventana_pedido(sede, jornada, request.args.get('turno','dia')) if sede else None,
+                       ventana=service.ventana_pedido(sede, jornada, turno) if sede else None,
                        inventario=service.inventory(sede) if sede and not warehouse else [],
                        catalogo=service.inventory_catalog(sede) if sede and not warehouse else [],
                        pedidos=[service.serialize(o, current_user, warehouse) for o in orders], role=role)
@@ -281,6 +285,69 @@ def register_pedidos(app):
         sede = request.args.get('sede', type=int) or current_user.id_sede
         service.assert_site(current_user, sede, warehouse=current_user.rol_nombre in service.WAREHOUSE)
         return send_file(service.build_stock_excel(sede), as_attachment=True, download_name='Stock_Sede.xlsx', mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+    @app.get('/pedido-maestro/stock-par.xlsx')
+    @login_required
+    def maestro_par_excel():
+        if current_user.rol_nombre not in {'admin_general', 'admin_sala'}:
+            abort(403)
+        order = db.session.get(service.PedidoMaestro, request.args.get('pedido', type=int))
+        if not order:
+            abort(404)
+        service.assert_site(current_user, order.sede)
+        return send_file(service.build_par_excel(order), as_attachment=True,
+                         download_name='Stock_Par_Pedido_Maestro.xlsx',
+                         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+    @app.post('/api/pedido-maestro/stock-par/preview')
+    @login_required
+    def maestro_par_preview():
+        from openpyxl import load_workbook
+        if current_user.rol_nombre not in {'admin_general', 'admin_sala'}:
+            abort(403)
+        order = db.session.get(service.PedidoMaestro, request.form.get('pedido', type=int))
+        if not order:
+            abort(404)
+        service.assert_par_importable(current_user, order)
+        upload = request.files.get('archivo')
+        if not upload or not upload.filename.lower().endswith('.xlsx'):
+            return jsonify(message='Selecciona un archivo .xlsx.'), 400
+        try:
+            wb = load_workbook(upload.stream, read_only=True, data_only=True)
+            ws = wb.active
+            expected = ['ID', 'Insumo', 'Categoría', 'Área', 'Unidad', *service.PAR_COLUMNS]
+            if [cell.value for cell in ws[1]][:9] != expected:
+                raise ValueError('La hoja debe tener las columnas de la plantilla de Stock par.')
+            rows = [(i, {'id': row[0], 'area': row[3], **dict(zip(service.PAR_FIELDS, row[5:9]))})
+                    for i, row in enumerate(ws.iter_rows(min_row=2, values_only=True), 2)
+                    if any(value is not None for value in row)]
+            valid, errors = service.validate_par_rows(order, rows)
+            return jsonify(validas=valid, errores=errors, revision=order.revision)
+        except Exception as exc:
+            return jsonify(message=f'No se pudo leer el Excel: {exc}'), 400
+        finally:
+            if 'wb' in locals():
+                wb.close()
+
+    @app.post('/api/pedido-maestro/stock-par/apply')
+    @login_required
+    def maestro_par_apply():
+        if current_user.rol_nombre not in {'admin_general', 'admin_sala'}:
+            abort(403)
+        payload = request.get_json(silent=True) or {}
+        order = db.session.get(service.PedidoMaestro, payload.get('pedido'), with_for_update=True)
+        if not order:
+            abort(404)
+        service.assert_par_importable(current_user, order)
+        if payload.get('revision') != order.revision:
+            abort(409, 'La lista cambió. Vuelve a validar el Excel.')
+        try:
+            service.apply_par_rows(order, payload.get('filas') or [])
+            db.session.commit()
+            return jsonify(pedido=service.serialize(order, current_user))
+        except ValueError as exc:
+            db.session.rollback()
+            return jsonify(message=str(exc)), 400
 
     @app.get('/pedido-maestro/<int:pid>/guia')
     @login_required

@@ -74,6 +74,18 @@ class PedidosServiceTests(unittest.TestCase):
             self.assertEqual((result['jornada'],result['entrega']),(jornada,entrega))
         self.assertEqual(s.getFechaOperativa(datetime(2026,12,30,7,tzinfo=timezone.utc))['jornada'],date(2026,12,30))
 
+    def test_default_delivery_date_splits_checklist_and_warehouse(self):
+        # Reloj real fijo en Lima (2026-10-15 12:00): la Sede prepara la entrega de mañana.
+        checklist = self.client('admin_sala').get('/api/pedido-maestro?vista=checklist').get_json()
+        self.assertEqual(checklist['entrega_default'], '2026-10-16')
+        # Almacén / Producción abre con la entrega del mismo día real de Lima (hoy).
+        warehouse = self.client('admin_almacen').get('/api/pedido-maestro?vista=almacen').get_json()
+        self.assertEqual(warehouse['entrega_default'], '2026-10-15')
+        # El selector de fecha sigue siendo editable sin alterar el valor por defecto de la vista.
+        manual = self.client('admin_sala').get('/api/pedido-maestro?vista=checklist&entrega=2026-10-20').get_json()
+        self.assertEqual(manual['entrega_default'], '2026-10-16')
+        self.assertEqual(manual['fechas']['entrega'], '2026-10-16')
+
     def test_cutoffs_exact_and_late(self):
         d=date(2026,10,15)
         self.assertFalse(s.fuera_de_corte(d,'dia',datetime(2026,10,15,17,30)))
@@ -131,6 +143,59 @@ class PedidosServiceTests(unittest.TestCase):
         self.assertEqual(s.profile(date(2027,1,1),1),('rush',1.3))
         self.assertEqual(s.profile(date(2027,1,1),2),('domingo',1.35))
         self.assertEqual(s.profile(date(2027,7,28),1),('normal',1))
+
+    def test_opened_list_persists_and_assigned_shift_is_default(self):
+        db.session.add(Turno(id_turno='N', nombre_turno='Noche'))
+        user = self.user()
+        user.id_turno = 'N'
+        db.session.commit()
+        client = self.client('admin_sala')
+        url = '/api/pedido-maestro?vista=checklist'
+        self.assertEqual(client.get(url).get_json()['turno_inicial'], 'noche')
+        response = client.post('/api/pedido-maestro', json={'action':'crear','sede':1,'turno':'noche'}, headers={'X-CSRFToken':'test'})
+        self.assertEqual(response.status_code, 200)
+        first = client.get(url).get_json()
+        second = client.get(url).get_json()
+        self.assertEqual(first['pedidos'][0]['turno'], 'noche')
+        self.assertEqual(first['pedidos'][0]['id'], second['pedidos'][0]['id'])
+        self.assertEqual(s.PedidoMaestro.query.count(), 1)
+        self.assertEqual(client.get(url + '&turno=dia').get_json()['turno_inicial'], 'noche')
+
+    def test_stock_par_excel_preview_and_apply(self):
+        order, line = self.order()
+        book = load_workbook(s.build_par_excel(order))
+        sheet = book.active
+        self.assertEqual(sheet.freeze_panes, 'A2')
+        self.assertEqual([cell.value for cell in sheet[1]][5:], list(s.PAR_COLUMNS))
+        self.assertEqual(sheet['A2'].value, 'P1')
+        self.assertEqual(sheet['F2'].fill.fgColor.rgb[-6:], 'FFF3D6')
+        sheet['F2'], sheet['G2'], sheet['H2'], sheet['I2'] = 8, 9, 10, 11
+        stream = io.BytesIO(); book.save(stream); stream.seek(0)
+        client = self.client('admin_sala')
+        preview = client.post('/api/pedido-maestro/stock-par/preview',
+                              data={'pedido': str(order.id), 'archivo': (stream, 'par.xlsx')},
+                              headers={'X-CSRFToken': 'test'}).get_json()
+        self.assertEqual(len(preview['validas']), 1)
+        stock_before = db.session.get(InventarioSede, (1, 'P1')).stock_actual
+        response = client.post('/api/pedido-maestro/stock-par/apply',
+                               json={'pedido': order.id, 'revision': preview['revision'], 'filas': preview['validas']},
+                               headers={'X-CSRFToken': 'test'})
+        self.assertEqual(response.status_code, 200)
+        par = s.PedidoPar.query.filter_by(sede=1, turno='dia', producto='P1', area=line.area).one()
+        self.assertEqual((par.normal, par.feriado, par.rush, par.domingo), (8, 9, 10, 11))
+        self.assertEqual(line.actual, 3)
+        self.assertEqual(db.session.get(InventarioSede, (1, 'P1')).stock_actual, stock_before)
+        self.assertGreaterEqual(line.sugerido, 0)
+        bad, errors = s.validate_par_rows(order, [(2, {'id':'P1','area':line.area,'normal':float('inf'),'feriado':0,'rush':0,'domingo':0}),
+                                                  (3, {'id':'P2','area':line.area,'normal':0,'feriado':0,'rush':0,'domingo':0})])
+        self.assertFalse(bad)
+        self.assertEqual(len(errors), 2)
+        order.estado = 'Pendiente'
+        db.session.commit()
+        blocked = client.post('/api/pedido-maestro/stock-par/apply',
+                              json={'pedido': order.id, 'revision': order.revision, 'filas': preview['validas']},
+                              headers={'X-CSRFToken': 'test'})
+        self.assertEqual(blocked.status_code, 409)
 
     def test_one_master_and_inventory_only_no_duplicates(self):
         order,line=self.order()
@@ -214,8 +279,15 @@ class PedidosServiceTests(unittest.TestCase):
             response=self.client('admin_almacen').get(f'/pedido-maestro/{order.id}/guia?formato={fmt}')
             self.assertEqual(response.status_code,200)
             html=response.get_data(as_text=True)
-            for value in ['Guía #','Destino:','Casilla para marcar','Preparó:','Recibió:']:
-                self.assertIn(value,html)
+            self.assertIn('Verduras',html)
+            if fmt=='80mm':
+                # Ticket térmico compacto de una sola línea por ítem.
+                for value in ['PICKING #','Preparó:']:
+                    self.assertIn(value,html)
+            else:
+                # Guía A4 detallada con destino y casillas de impresión.
+                for value in ['Guía #','Destino:','Casilla para marcar','Preparó:','Recibió:']:
+                    self.assertIn(value,html)
 
     def test_rbac_all_entry_points(self):
         for role in ['admin_almacen','admin_produccion','cajera','bartender']:
@@ -243,7 +315,11 @@ class PedidosServiceTests(unittest.TestCase):
         for fmt in ['80mm','A4']:
             r=self.client('admin_almacen').get(f'/pedido-maestro/{order.id}/guia?formato={fmt}')
             self.assertEqual(r.status_code,200)
-            for text in ['Guía #','Destino:','Casilla para marcar','Preparó:','Recibió:']: self.assertIn(text,r.get_data(as_text=True))
+            html=r.get_data(as_text=True)
+            if fmt=='80mm':
+                for text in ['PICKING #','Preparó:']: self.assertIn(text,html)
+            else:
+                for text in ['Guía #','Destino:','Casilla para marcar','Preparó:','Recibió:']: self.assertIn(text,html)
 
     def test_empty_order_template_import_replaces_area_defaults_exactly(self):
         from openpyxl import Workbook

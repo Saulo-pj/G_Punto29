@@ -165,6 +165,13 @@
 #pedido-maestro .pm-toolbar-top #pm-fecha { width:136px !important; min-width:136px !important; }
 #pedido-maestro .pm-toolbar-spacer { flex:1 1 auto; min-width:10px; }
 #pedido-maestro .pm-toolbar-bottom { display:flex !important; align-items:center !important; gap:8px !important; flex-flow:row nowrap !important; overflow:visible !important; }
+#pedido-maestro .pm-file-menu { position:relative; flex:none; }
+#pedido-maestro .pm-file-menu > button { min-width:105px; height:34px; padding:0 10px; background:#fff; }
+#pedido-maestro .pm-file-options { position:absolute; top:calc(100% + 4px); right:0; z-index:100; min-width:290px; padding:5px; background:#fff; border:1px solid #d4b366; border-radius:8px; box-shadow:0 8px 22px #3333; }
+#pedido-maestro .pm-file-options[hidden] { display:none !important; }
+#pedido-maestro .pm-file-options > button, #pedido-maestro .pm-file-options > a { display:block; width:100%; height:auto; min-height:36px; padding:8px 10px; text-align:left; background:#fff; border:0; border-radius:5px; color:#333; font-size:13px; }
+#pedido-maestro .pm-file-options > button:hover, #pedido-maestro .pm-file-options > a:hover { background:#fff3d6; }
+#pedido-maestro #pm-stock-excel[hidden] { display:none !important; }
 #pedido-maestro .pm-toolbar-bottom #pm-jornada { flex:0 0 auto; }
 #pedido-maestro .pm-toolbar-bottom #pm-search { flex:1 1 auto; min-width:240px; width:auto; max-width:none; }
 #pedido-maestro #pm-window { font-size:11px; font-weight:700; min-height:30px; padding:0 9px; white-space:nowrap; }
@@ -449,23 +456,28 @@
     color:#b08a3e;
 }
 
-/* Imprimir lista (/checklist): hoja A4 limpia, agrupada por Categoría y A–Z, con
-   casilla en blanco para anotar a mano el Stock Actual antes de cargarlo al sistema. */
-#pm-print-sheet { display:none; color:#111; background:#fff; font-family:system-ui,'Segoe UI',Arial,sans-serif; }
-#pm-print-sheet .pm-sheet-head h1 { margin:0 0 2px; font-size:17px; }
-#pm-print-sheet .pm-sheet-head p { margin:0 0 10px; font-size:12px; color:#555; }
-#pm-print-sheet .pm-sheet-table { width:100%; border-collapse:collapse; }
-#pm-print-sheet .pm-sheet-table th,
-#pm-print-sheet .pm-sheet-table td { border:1px solid #999; padding:5px 7px; font-size:12px; text-align:left; vertical-align:middle; }
-#pm-print-sheet .pm-sheet-table thead th { background:#eee; font-size:11px; text-transform:uppercase; letter-spacing:.3px; }
-#pm-print-sheet .pm-sheet-table td small { display:block; color:#666; font-size:10px; }
-#pm-print-sheet .pm-sheet-table td.num { text-align:right; }
-#pm-print-sheet .pm-sheet-category th { background:#f0eadd; font-weight:700; letter-spacing:.2px; }
-#pm-print-sheet .pm-sheet-blank { min-width:95px; height:22px; }
+/* "Imprimir lista" (/checklist): tickets térmicos de 80mm (ancho útil 72mm), en
+   blanco y negro puro de alto contraste, sin fondos grises y con casilla en blanco
+   para anotar a mano el Stock Actual. Una sección por Categoría con línea de corte. */
+#pm-print-sheet { display:none; color:#000; background:#fff; font-family:Arial,Helvetica,sans-serif; }
+#pm-print-sheet .pm-ticket { break-inside:avoid; page-break-after:always; padding:0 0 3mm; }
+#pm-print-sheet .pm-ticket:last-child { page-break-after:auto; }
+#pm-print-sheet .pm-t-head { margin:0 0 1.5mm; padding:0 0 1.5mm; border-bottom:2px solid #000; }
+#pm-print-sheet .pm-t-head b { display:block; font-size:13px; font-weight:700; text-transform:uppercase; }
+#pm-print-sheet .pm-t-head small { display:block; font-size:10px; font-weight:700; }
+#pm-print-sheet .pm-t-items { list-style:none; margin:0; padding:0; }
+#pm-print-sheet .pm-t-items li { display:flex; align-items:baseline; gap:4px; padding:1.4mm 0; border-bottom:1px dotted #000; font-size:11px; font-weight:700; }
+#pm-print-sheet .pm-t-items li:last-child { border-bottom:0; }
+#pm-print-sheet .pm-t-name { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+#pm-print-sheet .pm-t-area { font-size:9px; }
+#pm-print-sheet .pm-t-par { flex:0 0 auto; min-width:9mm; text-align:right; font-size:12px; font-weight:700; }
+#pm-print-sheet .pm-t-blank { flex:0 0 auto; width:22mm; height:4mm; border-bottom:1px solid #000; }
+#pm-print-sheet .pm-t-cut { margin-top:2mm; font-size:9px; letter-spacing:1px; text-align:center; }
 @media print {
-    @page { size:A4; margin:12mm; }
+    @page { size:80mm auto; margin:3mm; }
     body.pm-print-mode > *:not(#pm-print-sheet) { display:none !important; }
     body.pm-print-mode #pm-print-sheet { display:block !important; }
-    #pm-print-sheet .pm-sheet-table thead { display:table-header-group; }
-    #pm-print-sheet .pm-sheet-table tr { break-inside:avoid; }
+    #pm-print-sheet .pm-ticket { page-break-after:always; }
+    #pm-print-sheet .pm-ticket:last-child { page-break-after:auto; }
+    #pm-print-sheet .pm-t-items li { break-inside:avoid; }
 }

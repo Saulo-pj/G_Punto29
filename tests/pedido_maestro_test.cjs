@@ -11,16 +11,59 @@ const data = () => ({sedes:[{id:1,nombre:'Sede 17'}],sede:1,fechas:{jornada:'202
 async function setup(warehouse=false, prepare=()=>{}) {
  const html=template.replace(/data-vista="[^"]*"/,'data-vista="'+(warehouse?'almacen':'checklist')+'"');
  const dom=new JSDOM(html,{runScripts:'outside-only',url:'http://localhost/checklist'}),w=dom.window,d=w.document;
- const state=data(),writes=[];prepare(state);if(warehouse){state.role=state.role==='admin_general'?'admin_general':'admin_almacen';state.pedidos[0].estado='Pendiente';state.pedidos[0].enviado='2026-10-15T17:31:01';state.pedidos[0].tardio=true;for(const pedido of state.pedidos){pedido.consolidado=[{...pedido.lineas[0],members:pedido.lineas.map(line=>({id:line.id,area:line.area,subarea:line.subarea,pedido:line.pedido,entregado:line.entregado,picking:line.picking})),pedido:pedido.lineas.reduce((sum,line)=>sum+line.pedido,0)}];}}
+ const state=data(),writes=[];prepare(state);state.entrega_default=warehouse?'2026-10-15':'2026-10-16';if(warehouse){state.role=state.role==='admin_general'?'admin_general':'admin_almacen';state.pedidos[0].estado='Pendiente';state.pedidos[0].enviado='2026-10-15T17:31:01';state.pedidos[0].tardio=true;for(const pedido of state.pedidos){pedido.consolidado=[{...pedido.lineas[0],members:pedido.lineas.map(line=>({id:line.id,area:line.area,subarea:line.subarea,pedido:line.pedido,entregado:line.entregado,picking:line.picking})),pedido:pedido.lineas.reduce((sum,line)=>sum+line.pedido,0)}];}}
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
- w.fetch=async(url,opts={})=>{if(opts.method==='POST'){const body=JSON.parse(opts.body);writes.push(body);if(body.action==='guardar'){Object.assign(state.pedidos[0].lineas[0],{actual:Number(body.actual),final:Number(body.final)});}if(body.action==='picking'){state.pedidos[0].lineas.forEach(line=>Object.assign(line,body.lineas.find(x=>x.id===line.id)));if(body.cerrar)state.pedidos[0].estado='Despachado';state.pedidos[0].revision++;}if(body.action==='reabrir_picking'){state.pedidos[0].estado='Reabierto';state.pedidos[0].revision++;}return {ok:true,json:async()=>({pedido:structuredClone(state.pedidos[0])})};}if(String(url).startsWith('/api/pedido-maestro/inventario'))return {ok:true,json:async()=>({productos:state.inventario})};return {ok:true,json:async()=>structuredClone(state)};};
+ w.fetch=async(url,opts={})=>{if(String(url).endsWith('/stock-par/preview'))return {ok:true,json:async()=>({validas:[{fila:2,id:'P1',area:'Cocina Caliente',nombre:'Ají',normal:8,feriado:9,rush:10,domingo:11}],errores:[],revision:1})};if(String(url).endsWith('/stock-par/apply')){const body=JSON.parse(opts.body);writes.push(body);Object.assign(state.pedidos[0].lineas[0],body.filas[0]);state.pedidos[0].revision++;return {ok:true,json:async()=>({pedido:structuredClone(state.pedidos[0])})};}if(opts.method==='POST'){const body=JSON.parse(opts.body);writes.push(body);if(body.action==='crear'){state.pedidos.push({id:state.pedidos.length+1,sede:body.sede,sede_nombre:'Sede 17',jornada:body.jornada,entrega:'2026-10-16',turno:body.turno,estado:'Borrador',revision:1,lineas:[]});}if(body.action==='guardar'){Object.assign(state.pedidos[0].lineas[0],{actual:Number(body.actual),final:Number(body.final)});}if(body.action==='picking'){state.pedidos[0].lineas.forEach(line=>Object.assign(line,body.lineas.find(x=>x.id===line.id)));if(body.cerrar)state.pedidos[0].estado='Despachado';state.pedidos[0].revision++;}if(body.action==='reabrir_picking'){state.pedidos[0].estado='Reabierto';state.pedidos[0].revision++;}return {ok:true,json:async()=>({pedido:structuredClone(body.action==='crear'?state.pedidos.at(-1):state.pedidos[0])})};}if(String(url).startsWith('/api/pedido-maestro/inventario'))return {ok:true,json:async()=>({productos:state.inventario})};return {ok:true,json:async()=>structuredClone(state)};};
  w.eval(script);await tick();return {dom,w,d,state,writes};
 }
 (async()=>{
+ {
+  const fixture=await setup();const {d,w,writes}=fixture;
+  assert.equal(d.querySelector('.pm-toolbar-bottom > [data-pm="import"]'),null);
+  assert.equal(d.querySelector('.pm-toolbar-bottom #pm-stock-excel').hidden,true);
+  d.querySelector('[data-pm-menu="import"]').click();
+  assert.equal(d.querySelector('#pm-import-options').hidden,false);
+  assert.deepEqual([...d.querySelectorAll('#pm-import-options button')].map(x=>x.textContent.trim()),['Lista de productos','Stock par (Normal / Feriado / Rush / Domingo)']);
+  d.body.click();assert.equal(d.querySelector('#pm-import-options').hidden,true);
+  d.querySelector('[data-pm-menu="export"]').click();
+  assert.equal(d.querySelector('#pm-export-options').hidden,false);
+  assert.match(d.querySelector('#pm-par-excel').href,/stock-par.xlsx/);
+  d.querySelector('#pm-list-excel').addEventListener('click',e=>e.preventDefault());d.querySelector('#pm-list-excel').click();assert.equal(d.querySelector('#pm-export-options').hidden,true);
+  d.querySelector('[data-pm-menu="import"]').click();d.querySelector('[data-pm="import-par"]').click();
+  assert.equal(d.querySelector('#pm-import-par').open,true);
+  assert.equal(d.querySelector('#pm-import-options').hidden,true);
+  const fileInput=d.querySelector('#pm-import-par [name=archivo]');
+  Object.defineProperty(fileInput,'files',{configurable:true,value:[new w.File(['xlsx'],'par.xlsx')]});
+  d.querySelector('#pm-import-par-form').dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true}));await tick();
+  assert.match(d.querySelector('#pm-import-par-preview').textContent,/1 válidas/);
+  d.querySelector('#pm-import-par [data-pm=apply-par]').click();await tick();
+  assert.equal(writes.at(-1).filas[0].normal,8);
+  assert.equal(d.querySelector('#pm-import-par').open,false);
+  fixture.dom.window.close();
+ }
+ {
+  const fixture=await setup(false,s=>{s.turno_inicial='noche';s.pedidos=[];});
+  const {d,w,state,writes}=fixture;
+  assert.equal(d.querySelector('#pm-turno').value,'noche');
+  assert.equal(d.querySelector('#pm-open-screen').hidden,false);
+  d.querySelector('[data-pm=open-list]').click();await tick();
+  assert.equal(writes.filter(x=>x.action==='crear').length,1);
+  assert.equal(d.querySelector('#pm-open-screen').hidden,true);
+  d.querySelector('[data-pm=refresh]').click();await tick();
+  assert.equal(d.querySelector('#pm-open-screen').hidden,true);
+  assert.equal(writes.filter(x=>x.action==='crear').length,1);
+  d.querySelector('#pm-turno').value='dia';d.querySelector('#pm-turno').dispatchEvent(new w.Event('change'));await tick();
+  assert.equal(d.querySelector('#pm-open-screen').hidden,false);
+  assert.equal(writes.filter(x=>x.action==='crear').length,1);
+  d.querySelector('#pm-turno').value='noche';d.querySelector('#pm-turno').dispatchEvent(new w.Event('change'));await tick();
+  assert.equal(d.querySelector('#pm-open-screen').hidden,true);
+  fixture.dom.window.close();
+ }
  let {dom,w,d,writes,state}=await setup();
  state.pedidos[0].lineas.push({id:2,producto:'P3',nombre:'Tomate',categoria:'Verduras',unidad:'kg',area:'Cocina Caliente',lista:'Cocina Caliente',normal:0,sabado:0,domingo:0,actual:null,sugerido:0,final:0,pedido:0,entregado:0,picking:false});
  d.querySelector('[data-pm=open-list]').click();await tick();
  assert.match(d.querySelector('#pm-jornada').textContent,/Madrugada/);
+ assert.equal(d.querySelector('#pm-fecha').value,'2026-10-16');
  assert.ok(d.querySelector('#pm-delivery-profile').classList.contains('pm-profile-rush'));
  assert.ok(d.querySelector('#pm-delivery-profile svg[data-lucide="calendar-flame"]'));
  const actual=d.querySelector('[data-field=actual]');actual.value='4';actual.dispatchEvent(new w.Event('input',{bubbles:true}));
@@ -67,6 +110,7 @@ async function setup(warehouse=false, prepare=()=>{}) {
  assert.equal(writes.at(-1).lista,'Postres');assert.equal(writes.at(-1).area,'Cocina Caliente');
  dom.window.close();
  ({dom,w,d,writes}=await setup(true));
+ assert.equal(d.querySelector('#pm-fecha').value,'2026-10-15');
  const top=d.querySelector('.pm-toolbar-top');
  assert.ok(top.contains(d.querySelector('#pm-list-excel'))&&top.contains(d.querySelector('#pm-stock-excel')));
  assert.deepEqual([...top.children].slice(-3).map(el=>el.id||el.dataset.pm),['pm-list-excel','pm-stock-excel','refresh']);

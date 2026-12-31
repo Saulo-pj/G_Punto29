@@ -6,6 +6,7 @@
   const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
   const warehouse = root.dataset.vista === 'almacen';
   let state, order, selectedId, breakdown = warehouse, loading = false, generation = 0, activeArea='', opened=false, searchTimer=0, searchGeneration=0, editMode=false, addDestination=null;
+  let initialShiftLoaded = false;
   const expandedProducts = new Set();
   let stockSaveQueue = Promise.resolve();
   let configSaveQueue = Promise.resolve();
@@ -152,24 +153,34 @@
     if (!res.ok) throw new Error('No se pudo cargar Pedido Maestro (' + res.status + ').');
     const data = await res.json(); if (version !== generation) return;
     state = data;
+    if (!warehouse && !initialShiftLoaded) {
+      $('#pm-turno').value = state.turno_inicial || 'dia';
+      selects.get($('#pm-turno')).update();
+      initialShiftLoaded = true;
+    }
     options($('#pm-sede'), state.sedes, state.sede);
     customLists = new Set(state.listas_personalizadas || []);
-    $('#pm-fecha').value ||= state.fechas.entrega;
+    // Fecha de entrega por defecto según la vista: /pedidos (Almacén) abre en hoy; /checklist (Sede) en mañana.
+    $('#pm-fecha').value ||= state.entrega_default || state.fechas.entrega;
     const dd = s => s.slice(8,10) + '/' + s.slice(5,7);
     $('#pm-stock-excel').href='/pedido-maestro/stock.xlsx?sede='+state.sede;
-    order = state.pedidos.find(x => x.id === selectedId) || (warehouse ? state.pedidos[0] : state.pedidos.find(x => x.turno === $('#pm-turno').value)) || null;
+    order = state.pedidos.find(x => x.id === selectedId && (warehouse || x.turno === $('#pm-turno').value)) || (warehouse ? state.pedidos[0] : state.pedidos.find(x => x.turno === $('#pm-turno').value)) || null;
     const areaPool = enabledAreas();
     if (!warehouse && !areaPool.includes(activeList) && !customLists.has(activeList) && !order?.lineas.some(line => line.lista === activeList)) activeList = areaPool[0] || '';
     if (standardAreas.includes(activeList)) activeArea = activeList;
     state.ventana=order?.ventana||data.ventana;
     if(state.role==='admin_general')$$('[data-pm=extend]').forEach(b=>b.hidden=false);
-    selectedId = order?.id; render();
+    selectedId = order?.id;
+    $('#pm-open-screen').hidden = warehouse || Boolean(order);
+    $('#pm-workspace').hidden = false;
+    root.classList.add('pm-open');
+    render();
     $('#pm-list-excel').href='/pedido-maestro/lista.xlsx?sede='+(order?.sede||state.sede)+(order?'&pedido='+order.id:'');
+    $('#pm-par-excel').href=order?'/pedido-maestro/stock-par.xlsx?pedido='+order.id:'#';
     $('#pm-stock-excel').href='/pedido-maestro/stock.xlsx?sede='+(order?.sede||state.sede);
   }
   async function ensureCurrentOrder() {
     await load();
-    if (!warehouse && !order) { const delivery=$('#pm-fecha').value||state.fechas.entrega, day=new Date(delivery+'T00:00:00Z');day.setUTCDate(day.getUTCDate()-1);await write('crear',{sede:Number($('#pm-sede').value),turno:$('#pm-turno').value,jornada:day.toISOString().slice(0,10)}); }
   }
   async function searchInventory() {
     const query=$('#pm-search').value.trim(), panel=$('#pm-search-results'), version=++searchGeneration;
@@ -276,31 +287,45 @@
     const content=entries.map(([area,amount])=>`<span class="${expanded?'pm-destination-chip':'pm-destination-icon'}" title="${esc(area)} [${amount}]">${icon(icons[area]||'layers')}${expanded?`<span>${esc(area)} <b>[${amount}]</b></span>`:''}</span>`).join('');
     return `<button type="button" class="pm-destinations ${expanded?'expanded':''}" data-expand-product="${esc(line.producto)}" data-no-action-icon aria-expanded="${expanded}" aria-label="${expanded?'Colapsar':'Desglosar'} destinos de ${esc(line.nombre)}">${content}</button>`;
   }
-  // Hoja A4 de "Imprimir lista" (solo Checklist): fila por insumo con casilla en
-  // blanco para anotar a mano el Stock Actual antes de cargarlo al sistema.
+  // Área corta para tickets térmicos: Cocina Caliente/ Fría / Bar / Salón.
+  const AREA_SHORT = {'Cocina Caliente':'CC','Cocina Fr\u00eda':'CF','Bar':'BAR','Sal\u00f3n':'SAL'};
+  const shortArea = a => AREA_SHORT[a] || String(a || '').slice(0, 3).toUpperCase();
+  // "Imprimir lista" (/checklist): tickets térmicos de 80mm, uno por Categoría, en
+  // blanco y negro puro de alto contraste, con casilla en blanco para escribir el Stock Actual.
   const printSheet = document.createElement('div');
   printSheet.id = 'pm-print-sheet';
   printSheet.setAttribute('aria-hidden', 'true');
   document.body.append(printSheet);
-  function printList() {
+  const printRows = () => grouped().filter(l => standardAreas.includes(activeList) ? l.area === activeList : l.lista === activeList).sort(byCategoryName);
+  function printList(categoria) {
     if (warehouse || !order) return;
-    const perfil = state?.perfil || order.perfil_entrega || 'normal';
-    const label = {normal:'Día normal',feriado:'Feriado nacional',rush:'Alta demanda / Rush',domingo:'Domingo especial'}[perfil] || 'Día normal';
-    const searchTerm = $('#pm-search').value.trim();
-    const rows = grouped().filter(l => searchTerm ? fuzzy(l.producto + ' ' + l.nombre + ' ' + l.area, searchTerm) : (standardAreas.includes(activeList) ? l.area === activeList : l.lista === activeList)).sort(byCategoryName);
-    let category, html = '';
-    rows.forEach(l => {
-      const categoria = l.categoria || SIN_CATEGORIA;
-      if (categoria !== category) {
-        category = categoria;
-        const count = rows.filter(r => (r.categoria || SIN_CATEGORIA) === category).length;
-        html += `<tr class="pm-sheet-category"><th colspan="5">${esc(category)} &middot; ${count} ${count === 1 ? 'ítem' : 'ítems'}</th></tr>`;
-      }
-      html += `<tr><td>${esc(l.nombre)}<small>${esc(l.producto)}</small></td><td>${esc(l.area || '')}</td><td>${esc(l.unidad || '')}</td><td class="num">${esc(numFmt(parValue(l)))}</td><td class="pm-sheet-blank"></td></tr>`;
-    });
     const fecha = String(order.entrega || '').split('-').reverse().join('/');
-    printSheet.innerHTML = `<header class="pm-sheet-head"><h1>Checklist &middot; ${esc(order.sede_nombre || '')}</h1><p>Entrega ${esc(fecha)} &middot; Turno ${order.turno === 'dia' ? 'Día' : 'Noche'} &middot; ${esc(label)}</p></header>` +
-      `<table class="pm-sheet-table"><thead><tr><th>Insumo / ID</th><th>Área</th><th>Unidad</th><th>Stock Par (Día)</th><th>Stock Actual</th></tr></thead><tbody>${html}</tbody></table>`;
+    const turno = order.turno === 'dia' ? 'D\u00cdA' : 'NOCHE';
+    const groups = new Map();
+    printRows().forEach(l => { const key = l.categoria || SIN_CATEGORIA; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(l); });
+    const titles = [...groups.keys()].sort((a, b) => a.localeCompare(b)).filter(c => !categoria || c === categoria);
+    if (!titles.length) return;
+    printSheet.innerHTML = titles.map(titulo => {
+      const items = groups.get(titulo).map(l => `<li><span class="pm-t-name"><b>${esc(l.nombre)}</b> <span class="pm-t-area">(${esc(shortArea(l.area))})</span></span><span class="pm-t-par">${esc(numFmt(parValue(l)))}</span><span class="pm-t-blank"></span></li>`).join('');
+      return `<section class="pm-ticket"><header class="pm-t-head"><b>CHECKLIST STOCK &middot; ${esc(titulo)}</b><small>${esc(order.sede_nombre || '')} &middot; Turno ${turno} &middot; ${esc(fecha)}</small></header><ul class="pm-t-items">${items}</ul><div class="pm-t-cut">- - - - - - - - - - - - - - - -</div></section>`;
+    }).join('');
+    document.body.classList.add('pm-print-mode');
+    const done = () => { document.body.classList.remove('pm-print-mode'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    window.print();
+    setTimeout(done, 1500);
+  }
+  // Relevo Día → Noche (/checklist): ticket térmico 80mm con una línea por insumo compartido:
+  // [Nombre en negrita] | [Obj. Noche] | [casilla en blanco para el Stock Real 3:30 PM].
+  function printRelay() {
+    if (warehouse || !order) return;
+    const groups = new Map();
+    order.lineas.filter(l => l.compartido).forEach(l => { if (!groups.has(l.producto)) groups.set(l.producto, { nombre: l.nombre, objetivo: 0 }); groups.get(l.producto).objetivo += Number(l.objetivo || 0); });
+    const items = [...groups.values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
+    if (!items.length) return;
+    const fecha = String(order.entrega || '').split('-').reverse().join('/');
+    const rows = items.map(i => `<li><span class="pm-t-name"><b>${esc(i.nombre)}</b></span><span class="pm-t-par">${esc(numFmt(i.objetivo))}</span><span class="pm-t-blank"></span></li>`).join('');
+    printSheet.innerHTML = `<section class="pm-ticket"><header class="pm-t-head"><b>RELEVO D\u00cdA \u2192 NOCHE \u00b7 3:30 PM</b><small>${esc(order.sede_nombre || '')} \u00b7 ${esc(fecha)} \u00b7 Obj. Noche | Stock Real</small></header><ul class="pm-t-items">${rows}</ul><div class="pm-t-cut">- - - - - - - - - - - - - - - -</div></section>`;
     document.body.classList.add('pm-print-mode');
     const done = () => { document.body.classList.remove('pm-print-mode'); window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
@@ -327,6 +352,8 @@
     $('#pm-status').textContent = order ? `${order.sede_nombre} · Entrega ${order.entrega} · ${order.estado} · Perfil ${profile} · ${order.turno==='dia'?'Despacho 8:30 AM':'Despacho 4:30 PM'}` : 'No hay listas para esta fecha.';
     if (warehouse) { $('#pm-list-excel').href='/pedido-maestro/lista.xlsx?sede='+(order?.sede||state.sede)+(order?'&pedido='+order.id:'');$('#pm-stock-excel').href='/pedido-maestro/stock.xlsx?sede='+(order?.sede||state.sede); }
     for (const format of ['80','A4']) { const a=$('#pm-print'+format); a.hidden=!order; if(order) a.href=`/pedido-maestro/${order.id}/guia?formato=${format==='80'?'80mm':'A4'}`; }
+    // Guía de Entrega / Recepción: disponible una vez que Almacén guardó su picking (Despachado Real).
+    const entrega=$('#pm-print-entrega'); if(entrega){ const ready=Boolean(order)&&order.estado!=='Borrador'&&(order.estado==='Despachado'||order.lineas.some(l=>l.picking)); entrega.hidden=!ready; if(ready) entrega.href=`/pedido-maestro/${order.id}/guia?formato=80mm&modo=entrega`; }
     // Pedidos Almacén: cada categoría repite su propia cabecera, así que el thead queda vacío.
     $('#pm-head').innerHTML = warehouse ? '' : '<tr>' + ['Insumo / ID','Área','Unidad','Stock Par (Día)','Stock Actual','Sugerido Auto','Pedido Final','Trazabilidad'].map((t,i)=> i===3 ? `<th class="pm-par-head pm-par-head-${profile}">${esc(t)}</th>` : '<th>'+esc(t)+'</th>').join('') + '</tr>';
     const body = $('#pm-rows'); body.replaceChildren(); if (!order) { if(warehouse) syncPickingActions(); return; } if(order.estado!=='Borrador')$$('[data-pm=emitir]').forEach(b=>b.disabled=true);
@@ -483,9 +510,10 @@
   root.addEventListener('click',e=>{if(!warehouse||e.target.closest('button,input,a,label'))return;const row=e.target.closest('#pm-rows tr[data-id]');if(!row)return;const product=order?.lineas.find(line=>line.id===Number(row.dataset.id))?.producto;if(!product)return;expandedProducts.has(product)?expandedProducts.delete(product):expandedProducts.add(product);render();});
   root.addEventListener('click', e => {
     const btn=e.target.closest('button'); if(!btn)return;
+    if(btn.dataset.pmMenu){const menu=$('#pm-'+btn.dataset.pmMenu+'-options'),show=menu.hidden;$$('.pm-file-options').forEach(x=>x.hidden=true);$$('[data-pm-menu]').forEach(x=>x.setAttribute('aria-expanded','false'));menu.hidden=!show;btn.setAttribute('aria-expanded',String(show));return;}
     if(btn.dataset.expandProduct){const product=btn.dataset.expandProduct;expandedProducts.has(product)?expandedProducts.delete(product):expandedProducts.add(product);render();$$('[data-expand-product]').find(el=>el.dataset.expandProduct===product)?.focus();return;}
     if(btn.dataset.empty){ const kind=btn.dataset.empty; if(kind==='edit'){setEditMode(true);return;} if(kind==='import'){$('#pm-template').href='/pedido-maestro/plantilla.xlsx?sede='+state.sede;$('#pm-import').showModal();return;} return; }
-    if(btn.dataset.pm==='open-list'){opened=true;root.classList.add('pm-open');$('#pm-open-screen').hidden=true;$('#pm-workspace').hidden=false;run(ensureCurrentOrder);return;}
+    if(btn.dataset.pm==='open-list'){run(async()=>{await load();if (!order) { const delivery=$('#pm-fecha').value||state.fechas.entrega, day=new Date(delivery+'T00:00:00Z');day.setUTCDate(day.getUTCDate()-1);await write('crear',{sede:Number($('#pm-sede').value),turno:$('#pm-turno').value,jornada:day.toISOString().slice(0,10)}); }});return;}
     if(btn.dataset.pm==='new-list'){ $('#pm-new-list-form').reset(); $('#pm-new-list').showModal(); $('#pm-new-list [name=nombre]').focus(); return; }
     if(btn.dataset.order) { selectedId=Number(btn.dataset.order);order=state.pedidos.find(o=>o.id===selectedId);render();return; }
     if(btn.dataset.addProduct) { openQuickAdd(btn.dataset.addProduct);return; }
@@ -497,10 +525,12 @@
     if(action==='refresh'){run(load);return;}
     if(action==='increments'){for(const key of ['feriado','rush','domingo'])$('#pm-increments-form').elements[key].value=state.incrementos[key];$('#pm-increments').showModal();return;}
     if(action==='crear'){run(()=>write('crear',{sede:Number($('#pm-sede').value),turno:$('#pm-turno').value}));return;}
-    if(action==='import'){e.stopPropagation();$('#pm-template').href='/pedido-maestro/plantilla.xlsx?sede='+state.sede;$('#pm-import').showModal();return;}
+    if(action==='import'){$('#pm-template').href='/pedido-maestro/plantilla.xlsx?sede='+state.sede;$('#pm-import').showModal();return;}
+    if(action==='import-par'){if(!order||order.estado!=='Borrador'||state.ventana?.key==='bloqueado'){toast('Abre una lista editable para importar Stock par.',true);return;}$('#pm-import-par-form').reset();$('#pm-import-par-preview').replaceChildren();$('#pm-import-par [data-pm=apply-par]').disabled=true;$('#pm-import-par').showModal();return;}
     if(!order)return;
     if(action==='edit'){setEditMode(!editMode);return;}
-    if(action==='print'){printList();return;}
+    if(action==='print'){const cats=[...new Set(printRows().map(l=>l.categoria||SIN_CATEGORIA))].sort((a,b)=>a.localeCompare(b));$('#pm-print-category').innerHTML='<option value="">Todas las categorías</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');$('#pm-print-list').showModal();$('#pm-print-category').focus();return;}
+    if(action==='print-relay'){printRelay();return;}
     if(action==='extend'){e.stopPropagation();$('#pm-extend').showModal();return;}
     if(action==='toggle'){breakdown=!breakdown;btn.innerHTML=icon('layers')+(breakdown?'Vista Consolidada':'Desglose por área');render();}
     if(action==='emitir')run(async()=>{await stockSaveQueue;if(order.lineas.some(l=>l.actual===null))throw new Error('Registra Stock Actual en todos los insumos antes de enviar.');await write('emitir');});
@@ -529,15 +559,19 @@
   ['dragleave','drop'].forEach(type=>dropzone.addEventListener(type,e=>{e.preventDefault();dropzone.classList.remove('dragover');}));
   dropzone.addEventListener('drop',e=>{const file=e.dataTransfer.files?.[0];if(file)uploadInput.files=e.dataTransfer.files;});
   $('#pm-import [data-pm=apply-import]').onclick=()=>run(async()=>{const imported=JSON.parse(root.dataset.importRows||'[]');const name=$('#pm-import-form').elements.lista.value.trim();const remaining=(order?.lineas||[]).filter(l=>l.lista!==name).map(l=>({producto:l.producto,area:l.area,subarea:l.subarea,lista:l.lista,normal:l.normal,sabado:l.sabado,feriado:l.feriado,rush:l.rush,domingo:l.domingo,manual_feriado:l.manual_feriado,manual_rush:l.manual_rush,manual_domingo:l.manual_domingo}));const merged=[...remaining,...imported.map(l=>({...l,lista:name,normal:0,sabado:0,feriado:0,rush:0,domingo:0}))];const delivery=$('#pm-fecha').value||state.fechas.entrega,day=new Date(delivery+'T00:00:00Z');day.setUTCDate(day.getUTCDate()-1);await write('importar',{sede:Number($('#pm-sede').value),turno:$('#pm-turno').value,jornada:day.toISOString().slice(0,10),lineas:merged});activeList=name;customLists.add(name);render();$('#pm-import').close();});
+  let parPreview=null;
+  $('#pm-import-par-form').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.currentTarget);fd.set('pedido',order.id);parPreview=null;$('#pm-import-par [data-pm=apply-par]').disabled=true;try{const res=await fetch('/api/pedido-maestro/stock-par/preview',{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':window.CSRF_TOKEN||document.querySelector('meta[name="csrf-token"]')?.content||''},body:fd});const data=await res.json();if(!res.ok)throw Error(data.message||'No se pudo validar el archivo.');parPreview=data;const cards=[...data.validas.map(x=>`<article class="pm-import-card valid"><strong>Fila ${x.fila}: ${esc(x.id)} · ${esc(x.nombre)}</strong><p>${['normal','feriado','rush','domingo'].map(k=>esc(x[k])).join(' / ')}</p></article>`),...data.errores.map(x=>`<article class="pm-import-card error"><strong>Fila ${x.fila}: ${esc(x.id||'Sin ID')}</strong><p>${esc(x.mensaje)}</p></article>`)];$('#pm-import-par-preview').innerHTML=`<p>${data.validas.length} válidas · ${data.errores.length} errores</p><div class="pm-import-cards">${cards.join('')}</div>`;$('#pm-import-par [data-pm=apply-par]').disabled=!data.validas.length||Boolean(data.errores.length);}catch(error){toast(error.message,true);}};
+  $('#pm-import-par [data-pm=apply-par]').onclick=()=>run(async()=>{if(!parPreview||parPreview.errores.length)return;const res=await fetch('/api/pedido-maestro/stock-par/apply',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':window.CSRF_TOKEN||document.querySelector('meta[name="csrf-token"]')?.content||''},body:JSON.stringify({pedido:order.id,revision:parPreview.revision,filas:parPreview.validas})});const data=await res.json();if(!res.ok)throw Error(data.message||'No se pudo importar Stock par.');$('#pm-import-par').close();await load();toast('Stock par actualizado');});
   $('#pm-new-list-form').onsubmit=e=>{e.preventDefault();const name=new FormData(e.currentTarget).get('nombre').trim();if(!name)return;run(async()=>{const res=await fetch('/api/pedido-maestro/listas',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':window.CSRF_TOKEN||document.querySelector('meta[name="csrf-token"]')?.content||''},body:JSON.stringify({sede:state.sede,nombre:name})});const data=await res.json().catch(()=>({}));if(!res.ok)throw Error(data.message||'No se pudo guardar la lista.');customLists.add(data.lista.nombre);state.listas_personalizadas=[...customLists];activeList=data.lista.nombre;$('#pm-new-list').close();render();});};
   $('#pm-extend-form').onsubmit=e=>{e.preventDefault();run(async()=>{const form=new FormData(e.currentTarget);const res=await fetch('/api/pedido-maestro/prorroga',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':window.CSRF_TOKEN||''},body:JSON.stringify({sede:state.sede,jornada:order?.jornada||state.fechas.jornada,turno:$('#pm-turno').value,horas:form.get('horas'),corte:form.get('corte')||null})});const data=await res.json();if(!res.ok)throw Error(data.message);await load();$('#pm-extend').close();toast('Plazo extendido');});};
   $('#pm-increments-form').onsubmit=e=>{e.preventDefault();run(async()=>{const form=new FormData(e.currentTarget);const incrementos=Object.fromEntries(['feriado','rush','domingo'].map(k=>[k,Number(form.get(k))]));const res=await fetch('/api/admin/sede-subareas',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':window.CSRF_TOKEN||''},body:JSON.stringify({id_sede:state.sede,incrementos})});const data=await res.json();if(!res.ok)throw Error(data.message);state.incrementos=data.incrementos;$('#pm-increments').close();toast('Incrementos guardados');});};
   $('#pm-relay-form').onsubmit=e=>{e.preventDefault();run(async()=>{const stocks={};$$('#pm-relay-rows input').forEach(el=>stocks[el.dataset.product]=el.value);await write('relevo',{stocks});$('#pm-relay').close();});};
+  $('#pm-print-list-form').onsubmit=e=>{e.preventDefault();const categoria=new FormData(e.currentTarget).get('categoria')||'';$('#pm-print-list').close();printList(categoria);};
   $('#pm-search').oninput=()=>{render();clearTimeout(searchTimer);searchTimer=setTimeout(searchInventory,160);};
   $('#pm-search').onkeydown=e=>{if(e.key==='Enter'&&!$('#pm-search-results').hidden){e.preventDefault();$('#pm-search-results').querySelector('button:not(:disabled)')?.click();}};
-  $('#pm-sede').onchange=()=>{selectedId=null;if(opened)run(ensureCurrentOrder);};$('#pm-fecha').onchange=()=>{selectedId=null;if(opened)run(ensureCurrentOrder);};
-  $('#pm-turno').onchange=()=>{if(warehouse){order=state?.pedidos.find(o=>o.turno===$('#pm-turno').value)||null;selectedId=order?.id;render();return;}order=null;selectedId=null;if(opened)run(ensureCurrentOrder);};
-  document.addEventListener('click',e=>{if(!e.target.closest('.pm-select'))$$('.pm-options').forEach(p=>p.hidden=true);});
+  $('#pm-sede').onchange=()=>{selectedId=null;run(ensureCurrentOrder);};$('#pm-fecha').onchange=()=>{selectedId=null;run(ensureCurrentOrder);};
+  $('#pm-turno').onchange=()=>{if(warehouse){order=state?.pedidos.find(o=>o.turno===$('#pm-turno').value)||null;selectedId=order?.id;render();return;}order=null;selectedId=null;run(ensureCurrentOrder);};
+  document.addEventListener('click',e=>{if(!e.target.closest('.pm-select'))$$('.pm-options').forEach(p=>p.hidden=true);if(!e.target.closest('.pm-file-menu')||e.target.closest('.pm-file-options')){$$('.pm-file-options').forEach(p=>p.hidden=true);$$('[data-pm-menu]').forEach(b=>b.setAttribute('aria-expanded','false'));}});
   window.addEventListener('pedido-toast', e => toast(e.detail, true));
   document.querySelectorAll('form[data-pm-confirm]').forEach(form => form.addEventListener('submit', e => {
     if (form.dataset.confirmed === 'true') return;
@@ -548,9 +582,9 @@
     buttons[0].onclick=()=>dialog.close(); buttons[1].onclick=()=>{form.dataset.confirmed='true';dialog.close();form.requestSubmit();};
     dialog.addEventListener('close',()=>dialog.remove());dialog.showModal();buttons[0].focus();
   }));
-  if(warehouse){const top=$('.pm-toolbar-top');top.append($('#pm-list-excel'),$('#pm-stock-excel'),top.querySelector('[data-pm=refresh]'));}
+  if(warehouse){const top=$('.pm-toolbar-top');$('#pm-stock-excel').hidden=false;top.append($('#pm-list-excel'),$('#pm-stock-excel'),top.querySelector('[data-pm=refresh]'));}
   icons();
-  if(warehouse){opened=true;root.classList.add('pm-open');$('#pm-open-screen').hidden=true;$('#pm-workspace').hidden=false;run(load);}
+  opened=true;run(load);
 })();
 
 
