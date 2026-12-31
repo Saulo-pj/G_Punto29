@@ -32,16 +32,11 @@
   function parField() { return state?.perfil || 'normal'; }
   const parValue = l => Number(l?.[parField()] ?? l?.normal ?? 0);
   const sugeridoValue = (par, actual) => Math.max(0, Number(par) - Number(actual||0));
-  const diffClass = d => d>0 ? 'diff-pos' : d<0 ? 'diff-neg' : 'diff-zero';
-  const SIN_CATEGORIA = 'Sin categoría';
-  // Orden único para /checklist y /pedidos: agrupado por Categoría y A–Z por insumo.
-  const byCategoryName = (a, b) => (a.categoria || SIN_CATEGORIA).localeCompare(b.categoria || SIN_CATEGORIA) || (a.nombre || '').localeCompare(b.nombre || '');
   // Trazabilidad exacta del cambio manual frente al Sugerido Auto.
-  function traceCell(final, sugerido) {
-    const f = Number(final) || 0, s = Number(sugerido) || 0, delta = f - s;
-    if (delta === 0) return `<span class="pm-badge trace-normal" data-trace>Automático</span>`;
-    const cls = delta > 0 ? 'trace-up' : 'trace-down';
-    const text = `Editado: ${numFmt(s)} &#8594; ${numFmt(f)} (${delta > 0 ? '+' : ''}${numFmt(delta)})`;
+    const delta=(Number(final)||0)-(Number(sugerido)||0);
+    const cls=delta===0?'trace-normal':delta>0?'trace-up':'trace-down';
+    const text=delta===0?'Automático':(delta>0?'+':'')+delta+' manual';
+    return `<span class="pm-badge ${cls}" data-trace>${esc(text)}</span>`;
     return `<span class="pm-badge ${cls}" data-trace>${text}</span>`;
   }
   const numFmt = v => { const n = Number(v); if (!Number.isFinite(n)) return ''; return Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000); };
@@ -154,8 +149,7 @@
     const data = await res.json(); if (version !== generation) return;
     state = data;
     if (!warehouse && !initialShiftLoaded) {
-      $('#pm-turno').value = state.turno_inicial || 'dia';
-      selects.get($('#pm-turno')).update();
+    $('#pm-fecha').value ||= state.fechas.entrega;
       initialShiftLoaded = true;
     }
     options($('#pm-sede'), state.sedes, state.sede);
@@ -277,58 +271,13 @@
       return {...group, entregado, picking};
     });
   }
-  function step(value, field, id, disabled=false) { return `<span class="pm-step"><button type="button" data-step="-1" data-no-action-icon ${disabled?'disabled':''} aria-label="Disminuir">${icon('minus')}</button><input type="number" min="0" step="any" value="${value}" data-field="${field}" data-id="${id}" aria-label="${field === 'final' ? 'Pedido Final' : 'Despachado Real'}" ${disabled?'disabled':''}><button type="button" data-step="1" data-no-action-icon ${disabled?'disabled':''} aria-label="Aumentar">${icon('plus')}</button></span>`; }
-  function destinationCell(line) {
-    const icons={'Cocina Caliente':'flame','Cocina Fría':'snowflake','Bar':'wine','Salón':'utensils'};
-    const amounts=new Map();
-    line.members.forEach(member=>{const area=display(member.area);amounts.set(area,(amounts.get(area)||0)+Number(member.pedido||0));});
-    const expanded=breakdown||expandedProducts.has(line.producto);
-    const entries=[...amounts].sort((a,b)=>standardAreas.indexOf(a[0])-standardAreas.indexOf(b[0]));
-    const content=entries.map(([area,amount])=>`<span class="${expanded?'pm-destination-chip':'pm-destination-icon'}" title="${esc(area)} [${amount}]">${icon(icons[area]||'layers')}${expanded?`<span>${esc(area)} <b>[${amount}]</b></span>`:''}</span>`).join('');
-    return `<button type="button" class="pm-destinations ${expanded?'expanded':''}" data-expand-product="${esc(line.producto)}" data-no-action-icon aria-expanded="${expanded}" aria-label="${expanded?'Colapsar':'Desglosar'} destinos de ${esc(line.nombre)}">${content}</button>`;
-  }
-  // Un ticket por cada área habilitada, con una fila compacta por insumo.
-  const printSheet = document.createElement('div');
-  printSheet.id = 'pm-print-sheet';
-  printSheet.setAttribute('aria-hidden', 'true');
-  document.body.append(printSheet);
-  function printList() {
-    if (warehouse || !order) return;
-    const fecha = String(order.entrega || '').split('-').reverse().join('/');
-    const turno = order.turno === 'dia' ? 'D\u00cdA' : 'NOCHE';
-    printSheet.innerHTML = enabledAreas().map(area => {
-      const lines = grouped().filter(line => line.area === area).sort((a,b) => (a.nombre || '').localeCompare(b.nombre || '', 'es', {sensitivity:'base'}) || (a.producto || '').localeCompare(b.producto || ''));
-      const items = lines.map(l => `<li><span class="pm-t-name" title="${esc(l.nombre)}"><b>${esc(l.nombre)}</b></span><span class="pm-t-par">${esc(numFmt(parValue(l)))}</span><span class="pm-t-blank" aria-label="Stock Actual"></span></li>`).join('');
-      return `<section class="pm-ticket"><header class="pm-t-head"><b>CHECKLIST STOCK &middot; ${esc(area)}</b><small>${esc(order.sede_nombre || '')} &middot; Turno ${turno} &middot; ${esc(fecha)}</small></header><ul class="pm-t-items">${items}</ul><div class="pm-t-cut">- - - - - - - - - - - - - - - -</div></section>`;
-    }).join('');
-    if (!enabledAreas().length) return;
-    document.body.classList.add('pm-print-mode');
-    const done = () => { document.body.classList.remove('pm-print-mode'); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    window.print();
-  }
-  // Relevo Día → Noche (/checklist): ticket térmico 80mm con una línea por insumo compartido:
-  // [Nombre en negrita] | [Obj. Noche] | [casilla en blanco para el Stock Real 3:30 PM].
-  function printRelay() {
-    if (warehouse || !order) return;
-    const groups = new Map();
-    order.lineas.filter(l => l.compartido).forEach(l => { if (!groups.has(l.producto)) groups.set(l.producto, { nombre: l.nombre, objetivo: 0 }); groups.get(l.producto).objetivo += Number(l.objetivo || 0); });
-    const items = [...groups.values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
-    if (!items.length) return;
-    const fecha = String(order.entrega || '').split('-').reverse().join('/');
-    const rows = items.map(i => `<li><span class="pm-t-name" title="${esc(i.nombre)}"><b>${esc(i.nombre)}</b></span><span class="pm-t-par">${esc(numFmt(i.objetivo))}</span><span class="pm-t-blank" aria-label="Stock Real 3:30 PM"></span></li>`).join('');
-    printSheet.innerHTML = `<section class="pm-ticket"><header class="pm-t-head"><b>RELEVO D\u00cdA \u2192 NOCHE \u00b7 3:30 PM</b><small>${esc(order.sede_nombre || '')} \u00b7 ${esc(fecha)} \u00b7 Obj. Noche | Stock Real</small></header><ul class="pm-t-items">${rows}</ul><div class="pm-t-cut">- - - - - - - - - - - - - - - -</div></section>`;
-    document.body.classList.add('pm-print-mode');
-    const done = () => { document.body.classList.remove('pm-print-mode'); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    window.print();
   }
   function render() {
     const editor = !warehouse, emit = ['admin_general','admin_sala'].includes(state.role);
     // Solo la lista en Borrador es editable; el Administrador General puede editar aunque ya esté confirmada.
     const canEditList = !warehouse && Boolean(order) && (order.estado === 'Borrador' || state.role === 'admin_general') && emit;
     if (!canEditList) editMode = false;
-    syncEditMode(editMode, canEditList);
+    $$('[data-pm]').forEach(b => { const a=b.dataset.pm; if (a==='crear') b.hidden=!editor||Boolean(order); if(a==='emitir'||a==='relevo') b.hidden=!editor||!emit; if(['toggle','picking','cerrar'].includes(a)) b.hidden=!warehouse; if(a==='reabrir_picking')b.hidden=!warehouse||state.role!=='admin_general'||order?.estado!=='Despachado'; if(warehouse&&a==='toggle')b.innerHTML=icon('layers')+(breakdown?'Vista Consolidada':'Desglose por área'); if(a==='extend')b.hidden=state.role!=='admin_general'; if(a==='increments')b.hidden=warehouse||!emit; });
     $$('[data-pm]').forEach(b => { const a=b.dataset.pm; if (a==='crear') b.hidden=!editor||Boolean(order); if(a==='emitir'||a==='relevo') b.hidden=!editor||!emit; if(['toggle','picking','cerrar'].includes(a)) b.hidden=!warehouse; if(a==='reabrir_picking')b.hidden=!warehouse||state.role!=='admin_general'||order?.estado!=='Despachado'; if(warehouse&&a==='toggle')b.innerHTML=icon('layers')+(breakdown?'Vista Consolidada':'Desglose por área'); if(a==='extend')b.hidden=state.role!=='admin_general'; if(a==='increments')b.hidden=warehouse||!emit; if(a==='print')b.hidden=warehouse||!emit||!order; });
     const shift=$('#pm-shift-badge'), isDay=(warehouse?order?.turno:$('#pm-turno').value)==='dia'; shift.hidden=true; shift.className='pm-shift-badge '+(isDay?'day':'night'); shift.innerHTML=icon(isDay?'sun':'moon')+'TURNO '+(isDay?'D\u00cdA':'NOCHE');
     const jn=$('#pm-jornada'); if(jn){ const jf=state.fechas||{}; jn.textContent=jf.madrugada?'Madrugada':'Jornada '+(jf.jornada||''); }
@@ -342,8 +291,6 @@
     $('#pm-areas').querySelectorAll('[data-area]').forEach(b=>b.onclick=()=>{activeList=b.dataset.area;if(standardAreas.includes(activeList))activeArea=activeList;render();});
     $('#pm-status').textContent = order ? `${order.sede_nombre} · Entrega ${order.entrega} · ${order.estado} · Perfil ${profile} · ${order.turno==='dia'?'Despacho 8:30 AM':'Despacho 4:30 PM'}` : 'No hay listas para esta fecha.';
     if (warehouse) { $('#pm-list-excel').href='/pedido-maestro/lista.xlsx?sede='+(order?.sede||state.sede)+(order?'&pedido='+order.id:'');$('#pm-stock-excel').href='/pedido-maestro/stock.xlsx?sede='+(order?.sede||state.sede); }
-    for (const format of ['80','A4']) { const a=$('#pm-print'+format); a.hidden=!order; if(order) a.href=`/pedido-maestro/${order.id}/guia?formato=${format==='80'?'80mm':'A4'}`; }
-    // Guía de Entrega / Recepción: disponible una vez que Almacén guardó su picking (Despachado Real).
     const entrega=$('#pm-print-entrega'); if(entrega){ const ready=Boolean(order)&&order.estado!=='Borrador'&&(order.estado==='Despachado'||order.lineas.some(l=>l.picking)); entrega.hidden=!ready; if(ready) entrega.href=`/pedido-maestro/${order.id}/guia?formato=80mm&modo=entrega`; }
     // Pedidos Almacén: cada categoría repite su propia cabecera, así que el thead queda vacío.
     $('#pm-head').innerHTML = warehouse ? '' : '<tr>' + ['Insumo / ID','Área','Unidad','Stock Par (Día)','Stock Actual','Sugerido Auto','Pedido Final','Trazabilidad'].map((t,i)=> i===3 ? `<th class="pm-par-head pm-par-head-${profile}">${esc(t)}</th>` : '<th>'+esc(t)+'</th>').join('') + '</tr>';
@@ -352,19 +299,16 @@
     const editable=(order.estado==='Borrador'||state.role==='admin_general')&&(win?.key!=='bloqueado'||state.role==='admin_general'), dispatchable=order.estado==='Pendiente'||order.estado==='Reabierto'&&state.role==='admin_general';
     const selectAll=$('.pm-select-all');selectAll.hidden=!warehouse||!dispatchable;
     const tableBar=$('#pm-table-bar'); if(tableBar)tableBar.hidden=!warehouse||!dispatchable;
-    const searchTerm = $('#pm-search').value.trim();
+    const rows=grouped().filter(l=>warehouse?(searchTerm?fuzzy(l.producto+' '+l.nombre,searchTerm):true):(searchTerm?fuzzy(l.producto+' '+l.nombre+' '+l.area,searchTerm):(standardAreas.includes(activeList)?l.area===activeList:l.lista===activeList))).sort((a,b)=>warehouse?(a.categoria.localeCompare(b.categoria)||a.nombre.localeCompare(b.nombre)):((a.subarea||'').localeCompare(b.subarea||'')||a.categoria.localeCompare(b.categoria)||a.nombre.localeCompare(b.nombre)));
     const rows=grouped().filter(l=>warehouse?(searchTerm?fuzzy(l.producto+' '+l.nombre,searchTerm):true):(searchTerm?fuzzy(l.producto+' '+l.nombre+' '+l.area,searchTerm):(standardAreas.includes(activeList)?l.area===activeList:l.lista===activeList))).sort(byCategoryName);
     const warehouseHead='<tr class="pm-category-head">'+['BOX','INSUMO / ID','ÁREA','STOCK SEDE','DESPACHO SOLICITADO','DESPACHADO REAL','DIF.'].map(t=>'<th>'+esc(t)+'</th>').join('')+'</tr>';
     let category;
-    rows.forEach(l => {
-      // /checklist y /pedidos comparten el mismo agrupado por Categoría con encabezado idéntico.
-      const categoria=l.categoria||SIN_CATEGORIA;
+      if (warehouse&&l.categoria!==category) { category=l.categoria; const count=rows.filter(r=>r.categoria===category).length; body.insertAdjacentHTML('beforeend',`<tr class="pm-category"><td colspan="7"><span class="pm-category-name">${esc(category)}</span><span class="pm-category-count">${count} ${count===1?'ítem':'ítems'}</span></td></tr>`+warehouseHead); }
       if (categoria!==category) { category=categoria; const count=rows.filter(r=>(r.categoria||SIN_CATEGORIA)===category).length; body.insertAdjacentHTML('beforeend',`<tr class="pm-category"><td colspan="${warehouse?7:8}"><span class="pm-category-name">${esc(category)}</span><span class="pm-category-count">${count} ${count===1?'ítem':'ítems'}</span></td></tr>`+(warehouse?warehouseHead:'')); }
       const tr=document.createElement('tr'); tr.dataset.id=l.id; tr.dataset.members=l.members.map(x=>x.id).join(','); if(warehouse&&l.picking)tr.classList.add('is-picked');
       const title=warehouse?`<strong>${esc(l.nombre)}</strong><small style="display:block;color:#666">${esc(l.producto)}</small>`:`<strong>${esc(l.nombre)}</strong><small style="display:block;color:#666">${esc(l.producto)} &middot; ${esc(l.unidad)} &middot; ${esc(l.members.map(x=>`${x.pedido} ${x.area}`).join(' / '))}</small>`;
       if(warehouse) { const diff=Number(l.entregado||0)-Number(l.pedido||0); tr.innerHTML=`<td><input type="checkbox" data-pick ${l.picking?'checked':''} ${dispatchable?'':'disabled'} aria-label="Picking ${esc(l.nombre)}"></td><td>${title}${refBadges(l)}</td><td class="pm-destination-cell">${destinationCell(l)}</td><td class="pm-stock-sede">${l.actual}</td><td class="pm-requested">${l.pedido}</td><td>${step(l.entregado,'entregado',l.id,!dispatchable)}</td><td data-diff class="${diffClass(diff)}"><span class="pm-diff">${diff>0?'+':''}${diff.toFixed(0)}</span></td>`; }
       else {
-        const par=parValue(l), puedePar=editable&&editMode;
         const sug=l.actual==null?null:sugeridoValue(par,l.actual);
         const areaValues=[...new Set((state.area_options||[]).map(x=>x.area))];const selectedArea=(state.area_options||[]).find(x=>x.subarea===l.subarea)?.area||'';const subValues=(state.area_options||[]).filter(x=>x.area===selectedArea);
         const areaCell=puedePar?`<div class="pm-config-cell"><select class="pm-area-select" data-field="parent-area" aria-label="Área ${esc(l.nombre)}" required><option value="">Elige área</option>${areaValues.map(a=>`<option value="${esc(a)}" ${a===selectedArea?'selected':''}>${esc(a)}</option>`).join('')}</select><select class="pm-subarea-select" data-field="subarea" aria-label="Subárea ${esc(l.nombre)}" required><option value="">Elige subárea</option>${subValues.map(x=>`<option value="${esc(x.subarea)}" ${x.subarea===l.subarea?'selected':''}>${esc(x.subarea)}</option>`).join('')}</select></div>`:esc(l.area);
@@ -373,9 +317,9 @@
           `<td data-area-cell>${areaCell}</td>`+
           `<td>${esc(l.unidad||'')}</td>`+
           `<td data-par-cell class="pm-par-col pm-par-col-${profile}">${parCell}</td>`+
-          `<td><input class="pm-stock-input" type="number" min="0" step="any" inputmode="decimal" data-field="actual" aria-label="Stock Actual ${esc(l.nombre)}" value="${l.actual??''}" ${editable?'':'disabled'}></td>`+
+          `<td data-sugerido>${l.actual===null?'—':l.sugerido}</td>`+
           `<td data-sugerido>${l.actual==null?'—':sugeridoValue(par,l.actual)}</td>`+
-          `<td>${step(l.final??0,'final',l.id,!editable)}</td>`+
+          `<td>${traceCell(l.final,l.sugerido)}${refBadges(l)}</td>`;
           `<td>${traceCell(l.final,sug??0)}${refBadges(l)}</td>`;
       }
       body.append(tr);
@@ -517,8 +461,6 @@
     if(action==='increments'){for(const key of ['feriado','rush','domingo'])$('#pm-increments-form').elements[key].value=state.incrementos[key];$('#pm-increments').showModal();return;}
     if(action==='crear'){run(()=>write('crear',{sede:Number($('#pm-sede').value),turno:$('#pm-turno').value}));return;}
     if(action==='import'){$('#pm-template').href='/pedido-maestro/plantilla.xlsx?sede='+state.sede;$('#pm-import').showModal();return;}
-    if(action==='import-par'){if(!order||order.estado!=='Borrador'||state.ventana?.key==='bloqueado'){toast('Abre una lista editable para importar Stock par.',true);return;}$('#pm-import-par-form').reset();$('#pm-import-par-preview').replaceChildren();$('#pm-import-par [data-pm=apply-par]').disabled=true;$('#pm-import-par').showModal();return;}
-    if(!order)return;
     if(action==='edit'){setEditMode(!editMode);return;}
     if(action==='print'){printList();return;}
     if(action==='print-relay'){printRelay();return;}
@@ -551,7 +493,6 @@
   dropzone.addEventListener('drop',e=>{const file=e.dataTransfer.files?.[0];if(file)uploadInput.files=e.dataTransfer.files;});
   $('#pm-import [data-pm=apply-import]').onclick=()=>run(async()=>{const imported=JSON.parse(root.dataset.importRows||'[]');const name=$('#pm-import-form').elements.lista.value.trim();const remaining=(order?.lineas||[]).filter(l=>l.lista!==name).map(l=>({producto:l.producto,area:l.area,subarea:l.subarea,lista:l.lista,normal:l.normal,sabado:l.sabado,feriado:l.feriado,rush:l.rush,domingo:l.domingo,manual_feriado:l.manual_feriado,manual_rush:l.manual_rush,manual_domingo:l.manual_domingo}));const merged=[...remaining,...imported.map(l=>({...l,lista:name,normal:0,sabado:0,feriado:0,rush:0,domingo:0}))];const delivery=$('#pm-fecha').value||state.fechas.entrega,day=new Date(delivery+'T00:00:00Z');day.setUTCDate(day.getUTCDate()-1);await write('importar',{sede:Number($('#pm-sede').value),turno:$('#pm-turno').value,jornada:day.toISOString().slice(0,10),lineas:merged});activeList=name;customLists.add(name);render();$('#pm-import').close();});
   let parPreview=null;
-  $('#pm-import-par-form').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.currentTarget);fd.set('pedido',order.id);parPreview=null;$('#pm-import-par [data-pm=apply-par]').disabled=true;try{const res=await fetch('/api/pedido-maestro/stock-par/preview',{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':window.CSRF_TOKEN||document.querySelector('meta[name="csrf-token"]')?.content||''},body:fd});const data=await res.json();if(!res.ok)throw Error(data.message||'No se pudo validar el archivo.');parPreview=data;const cards=[...data.validas.map(x=>`<article class="pm-import-card valid"><strong>Fila ${x.fila}: ${esc(x.id)} · ${esc(x.nombre)}</strong><p>${['normal','feriado','rush','domingo'].map(k=>esc(x[k])).join(' / ')}</p></article>`),...data.errores.map(x=>`<article class="pm-import-card error"><strong>Fila ${x.fila}: ${esc(x.id||'Sin ID')}</strong><p>${esc(x.mensaje)}</p></article>`)];$('#pm-import-par-preview').innerHTML=`<p>${data.validas.length} válidas · ${data.errores.length} errores</p><div class="pm-import-cards">${cards.join('')}</div>`;$('#pm-import-par [data-pm=apply-par]').disabled=!data.validas.length||Boolean(data.errores.length);}catch(error){toast(error.message,true);}};
   $('#pm-import-par [data-pm=apply-par]').onclick=()=>run(async()=>{if(!parPreview||parPreview.errores.length)return;const res=await fetch('/api/pedido-maestro/stock-par/apply',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':window.CSRF_TOKEN||document.querySelector('meta[name="csrf-token"]')?.content||''},body:JSON.stringify({pedido:order.id,revision:parPreview.revision,filas:parPreview.validas})});const data=await res.json();if(!res.ok)throw Error(data.message||'No se pudo importar Stock par.');$('#pm-import-par').close();await load();toast('Stock par actualizado');});
   $('#pm-new-list-form').onsubmit=e=>{e.preventDefault();const name=new FormData(e.currentTarget).get('nombre').trim();if(!name)return;run(async()=>{const res=await fetch('/api/pedido-maestro/listas',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':window.CSRF_TOKEN||document.querySelector('meta[name="csrf-token"]')?.content||''},body:JSON.stringify({sede:state.sede,nombre:name})});const data=await res.json().catch(()=>({}));if(!res.ok)throw Error(data.message||'No se pudo guardar la lista.');customLists.add(data.lista.nombre);state.listas_personalizadas=[...customLists];activeList=data.lista.nombre;$('#pm-new-list').close();render();});};
   $('#pm-extend-form').onsubmit=e=>{e.preventDefault();run(async()=>{const form=new FormData(e.currentTarget);const res=await fetch('/api/pedido-maestro/prorroga',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':window.CSRF_TOKEN||''},body:JSON.stringify({sede:state.sede,jornada:order?.jornada||state.fechas.jornada,turno:$('#pm-turno').value,horas:form.get('horas'),corte:form.get('corte')||null})});const data=await res.json();if(!res.ok)throw Error(data.message);await load();$('#pm-extend').close();toast('Plazo extendido');});};

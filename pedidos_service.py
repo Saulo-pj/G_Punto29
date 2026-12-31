@@ -121,17 +121,6 @@ def getFechaOperativa(now=None):
     return {'jornada': jornada, 'entrega': jornada + timedelta(days=1), 'madrugada': madrugada}
 
 
-def fecha_entrega_default(warehouse=False):
-    """Fecha de entrega por defecto según la vista.
-
-    /pedidos (Almacén / Producción) trabaja con la entrega del mismo día real de Lima;
-    /checklist (Sede) prepara con calma la entrega del día siguiente.
-    """
-    if warehouse:
-        return now_lima().date()
-    return getFechaOperativa()['entrega']
-
-
 def turno_inicial(user):
     """Turno asignado al usuario, sin limitar el selector de la interfaz."""
     turno = (user.turno_nombre or '').lower() if user.id_turno else ''
@@ -788,9 +777,7 @@ def editable(order, user):
     Solo el Administrador General puede seguir editando una lista o pedido ya
     confirmado; el resto de roles (Administrador de Sede / Producción) queda bloqueado.
     """
-    if order.estado != 'Borrador' and user.rol_nombre != 'admin_general':
-        abort(409, 'El pedido ya fue emitido; no se puede editar.')
-
+        line.sugerido = max(0, line.objetivo - line.actual)
 
 def add_line(order, user, payload):
     assert_site(user, order.sede)
@@ -839,8 +826,6 @@ def save_line(order, line, user, payload):
     line.area = payload.get('area', line.area).strip()
     line.subarea = str(payload.get('subarea', line.subarea) or '').strip()[:80]
     # Cálculo automático: Sugerido = Stock Par del día (× factor de perfil) − Stock Actual.
-    # Se conserva el ajuste manual previo (final − sugerido) para no perder trazabilidad.
-    kind, factor = profile(order.entrega, order.sede)
     par = par_perfil(line, order.entrega, order.sede)
     ajuste = (line.final or 0) - (line.sugerido or 0)
     line.actual = actual
@@ -848,13 +833,7 @@ def save_line(order, line, user, payload):
     line.sugerido = stock_sugerido(par, actual, factor)
     line.final = number(payload['final']) if payload.get('final') is not None else max(0, line.sugerido + ajuste)
     order.revision += 1
-
-
-def save_par(order, line, user, payload):
-    """Guarda la configuración de una fila de la lista predeterminada.
-
-    Acepta el Stock Par por perfil (normal, feriado, rush y domingo) y, opcionalmente,
-    área y subárea. Mantiene compatibilidad con el envío de un único
+    return envio_ajustado(line.objetivo, line.relevo) if line.relevo is not None else line.final
     ``par`` (Stock Par del día de entrega) y persiste todo en PedidoPar de la
     sede, turno y área correspondientes.
     """

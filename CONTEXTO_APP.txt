@@ -2327,3 +2327,22 @@ Modulo B ? ajustes de ventanas y UI de alta densidad (local, 2026-12-29)
   admin_general. Los handlers hist?ricos de Checklist aplican l?mite de env?o.
 - Pruebas locales de este cambio: `tests/test_pedidos_service.py` (18) y
   `node tests/pedido_maestro_test.cjs`; no se ejecut? migraci?n destructiva.
+
+
+Modulo B ? scroll interno de la tabla y cabecera fija (local, 2027-01-02)
+------------------------------------------------------------------------
+- Solo se modifico el M?dulo B: `static/css/pedido-maestro.css` y el
+  cache-buster en `templates/dashboard/pedido_maestro_panel.html`
+  (`v='20270102-sticky-scroll-1'`). No se toco app.py ni otros modulos.
+- `.pm-scroll` (contenedor ya existente de la tabla) pasa a tener scroll
+  interno propio: `overflow-y:auto; overflow-x:auto;
+  max-height:calc(100vh - 280px); min-height:240px`. Asi solo la tabla hace
+  scroll y el encabezado de Checklist (sede/turno/fecha, buscador, botones
+  Editar lista, Importar, Exportar, Imprimir lista, Enviar pedido y pestanas
+  de area) queda siempre visible. Aplica igual a /checklist y /pedidos.
+- `thead th` fijo con `position:sticky; top:0; z-index:10;` y fondo oscuro
+  solido (`#232320`), por encima de las filas y por debajo de la barra
+  (`z-index:30`) y de los desplegables de Importar/Exportar (`z-index:1000`),
+  que viven fuera del viewport de scroll y no se recortan.
+- Las filas de categoria (`pm-category`) permanecen en scroll normal (no
+  sticky), de modo que nunca se montan sobre los productos.

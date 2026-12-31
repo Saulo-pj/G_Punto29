@@ -53,10 +53,9 @@ def register_pedidos(app):
         warehouse = request.args.get('vista') == 'almacen'
         role = current_user.rol_nombre
         if role not in (service.WAREHOUSE if warehouse else {'admin_general', 'admin_sala'}):
-            abort(403)
         sites = Sede.query.order_by(Sede.nombre_sede).all()
         if not warehouse and role != 'admin_general':
-            sites = [s for s in sites if s.id_sede == current_user.id_sede]
+            delivery = date.fromisoformat(day) if day else fechas['entrega']
         sede = request.args.get('sede', type=int) or (sites[0].id_sede if sites else None)
         if sede:
             service.assert_site(current_user, sede, warehouse=warehouse)
@@ -69,7 +68,6 @@ def register_pedidos(app):
             return jsonify(message='Fecha invÃ¡lida.'), 400
         query = service.PedidoMaestro.query.filter_by(entrega=delivery)
         if not warehouse:
-            query = query.filter_by(sede=sede)
         else:
             query = query.filter(service.PedidoMaestro.estado != 'Borrador')
         orders = query.order_by(service.PedidoMaestro.tardio, service.PedidoMaestro.enviado, service.PedidoMaestro.id).all()

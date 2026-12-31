@@ -57,7 +57,7 @@
 #pedido-maestro .pm-card .pm-badge { float:right; margin-top:-18px; }
 #pedido-maestro .pm-card small { font-size:10px; }
 #pedido-maestro .pm-card progress { height:6px; }
-#pedido-maestro .pm-scroll { overflow-x:hidden; overflow-y:auto; max-height:none; min-height:385px; }
+#pedido-maestro .pm-scroll { overflow-x:auto; overflow-y:auto; max-height:calc(100vh - 280px); min-height:240px; }
 #pedido-maestro table { table-layout:auto; }
 #pedido-maestro thead th { background:#2a2a28 !important; color:#F4EEE1 !important; border-bottom:2px solid #E5C77F !important; height:34px; }
 #pedido-maestro .pm-category td { background:#faf7f0; color:#666; font-size:11px; font-weight:600; padding:6px 10px; }
@@ -477,3 +477,12 @@
     #pm-print-sheet .pm-ticket:last-child { page-break-after:auto; break-after:auto; }
     #pm-print-sheet .pm-t-items li { break-inside:avoid; }
 }
+
+/* === Scroll interno de la tabla y cabecera de columnas fija (checklist / pedidos) === */
+/* Solo la tabla hace scroll; el encabezado de Checklist (sede/turno/fecha, buscador,
+   botones, pestañas de área) queda siempre visible por encima del viewport de scroll. */
+#pedido-maestro .pm-scroll { overflow-x:auto; overflow-y:auto; max-height:calc(100vh - 280px); min-height:240px; }
+#pedido-maestro .pm-layout>main { overflow:visible; }
+/* Encabezado fijo: fondo oscuro sólido y z-index por encima de las filas, por debajo de la barra. */
+#pedido-maestro thead th { position:sticky; top:0; z-index:10; background:#232320 !important; }
+#pedido-maestro .pm-preview-scroll th { z-index:10; }
