@@ -2346,3 +2346,8 @@ Modulo B ? scroll interno de la tabla y cabecera fija (local, 2027-01-02)
   que viven fuera del viewport de scroll y no se recortan.
 - Las filas de categoria (`pm-category`) permanecen en scroll normal (no
   sticky), de modo que nunca se montan sobre los productos.
+- Fix cabecera fija en WebKit/Safari (PWA iOS): Safari ignora
+  `position:sticky` en `th` cuando la tabla usa `border-collapse:collapse`.
+  Se anade `#pedido-maestro table { border-collapse:separate; border-spacing:0; }`
+  para que el encabezado quede realmente fijo en `#pm-scroll`. Cache-buster de
+  CSS subido a `20270102-sticky-scroll-2`.

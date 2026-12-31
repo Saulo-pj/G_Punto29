@@ -484,5 +484,8 @@
 #pedido-maestro .pm-scroll { overflow-x:auto; overflow-y:auto; max-height:calc(100vh - 280px); min-height:240px; }
 #pedido-maestro .pm-layout>main { overflow:visible; }
 /* Encabezado fijo: fondo oscuro sólido y z-index por encima de las filas, por debajo de la barra. */
+/* WebKit/Safari (PWA iOS) ignora position:sticky en th con border-collapse:collapse; se separan
+   los bordes (con border-spacing 0) para que la cabecera quede realmente fija en todos los motores. */
+#pedido-maestro table { border-collapse:separate; border-spacing:0; }
 #pedido-maestro thead th { position:sticky; top:0; z-index:10; background:#232320 !important; }
 #pedido-maestro .pm-preview-scroll th { z-index:10; }
