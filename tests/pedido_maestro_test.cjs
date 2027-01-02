@@ -42,6 +42,22 @@ async function setup(warehouse=false, prepare=()=>{}) {
   fixture.dom.window.close();
  }
  {
+  const fixture=await setup(false,state=>{
+   state.areas.push('Cocina Fría');
+   state.pedidos[0].lineas.push({...state.pedidos[0].lineas[0],id:2,area:'Cocina Fría',nombre:'Leche'});
+  });
+  const {d,w}=fixture;
+  d.querySelector('[data-pm=open-list]').click();await tick();
+  w.print=()=>{};d.querySelector('[data-pm=print]').click();
+  const lists=d.querySelectorAll('#pm-print-sheet .pm-checklist-print');
+  assert.equal(lists.length,2);
+  for(const list of lists){
+   assert.equal(list.querySelectorAll('.pm-print-sign').length,1);
+   assert.match(list.querySelector('.pm-print-sign').textContent,/Encargado:.*Firma:/);
+  }
+  fixture.dom.window.close();
+ }
+ {
   const fixture=await setup(false,s=>{s.turno_inicial='noche';s.pedidos=[];});
   const {d,w,state,writes}=fixture;
   assert.equal(d.querySelector('#pm-turno').value,'noche');
@@ -72,7 +88,7 @@ async function setup(warehouse=false, prepare=()=>{}) {
  assert.deepEqual([...d.querySelectorAll('#pm-print-sheet .pm-checklist-print thead th')].map(x=>x.textContent),['Producto','Stock actual','A solicitar']);
  assert.equal(d.querySelector('#pm-print-sheet .pm-print-product').textContent,d.querySelector('#pm-rows .pm-insumo strong').textContent);
  assert.equal(d.querySelectorAll('#pm-print-sheet .pm-print-sign').length,1);
- assert.match(d.querySelector('#pm-print-sheet .pm-print-sign').textContent,/Realizó el checklist:.*Firma:/);
+ assert.match(d.querySelector('#pm-print-sheet .pm-print-sign').textContent,/Encargado:.*Firma:/);
  assert.ok(d.querySelector('#pm-print-sheet .pm-print-category'));
  assert.equal(d.querySelector('#pm-fecha').value,'2026-10-16');
  assert.ok(d.querySelector('#pm-delivery-profile').classList.contains('pm-profile-rush'));
