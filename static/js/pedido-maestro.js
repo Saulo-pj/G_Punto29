@@ -312,7 +312,7 @@
         return `${head}<tr><td class="pm-print-product">${esc(l.nombre)}</td><td class="pm-print-number">${l.actual == null ? '&nbsp;' : esc(numFmt(l.actual))}</td><td class="pm-print-number">${Number(l.final || 0) ? esc(numFmt(l.final)) : '&nbsp;'}</td></tr>`;
       }).join('');
       return `<section class="pm-ticket pm-checklist-print"><header class="pm-t-head"><b>CHECKLIST &middot; ${esc(area)}</b><small>${esc(order.sede_nombre || '')} &middot; Turno ${turno} &middot; ${esc(fecha)}</small></header><table><thead><tr><th>Producto</th><th>Stock actual</th><th>A solicitar</th></tr></thead><tbody>${items}</tbody></table></section>`;
-    }).join('');
+    }).join('') + '<div class="pm-print-sign"><span>Realizó el checklist: __________________________</span><span>Firma: ____________________</span></div>';
     if (!enabledAreas().length) return;
     document.body.classList.add('pm-print-mode');
     const done = () => { document.body.classList.remove('pm-print-mode'); window.removeEventListener('afterprint', done); };

@@ -71,6 +71,9 @@ async function setup(warehouse=false, prepare=()=>{}) {
  w.print=()=>{};d.querySelector('[data-pm=print]').click();
  assert.deepEqual([...d.querySelectorAll('#pm-print-sheet .pm-checklist-print thead th')].map(x=>x.textContent),['Producto','Stock actual','A solicitar']);
  assert.equal(d.querySelector('#pm-print-sheet .pm-print-product').textContent,d.querySelector('#pm-rows .pm-insumo strong').textContent);
+ assert.equal(d.querySelectorAll('#pm-print-sheet .pm-print-sign').length,1);
+ assert.match(d.querySelector('#pm-print-sheet .pm-print-sign').textContent,/Realizó el checklist:.*Firma:/);
+ assert.ok(d.querySelector('#pm-print-sheet .pm-print-category'));
  assert.equal(d.querySelector('#pm-fecha').value,'2026-10-16');
  assert.ok(d.querySelector('#pm-delivery-profile').classList.contains('pm-profile-rush'));
  assert.ok(d.querySelector('#pm-delivery-profile svg[data-lucide="calendar-flame"]'));
