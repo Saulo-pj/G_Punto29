@@ -497,3 +497,36 @@
 #pedido-maestro table { border-collapse:separate; border-spacing:0; overflow:visible; }
 #pedido-maestro thead th { position:sticky; top:0; z-index:10; background:#232320 !important; }
 #pedido-maestro .pm-preview-scroll th { z-index:10; }
+
+/* Checklist: nombres completos y campos de captura claramente separados. */
+#pedido-maestro[data-vista="checklist"] .pm-scroll table { min-width:980px; }
+#pedido-maestro[data-vista="checklist"] #pm-rows td.pm-insumo { min-width:310px; width:28%; }
+#pedido-maestro[data-vista="checklist"] .pm-insumo strong { display:block; font-size:13px; line-height:1.3; white-space:normal; overflow-wrap:anywhere; color:#1f2937; }
+#pedido-maestro[data-vista="checklist"] .pm-insumo small { color:#5b6470; font-size:10px; }
+#pedido-maestro[data-vista="checklist"] .pm-stock-cell,
+#pedido-maestro[data-vista="checklist"] .pm-request-cell { background:#f7fbf8; text-align:center; }
+#pedido-maestro[data-vista="checklist"] .pm-request-cell { background:#fffaf0; }
+#pedido-maestro[data-vista="checklist"] .pm-stock-input,
+#pedido-maestro[data-vista="checklist"] .pm-request-cell .pm-step { border:2px solid #32805a; border-radius:6px; background:#fff; }
+#pedido-maestro[data-vista="checklist"] .pm-request-cell .pm-step { border-color:#a66b12; }
+#pedido-maestro[data-vista="checklist"] .pm-request-cell .pm-step input { font-size:16px; font-weight:700; }
+#pedido-maestro[data-vista="checklist"] .pm-stock-input:focus-visible,
+#pedido-maestro[data-vista="checklist"] .pm-request-cell .pm-step:focus-within { outline:2px solid #1f2937; outline-offset:2px; }
+
+/* Impresión del checklist: tabla continua y nombres sin recortes. */
+#pm-print-sheet .pm-checklist-print { padding:0; margin:0 0 2mm; page-break-after:auto; break-after:auto; }
+#pm-print-sheet .pm-checklist-print table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:10px; line-height:1.15; }
+#pm-print-sheet .pm-checklist-print table th,
+#pm-print-sheet .pm-checklist-print table td { padding:1mm 1.2mm; border:1px solid #555; vertical-align:top; }
+#pm-print-sheet .pm-checklist-print thead th { font-size:9px; text-align:center; background:#fff; }
+#pm-print-sheet .pm-checklist-print thead th:first-child { width:60%; text-align:left; }
+#pm-print-sheet .pm-checklist-print thead th:nth-child(2),
+#pm-print-sheet .pm-checklist-print thead th:nth-child(3) { width:20%; }
+#pm-print-sheet .pm-checklist-print .pm-print-category th { border-top:2px solid #000; text-align:left; font-size:10px; text-transform:uppercase; }
+#pm-print-sheet .pm-checklist-print .pm-print-category span { float:right; font-size:8px; text-transform:none; }
+#pm-print-sheet .pm-checklist-print .pm-print-product { font-weight:700; overflow-wrap:anywhere; }
+#pm-print-sheet .pm-checklist-print .pm-print-number { text-align:center; font-size:11px; font-weight:700; }
+@media print {
+  #pm-print-sheet .pm-checklist-print { page-break-after:auto; break-after:auto; }
+  #pm-print-sheet .pm-checklist-print table tr { break-inside:avoid; }
+}

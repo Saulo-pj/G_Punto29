@@ -387,6 +387,8 @@ def register_pedidos(app):
         categories = {}
         for line in sorted(data['lineas'], key=lambda row: (service.normalize(row['categoria']),
                                                           service.normalize(row['nombre']), row['producto'])):
+            if (line['pedido'] or 0) <= 0:
+                continue
             categories.setdefault(line['categoria'], []).append(line)
         return render_template('dashboard/pedido_maestro_guia.html', pedido=data,
                                categories=categories, modo=modo,

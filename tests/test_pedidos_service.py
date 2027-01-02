@@ -378,12 +378,16 @@ class PedidosServiceTests(unittest.TestCase):
         self.assertEqual(corrected.json['pedido']['lineas'][0]['entregado'],7)
 
     def test_dispatch_guide_shows_category_destination_and_print_boxes(self):
-        order,line=self.order();s.emit(order,self.user());db.session.commit()
+        order,line=self.order()
+        s.add_line(order, self.user(), dict(producto='P2', area='Bar', normal=0, sabado=0, domingo=0, fija=True))
+        s.emit(order,self.user());db.session.commit()
         for fmt in ['80mm','A4']:
             response=self.client('admin_almacen').get(f'/pedido-maestro/{order.id}/guia?formato={fmt}')
             self.assertEqual(response.status_code,200)
             html=response.get_data(as_text=True)
             self.assertIn('Verduras',html)
+            self.assertNotIn('Hielo',html)
+            self.assertNotIn('Bar</h2>',html)
             if fmt=='80mm':
                 # Ticket térmico compacto de una sola línea por ítem.
                 for value in ['PICKING #','Preparó:']:
@@ -392,6 +396,12 @@ class PedidosServiceTests(unittest.TestCase):
                 # Guía A4 detallada con destino y casillas de impresión.
                 for value in ['Guía #','Destino:','Casilla para marcar','Preparó:','Recibió:']:
                     self.assertIn(value,html)
+        delivery=self.client('admin_almacen').get(f'/pedido-maestro/{order.id}/guia?formato=80mm&modo=entrega')
+        self.assertEqual(delivery.status_code,200)
+        delivery_html=delivery.get_data(as_text=True)
+        self.assertIn('Verduras',delivery_html)
+        self.assertNotIn('Hielo',delivery_html)
+        self.assertNotIn('Bar</h2>',delivery_html)
 
     def test_rbac_all_entry_points(self):
         for role in ['admin_almacen','admin_produccion','cajera','bartender']:

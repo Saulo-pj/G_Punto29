@@ -63,6 +63,14 @@ async function setup(warehouse=false, prepare=()=>{}) {
  state.pedidos[0].lineas.push({id:2,producto:'P3',nombre:'Tomate',categoria:'Verduras',unidad:'kg',area:'Cocina Caliente',lista:'Cocina Caliente',normal:0,sabado:0,domingo:0,actual:null,sugerido:0,final:0,pedido:0,entregado:0,picking:false});
  d.querySelector('[data-pm=open-list]').click();await tick();
  assert.match(d.querySelector('#pm-jornada').textContent,/Madrugada/);
+ assert.equal(d.querySelector('#pm-head th:first-child').textContent,'Producto completo');
+ assert.equal(d.querySelector('#pm-head th:nth-child(7)').textContent,'Cantidad a solicitar');
+ assert.ok(d.querySelector('#pm-rows .pm-insumo strong').textContent);
+ assert.ok(d.querySelector('#pm-rows .pm-stock-cell [data-field=actual]'));
+ assert.ok(d.querySelector('#pm-rows .pm-request-cell [data-field=final]'));
+ w.print=()=>{};d.querySelector('[data-pm=print]').click();
+ assert.deepEqual([...d.querySelectorAll('#pm-print-sheet .pm-checklist-print thead th')].map(x=>x.textContent),['Producto','Stock actual','A solicitar']);
+ assert.equal(d.querySelector('#pm-print-sheet .pm-print-product').textContent,d.querySelector('#pm-rows .pm-insumo strong').textContent);
  assert.equal(d.querySelector('#pm-fecha').value,'2026-10-16');
  assert.ok(d.querySelector('#pm-delivery-profile').classList.contains('pm-profile-rush'));
  assert.ok(d.querySelector('#pm-delivery-profile svg[data-lucide="calendar-flame"]'));

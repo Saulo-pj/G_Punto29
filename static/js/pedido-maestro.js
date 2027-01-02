@@ -277,7 +277,7 @@
       return {...group, entregado, picking};
     });
   }
-  function step(value, field, id, disabled=false) { return `<span class="pm-step"><button type="button" data-step="-1" data-no-action-icon ${disabled?'disabled':''} aria-label="Disminuir">${icon('minus')}</button><input type="number" min="0" step="any" value="${value}" data-field="${field}" data-id="${id}" aria-label="${field === 'final' ? 'Pedido Final' : 'Despachado Real'}" ${disabled?'disabled':''}><button type="button" data-step="1" data-no-action-icon ${disabled?'disabled':''} aria-label="Aumentar">${icon('plus')}</button></span>`; }
+  function step(value, field, id, disabled=false, name='') { const label=field === 'final' ? 'Cantidad a solicitar' : 'Despachado real'; return `<span class="pm-step"><button type="button" data-step="-1" data-no-action-icon ${disabled?'disabled':''} aria-label="Disminuir ${label} ${esc(name)}">${icon('minus')}</button><input type="number" min="0" step="any" value="${value}" data-field="${field}" data-id="${id}" aria-label="${label} ${esc(name)}" ${disabled?'disabled':''}><button type="button" data-step="1" data-no-action-icon ${disabled?'disabled':''} aria-label="Aumentar ${label} ${esc(name)}">${icon('plus')}</button></span>`; }
   function destinationCell(line) {
     const icons={'Cocina Caliente':'flame','Cocina Fría':'snowflake','Bar':'wine','Salón':'utensils'};
     const amounts=new Map();
@@ -307,11 +307,11 @@
         if (categoria !== category) {
           category = categoria;
           const count = lines.filter(x => (x.categoria || SIN_CATEGORIA) === categoria).length;
-          head = `<li class="pm-t-cat"><b>${esc(categoria)}</b><span>${count} ${count === 1 ? '\u00edtem' : '\u00edtems'}</span></li>`;
+          head = `<tr class="pm-print-category"><th colspan="3">${esc(categoria)} <span>${count} ${count === 1 ? '\u00edtem' : '\u00edtems'}</span></th></tr>`;
         }
-        return `${head}<li><span class="pm-t-name" title="${esc(l.nombre)}"><b>${esc(l.nombre)}</b></span><span class="pm-t-par">${esc(numFmt(parValue(l)))}</span><span class="pm-t-blank" aria-label="Stock Actual"></span></li>`;
+        return `${head}<tr><td class="pm-print-product">${esc(l.nombre)}</td><td class="pm-print-number">${l.actual == null ? '&nbsp;' : esc(numFmt(l.actual))}</td><td class="pm-print-number">${Number(l.final || 0) ? esc(numFmt(l.final)) : '&nbsp;'}</td></tr>`;
       }).join('');
-      return `<section class="pm-ticket"><header class="pm-t-head"><b>CHECKLIST STOCK &middot; ${esc(area)}</b><small>${esc(order.sede_nombre || '')} &middot; Turno ${turno} &middot; ${esc(fecha)}</small></header><ul class="pm-t-items">${items}</ul><div class="pm-t-cut">- - - - - - - - - - - - - - - -</div></section>`;
+      return `<section class="pm-ticket pm-checklist-print"><header class="pm-t-head"><b>CHECKLIST &middot; ${esc(area)}</b><small>${esc(order.sede_nombre || '')} &middot; Turno ${turno} &middot; ${esc(fecha)}</small></header><table><thead><tr><th>Producto</th><th>Stock actual</th><th>A solicitar</th></tr></thead><tbody>${items}</tbody></table></section>`;
     }).join('');
     if (!enabledAreas().length) return;
     document.body.classList.add('pm-print-mode');
@@ -358,7 +358,7 @@
     // Guía de Entrega / Recepción: disponible una vez que Almacén guardó su picking (Despachado Real).
     const entrega=$('#pm-print-entrega'); if(entrega){ const ready=Boolean(order)&&order.estado!=='Borrador'&&(order.estado==='Despachado'||order.lineas.some(l=>l.picking)); entrega.hidden=!ready; if(ready) entrega.href=`/pedido-maestro/${order.id}/guia?formato=80mm&modo=entrega`; }
     // Pedidos Almacén: cada categoría repite su propia cabecera, así que el thead queda vacío.
-    $('#pm-head').innerHTML = warehouse ? '' : '<tr>' + ['Insumo / ID','Área','Unidad','Stock Par (Día)','Stock Actual','Sugerido Auto','Pedido Final','Trazabilidad'].map((t,i)=> i===3 ? `<th class="pm-par-head pm-par-head-${profile}">${esc(t)}</th>` : '<th>'+esc(t)+'</th>').join('') + '</tr>';
+    $('#pm-head').innerHTML = warehouse ? '' : '<tr>' + ['Producto completo','Área','Unidad','Stock Par (Día)','Stock actual','Sugerido Auto','Cantidad a solicitar','Trazabilidad'].map((t,i)=> i===3 ? `<th class="pm-par-head pm-par-head-${profile}">${esc(t)}</th>` : '<th>'+esc(t)+'</th>').join('') + '</tr>';
     const body = $('#pm-rows'); body.replaceChildren(); if (!order) { if(warehouse) syncPickingActions(); return; } if(order.estado!=='Borrador')$$('[data-pm=emitir]').forEach(b=>b.disabled=true);
     // Confirmado queda bloqueado; el Administrador General conserva la edición plena.
     const editable=(order.estado==='Borrador'||state.role==='admin_general')&&(win?.key!=='bloqueado'||state.role==='admin_general'), dispatchable=order.estado==='Pendiente'||order.estado==='Reabierto'&&state.role==='admin_general';
@@ -385,9 +385,9 @@
           `<td data-area-cell>${areaCell}</td>`+
           `<td>${esc(l.unidad||'')}</td>`+
           `<td data-par-cell class="pm-par-col pm-par-col-${profile}">${parCell}</td>`+
-          `<td><input class="pm-stock-input" type="number" min="0" step="any" inputmode="decimal" data-field="actual" aria-label="Stock Actual ${esc(l.nombre)}" value="${l.actual??''}" ${editable?'':'disabled'}></td>`+
+          `<td class="pm-stock-cell"><input class="pm-stock-input" type="number" min="0" step="any" inputmode="decimal" data-field="actual" aria-label="Stock actual de ${esc(l.nombre)}" value="${l.actual??''}" ${editable?'':'disabled'}></td>`+
           `<td data-sugerido>${l.actual==null?'—':sugeridoValue(par,l.actual)}</td>`+
-          `<td>${step(l.final??0,'final',l.id,!editable)}</td>`+
+          `<td class="pm-request-cell">${step(l.final??0,'final',l.id,!editable,l.nombre)}</td>`+
           `<td>${traceCell(l.final,sug??0)}${refBadges(l)}</td>`;
       }
       body.append(tr);
